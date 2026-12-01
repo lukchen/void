@@ -19,7 +19,13 @@ app/      产品代码
 
 ## 当前状态
 
-规划阶段。先读 [plan/plan.md](plan/plan.md)。
+规划阶段，尚未开始实现。
+
+- 顶层方案：[plan/plan.md](plan/plan.md)
+- 任务队列：[plan/backlog.md](plan/backlog.md)
+- 开发铁律：[CLAUDE.md](CLAUDE.md)（English）
+
+在 Claude Code 里说一句 `next`，它会从 backlog 顶部接着做。
 
 ## 零号客户
 
