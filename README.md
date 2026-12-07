@@ -11,7 +11,7 @@
 ## 仓库结构
 
 ```
-plan/     规划文档 —— 顶层方案、功能清单、决策记录
+plan/     规划文档 —— 顶层方案、功能清单、架构变更记录
 app/      产品代码
 ```
 
@@ -22,6 +22,7 @@ app/      产品代码
 规划阶段，尚未开始实现。
 
 - 顶层方案：[plan/plan.md](plan/plan.md)
+- 架构变更记录：[plan/history.md](plan/history.md) —— 什么时间、为什么改了什么
 - 任务队列：[plan/backlog.md](plan/backlog.md)
 - 开发铁律：[CLAUDE.md](CLAUDE.md)（English）
 

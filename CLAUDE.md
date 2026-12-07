@@ -1,5 +1,7 @@
 # Void — Engineering Rules
 
+> **Partly stale as of 2026-12-06.** The stack, data layering and cost/margin implementation below predate the current plan (`plan/plan.md` v1.3). Read `plan/history.md` before writing code. The workflow rules and the numeric/provenance/pending/credential rules still apply.
+
 This file is Claude Code's default context on every start. It governs how all code in this repo is written. Change it carefully.
 
 ---
@@ -162,7 +164,12 @@ npm run typecheck
 
 ---
 
-## Decision log
+## Architecture history
 
-Record significant technical decisions (why A over B) in `plan/decisions.md`, one short section each.
-In six months you will not remember why — that file is the answer.
+`plan/history.md` is the dated log of every architecture change — what changed, when, why, and what it superseded.
+
+- **Read its top entries before starting any work.** It tells you which docs are current and which are stale. Where this file conflicts with a newer entry there, the newer entry wins.
+- **Append an entry whenever you change** the architecture, development stages, principles, tech stack, or these rules. Newest first. Never rewrite old entries; to reverse a decision, add a new entry saying what it supersedes and why.
+- Fill in the commit hash once the change is committed.
+
+In six months nobody will remember why — that file is the answer.
