@@ -33,7 +33,7 @@ manual steps. CI green on the PR.
 
 ---
 
-## 1.2 — Semantic catalog v1 · `todo`
+## 1.2 — Semantic catalog v1 · `in progress`
 
 The catalog is the thing the AI reads first. Build it before anything it describes.
 
