@@ -12,6 +12,8 @@ RUN apt-get update \
         build-essential \
         git \
         ca-certificates \
+        flex \
+        bison \
         postgresql-server-dev-16 \
     && git clone --branch ${PGVECTOR_VERSION} --depth 1 \
         https://github.com/pgvector/pgvector.git /tmp/pgvector \
@@ -20,5 +22,5 @@ RUN apt-get update \
     && git clone --branch ${AGE_VERSION} --depth 1 \
         https://github.com/apache/age.git /tmp/age \
     && make -C /tmp/age install \
-    && apt-get purge -y --auto-remove build-essential git postgresql-server-dev-16 \
+    && apt-get purge -y --auto-remove build-essential git flex bison postgresql-server-dev-16 \
     && rm -rf /var/lib/apt/lists/* /tmp/pgvector /tmp/age
