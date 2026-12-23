@@ -9,7 +9,11 @@ if (!databaseUrl) throw new Error('DATABASE_URL is not set')
 
 export default defineConfig({
   dialect: 'postgresql',
-  schema: './src/db/schema.ts',
+  // Listed directly, not via src/db/schema.ts: drizzle-kit loads this
+  // config through its own CJS transform, which can't follow schema.ts's
+  // `export * from './x.js'` re-exports the way tsx/Node ESM can at
+  // runtime.
+  schema: ['./src/db/catalog-schema.ts', './src/db/core-schema.ts'],
   out: './drizzle',
   dbCredentials: { url: databaseUrl },
 })

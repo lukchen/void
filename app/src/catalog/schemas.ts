@@ -52,7 +52,10 @@ export const fieldInput = z
     message: 'a "ref" field needs refEntityTypeKey',
     path: ['refEntityTypeKey'],
   })
-export type FieldInput = z.infer<typeof fieldInput>
+// z.input, not z.infer: `required` has a default, so callers may omit it.
+// (z.infer resolves to the post-default output type, which would make
+// `required` look mandatory to callers even though .parse() fills it in.)
+export type FieldInput = z.input<typeof fieldInput>
 
 export const relationInput = z.object({
   key: catalogKey,
