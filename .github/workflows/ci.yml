@@ -21,18 +21,9 @@ jobs:
       - name: typecheck
         working-directory: app
         run: npm run typecheck
-      - name: build and start postgres (pgvector + age)
-        working-directory: app
-        run: |
-          docker compose build
-          docker compose up -d
-          until pg_isready -h localhost -p 5432 -U postgres; do sleep 1; done
-      - name: run migrations
-        working-directory: app
-        run: npm run migrate
       - name: unit tests
         working-directory: app
-        run: npm test
+        run: npm test # brings up Postgres (pgvector + age) and migrates via the pretest hook
 
   # On failure, post the failing steps as a PR comment so the error is readable
   # without downloading logs (which needs auth).

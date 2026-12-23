@@ -3,11 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "postinstall": "node scripts/ensure-env.mjs",
+    "predev": "npm run migrate",
     "dev": "tsx watch src/index.ts",
+    "pretest": "npm run migrate",
     "test": "vitest run",
-    "test:watch": "vitest",
+    "test:watch": "npm run migrate && vitest",
     "typecheck": "tsc --noEmit",
+    "premigrate": "node scripts/ensure-db.mjs",
     "migrate": "tsx src/db/migrate.ts",
+    "up": "node scripts/ensure-db.mjs",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
