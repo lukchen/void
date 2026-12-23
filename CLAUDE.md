@@ -197,8 +197,12 @@ task"):
 6. Open a PR titled `[<item number>] <item name>`. In the description, list which
    acceptance criteria you verified and how.
 7. Set the item's status to `in review`.
+8. Once CI is green and nothing is failing, merge the PR yourself — **don't wait for a
+   human go-ahead.** Set the item's status to `done` after merging.
 
-The human sets `done` after merge. Never mark an item `done` yourself.
+**If CI is red, or you aren't actually confident the feature works, stop and fix it —
+never merge past a real failure.** This step is about not blocking on a human rubber
+stamp when the work already checks out, not about lowering the bar for "checks out."
 
 **Do not bundle items.** One backlog item, one branch, one PR — even when two items look
 small enough to do together.

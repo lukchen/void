@@ -10,9 +10,23 @@
 |---|---|
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
-| `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写 |
+| `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则 |
 | `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-23 — Claude 自己合并 PR，不等人工点头
+
+**改了什么**：`CLAUDE.md`「Picking up work」新增第 8 步：CI 全绿、没有失败时，Claude 自己合并 PR，
+不用等用户说「合并」或「go ahead」；合并后由 Claude 自己把 backlog 条目状态设为 `done`。前提不变：
+CI 红、或对功能是否真的工作没把握，就停下来修，不能带着失败合并。
+**为什么**：用户在对话中明确要求——"dont wait me for merge, as long as function works and no
+failure can merge"。之前每个 PR 都要等用户一句话才合并，纯粹是不必要的等待。
+**推翻 / 取代**：原「The human sets `done` after merge. Never mark an item `done` yourself.」的规则。
+**影响**：`CLAUDE.md`「Picking up work」一节。backlog 条目从 `in review` 到 `done` 现在由 Claude 完成，
+不再是人工专属步骤。
+**提交**：（提交后补上）
 
 ---
 
