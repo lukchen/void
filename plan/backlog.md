@@ -17,7 +17,7 @@ extraction, or any UI beyond what is needed to approve a pending write. Those ar
 
 ---
 
-## 1.1 — Scaffolding and CI · `todo`
+## 1.1 — Scaffolding and CI · `in review`
 
 Stand up `app/` so every later item has somewhere to land.
 
