@@ -17,7 +17,7 @@ extraction, or any UI beyond what is needed to approve a pending write. Those ar
 
 ---
 
-## 1.1 — Scaffolding and CI · `in review`
+## 1.1 — Scaffolding and CI · `done`
 
 Stand up `app/` so every later item has somewhere to land.
 
@@ -33,7 +33,7 @@ manual steps. CI green on the PR.
 
 ---
 
-## 1.2 — Semantic catalog v1 · `in review`
+## 1.2 — Semantic catalog v1 · `done`
 
 The catalog is the thing the AI reads first. Build it before anything it describes.
 
