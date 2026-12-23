@@ -8,15 +8,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        options: >-
-          --health-cmd pg_isready --health-interval 10s
-          --health-timeout 5s --health-retries 5
-        ports: ['5432:5432']
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/void
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,13 +18,21 @@ jobs:
       - name: install deps
         working-directory: app
         run: npm ci || npm install
+      - name: typecheck
+        working-directory: app
+        run: npm run typecheck
+      - name: build and start postgres (pgvector + age)
+        working-directory: app
+        run: |
+          docker compose build
+          docker compose up -d
+          until pg_isready -h localhost -p 5432 -U postgres; do sleep 1; done
+      - name: run migrations
+        working-directory: app
+        run: npm run migrate
       - name: unit tests
         working-directory: app
         run: npm test
-      - name: database reachable
-        run: |
-          until pg_isready -h localhost -p 5432; do sleep 1; done
-          PGPASSWORD=postgres psql -h localhost -U postgres -tc "select 'db ok'"
 
   # On failure, post the failing steps as a PR comment so the error is readable
   # without downloading logs (which needs auth).
