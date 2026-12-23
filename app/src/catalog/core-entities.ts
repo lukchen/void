@@ -105,6 +105,16 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     required: true,
     name: { zh: '报价日期', en: 'quoted at' },
   })
+  // The first core-table column wired to provenance (item 1.4) — a ref
+  // rather than a join to raw_file directly, since a quote's provenance
+  // might be a raw file OR a manual entry.
+  await catalog.addField({
+    entityTypeKey: 'quote',
+    key: 'provenance',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
 
   await catalog.registerEntityType({
     key: 'recipe',

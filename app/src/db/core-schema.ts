@@ -54,6 +54,16 @@ export const quotes = pgTable(
     unit: text('unit').notNull(),
     preferred: boolean('preferred').notNull().default(false),
     quotedAt: timestamp('quoted_at', { withTimezone: true }).notNull(),
+    // Nullable for now: the first core-table column wired to provenance
+    // (item 1.4's acceptance case). Extending the same pattern to other
+    // business columns is follow-on work.
+    //
+    // No `.references()` here: provenance lives in provenance-schema.ts,
+    // and drizzle-kit's loader can't follow a cross-file import between
+    // two files it's loading directly (same class of issue as the
+    // schema.ts barrel in drizzle.config.ts). The FK constraint itself is
+    // added by hand in the generated migration instead.
+    provenanceId: uuid('provenance_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
