@@ -5,7 +5,7 @@
 FROM postgres:16
 
 ARG PGVECTOR_VERSION=v0.8.0
-ARG AGE_VERSION=PG16/v1.5.0
+ARG AGE_VERSION=release/PG16/1.5.0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
