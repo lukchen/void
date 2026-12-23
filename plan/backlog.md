@@ -68,7 +68,7 @@ ingredient tree of a dish. No float appears anywhere in the path.
 
 ---
 
-## 1.4 — Raw files and provenance · `in review`
+## 1.4 — Raw files and provenance · `done`
 
 Every number must be traceable before anyone starts trusting numbers.
 
