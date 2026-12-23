@@ -49,7 +49,7 @@ and read it back with both language labels intact.
 
 ---
 
-## 1.3 — Core tables v1 · `in review`
+## 1.3 — Core tables v1 · `done`
 
 The eight default entities, strongly typed, and registered in the catalog in the same
 format as everything else.
