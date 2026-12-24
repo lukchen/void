@@ -99,7 +99,7 @@ Undoing the approved change restores the old price, and the history shows both e
 
 ---
 
-## 1.6 — Graph layer · `todo`
+## 1.6 — Graph layer · `in review`
 
 User- and AI-created entities and relations, without migrations.
 
