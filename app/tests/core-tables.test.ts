@@ -60,9 +60,9 @@ describe('core tables v1', () => {
 
     const recipeLine = await catalog.getEntityType('recipe_line')
     const recipeLineByKey = Object.fromEntries(recipeLine?.fields.map((f) => [f.key, f]) ?? [])
-    expect(recipeLineByKey.ingredient?.type).toBe('ref')
-    expect(recipeLineByKey.ingredient?.refEntityTypeKey).toBe('ingredient')
-    expect(recipeLineByKey.sub_recipe?.refEntityTypeKey).toBe('recipe')
+    expect(recipeLineByKey.ingredient_id?.type).toBe('ref')
+    expect(recipeLineByKey.ingredient_id?.refEntityTypeKey).toBe('ingredient')
+    expect(recipeLineByKey.sub_recipe_id?.refEntityTypeKey).toBe('recipe')
   })
 
   test('牛腩 resolves to $3.46/lb from its preferred quote among five suppliers', async () => {

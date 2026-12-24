@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { Pool } from 'pg'
-import type { Catalog } from '../catalog/service.js'
+import type { Catalog, EntityTypeRecord, FieldRecord } from '../catalog/service.js'
 import { GraphLayer, type GraphNode } from '../graph/service.js'
 import { idColumn, resolveTable, tenantIdColumn, toColumnValues, writeRegistry } from '../writer/registry.js'
 import { Writer } from '../writer/service.js'
@@ -34,6 +34,19 @@ function parseToolName(toolName: string): { operation: ToolOperation; entityType
   throw new ToolError(`unrecognized tool "${toolName}"`)
 }
 
+// Tool input always arrives as JSON (it's HTTP), so a catalog field typed
+// `date` comes in as an ISO string — Drizzle's timestamp columns need an
+// actual Date. Coerce by catalog type here, the one place that knows it,
+// rather than pushing this onto every caller of Writer.
+function coerceDateFields(fields: FieldRecord[], patch: Record<string, unknown>): Record<string, unknown> {
+  const coerced = { ...patch }
+  for (const field of fields) {
+    const value = coerced[field.key]
+    if (field.type === 'date' && typeof value === 'string') coerced[field.key] = new Date(value)
+  }
+  return coerced
+}
+
 // The dispatcher every generated tool call goes through — no tool here
 // ever accepts or runs raw SQL (rule 4); a core-table entity routes
 // through Writer (so create/update land in `pending` per their catalog
@@ -45,25 +58,28 @@ export async function executeTool(ctx: ToolContext, toolName: string, input: Rec
   const entityType = await ctx.catalog.getEntityType(entityTypeKey)
   if (!entityType) throw new ToolError(`no entity type "${entityTypeKey}" in the catalog`)
 
-  if (entityTypeKey in writeRegistry) return executeCoreTool(ctx, operation, entityTypeKey, input)
+  if (entityTypeKey in writeRegistry) return executeCoreTool(ctx, operation, entityType, input)
   return executeGraphTool(ctx, operation, entityTypeKey, input)
 }
 
 async function executeCoreTool(
   ctx: ToolContext,
   operation: ToolOperation,
-  entityTypeKey: string,
+  entityType: EntityTypeRecord & { fields: FieldRecord[] },
   input: Record<string, unknown>,
 ): Promise<unknown> {
+  const entityTypeKey = entityType.key
   switch (operation) {
     case 'create': {
       const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
-      return writer.propose({ entityTypeKey, operation: 'create', patch: input, proposedBy: 'ai' })
+      const patch = coerceDateFields(entityType.fields, input)
+      return writer.propose({ entityTypeKey, operation: 'create', patch, proposedBy: 'ai' })
     }
     case 'update': {
-      const { id, ...patch } = input
+      const { id, ...rest } = input
       if (typeof id !== 'string') throw new ToolError('"update" requires an "id"')
       const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
+      const patch = coerceDateFields(entityType.fields, rest)
       return writer.propose({ entityTypeKey, operation: 'update', rowId: id, patch, proposedBy: 'ai' })
     }
     case 'read': {
@@ -79,7 +95,7 @@ async function executeCoreTool(
     }
     case 'search': {
       const table = resolveTable(entityTypeKey)
-      const values = toColumnValues(table, input)
+      const values = toColumnValues(table, coerceDateFields(entityType.fields, input))
       const conditions = [eq(tenantIdColumn(table), ctx.tenantId)]
       for (const [jsName, value] of Object.entries(values)) {
         conditions.push(eq((table as any)[jsName], value))
