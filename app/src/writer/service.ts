@@ -1,0 +1,233 @@
+import { randomUUID } from 'node:crypto'
+import { and, eq } from 'drizzle-orm'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import type { Catalog } from '../catalog/service.js'
+import { changeRecords } from '../db/schema.js'
+import { idColumn, resolveTable, tenantIdColumn, toColumnValues, toPatch } from './registry.js'
+import { type ProposeInput, proposeInput } from './schemas.js'
+
+type Database = NodePgDatabase<Record<string, unknown>>
+type Operation = 'create' | 'update' | 'undo'
+type ChangeRecord = typeof changeRecords.$inferSelect
+
+export class WriterError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'WriterError'
+  }
+}
+
+function assertInserted<T>(row: T | undefined): T {
+  if (!row) throw new Error('insert returned no row')
+  return row
+}
+
+// The one path every writer — kernel, AI, and later, user-composed
+// blocks — goes through (rule 8, rule 9). Risk tiers come from the
+// catalog (src/catalog/core-entities.ts), never from an `if` in here:
+// this class only reads what the catalog says and records what happened.
+//
+// `table as any` appears a few times below. That's deliberate: this is
+// the one place core-table typing is meant to be erased, so the same
+// four operations work for any of the nine entity types in the registry
+// without nine near-identical copies of this class.
+export class Writer {
+  constructor(
+    private readonly db: Database,
+    private readonly tenantId: string,
+    private readonly catalog: Catalog,
+  ) {}
+
+  async propose(input: ProposeInput): Promise<ChangeRecord> {
+    const parsed = proposeInput.parse(input)
+    const riskTier = await this.resolveRiskTier(parsed.entityTypeKey, parsed.operation, parsed.patch)
+    const rowId = parsed.operation === 'create' ? (parsed.rowId ?? randomUUID()) : parsed.rowId
+
+    let previousValues: Record<string, unknown> | null = null
+    if (parsed.operation === 'update') {
+      previousValues = await this.snapshot(parsed.entityTypeKey, rowId, Object.keys(parsed.patch))
+    }
+
+    const autoApprove = riskTier === 'auto'
+    const now = new Date()
+
+    const [record] = await this.db
+      .insert(changeRecords)
+      .values({
+        tenantId: this.tenantId,
+        entityTypeKey: parsed.entityTypeKey,
+        rowId,
+        operation: parsed.operation,
+        patch: parsed.patch,
+        previousValues,
+        riskTier,
+        status: autoApprove ? 'approved' : 'pending',
+        proposedBy: parsed.proposedBy,
+        proposedAt: now,
+        decidedBy: autoApprove ? 'system:auto-approve' : null,
+        decidedAt: autoApprove ? now : null,
+        appliedAt: autoApprove ? now : null,
+      })
+      .returning()
+    const inserted = assertInserted(record)
+
+    if (autoApprove) {
+      await this.apply(parsed.entityTypeKey, parsed.operation, rowId, parsed.patch)
+    }
+
+    return inserted
+  }
+
+  async approve(changeRecordId: string, decidedBy: string): Promise<ChangeRecord> {
+    const record = await this.requireChangeRecord(changeRecordId)
+    if (record.status !== 'pending') {
+      throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not pending`)
+    }
+
+    await this.apply(
+      record.entityTypeKey,
+      record.operation as 'create' | 'update',
+      record.rowId,
+      record.patch as Record<string, unknown>,
+    )
+
+    const now = new Date()
+    const [updated] = await this.db
+      .update(changeRecords)
+      .set({ status: 'approved', decidedBy, decidedAt: now, appliedAt: now })
+      .where(eq(changeRecords.id, changeRecordId))
+      .returning()
+    return assertInserted(updated)
+  }
+
+  async reject(changeRecordId: string, decidedBy: string): Promise<ChangeRecord> {
+    const record = await this.requireChangeRecord(changeRecordId)
+    if (record.status !== 'pending') {
+      throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not pending`)
+    }
+
+    const [updated] = await this.db
+      .update(changeRecords)
+      .set({ status: 'rejected', decidedBy, decidedAt: new Date() })
+      .where(eq(changeRecords.id, changeRecordId))
+      .returning()
+    return assertInserted(updated)
+  }
+
+  // Restores the prior value and is itself recorded (rule 9) — a new
+  // change record documenting the undo, linked back via `undoes`, so
+  // history shows both the original change and its undo.
+  async undo(changeRecordId: string, undoneBy: string): Promise<ChangeRecord> {
+    const record = await this.requireChangeRecord(changeRecordId)
+    if (record.status !== 'approved') {
+      throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not approved`)
+    }
+
+    const now = new Date()
+    let undoPatch: Record<string, unknown>
+
+    if (record.operation === 'create') {
+      await this.remove(record.entityTypeKey, record.rowId)
+      undoPatch = {}
+    } else {
+      const previousValues = record.previousValues as Record<string, unknown> | null
+      if (!previousValues) throw new WriterError('no previous values recorded to restore')
+      await this.apply(record.entityTypeKey, 'update', record.rowId, previousValues)
+      undoPatch = previousValues
+    }
+
+    await this.db.update(changeRecords).set({ status: 'undone', undoneAt: now }).where(eq(changeRecords.id, changeRecordId))
+
+    const [undoRecord] = await this.db
+      .insert(changeRecords)
+      .values({
+        tenantId: this.tenantId,
+        entityTypeKey: record.entityTypeKey,
+        rowId: record.rowId,
+        operation: 'undo',
+        patch: undoPatch,
+        previousValues: record.patch,
+        riskTier: 'auto',
+        status: 'approved',
+        proposedBy: undoneBy,
+        proposedAt: now,
+        decidedBy: undoneBy,
+        decidedAt: now,
+        appliedAt: now,
+        undoes: changeRecordId,
+      })
+      .returning()
+    return assertInserted(undoRecord)
+  }
+
+  async history(entityTypeKey: string, rowId: string): Promise<ChangeRecord[]> {
+    return this.db
+      .select()
+      .from(changeRecords)
+      .where(
+        and(
+          eq(changeRecords.tenantId, this.tenantId),
+          eq(changeRecords.entityTypeKey, entityTypeKey),
+          eq(changeRecords.rowId, rowId),
+        ),
+      )
+      .orderBy(changeRecords.proposedAt)
+  }
+
+  private async resolveRiskTier(
+    entityTypeKey: string,
+    operation: 'create' | 'update',
+    patch: Record<string, unknown>,
+  ): Promise<'auto' | 'confirm'> {
+    const entityType = await this.catalog.getEntityType(entityTypeKey)
+    if (!entityType) throw new WriterError(`catalog has no entity type "${entityTypeKey}"`)
+
+    if (operation === 'create') return entityType.createRiskTier
+
+    for (const key of Object.keys(patch)) {
+      const field = entityType.fields.find((f) => f.key === key)
+      if (field?.riskTier === 'confirm') return 'confirm'
+    }
+    return 'auto'
+  }
+
+  private async snapshot(entityTypeKey: string, rowId: string, keys: string[]): Promise<Record<string, unknown>> {
+    const table = resolveTable(entityTypeKey)
+    const [row] = await (this.db as any)
+      .select()
+      .from(table)
+      .where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
+      .limit(1)
+    if (!row) throw new WriterError(`no "${entityTypeKey}" row "${rowId}" to snapshot`)
+    return toPatch(table, row, keys)
+  }
+
+  private async apply(entityTypeKey: string, operation: Operation, rowId: string, patch: Record<string, unknown>) {
+    const table = resolveTable(entityTypeKey)
+    const values = toColumnValues(table, patch)
+
+    if (operation === 'create') {
+      await (this.db as any).insert(table).values({ id: rowId, tenantId: this.tenantId, ...values })
+    } else {
+      await (this.db as any)
+        .update(table)
+        .set(values)
+        .where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
+    }
+  }
+
+  private async remove(entityTypeKey: string, rowId: string) {
+    const table = resolveTable(entityTypeKey)
+    await (this.db as any).delete(table).where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
+  }
+
+  private async requireChangeRecord(id: string): Promise<ChangeRecord> {
+    const [record] = await this.db
+      .select()
+      .from(changeRecords)
+      .where(and(eq(changeRecords.tenantId, this.tenantId), eq(changeRecords.id, id)))
+      .limit(1)
+    if (!record) throw new WriterError(`change record "${id}" not found`)
+    return record
+  }
+}

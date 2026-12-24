@@ -27,12 +27,20 @@ export const unitInput = z.object({
 })
 export type UnitInput = z.infer<typeof unitInput>
 
+export const riskTier = z.enum(['auto', 'confirm'])
+export type RiskTier = z.infer<typeof riskTier>
+
 export const entityTypeInput = z.object({
   key: catalogKey,
   name: bilingualText,
   description: bilingualDescription,
+  // Rule 8's risk tier for *creating* a row of this type, as catalog
+  // data rather than an `if` in the writer. Defaults to 'auto' ("adding a
+  // new ingredient may auto-approve").
+  createRiskTier: riskTier.default('auto'),
 })
-export type EntityTypeInput = z.infer<typeof entityTypeInput>
+// z.input, not z.infer — see the note on FieldInput below.
+export type EntityTypeInput = z.input<typeof entityTypeInput>
 
 export const fieldType = z.enum(['string', 'number', 'date', 'boolean', 'ref'])
 export type FieldType = z.infer<typeof fieldType>
@@ -45,6 +53,9 @@ export const fieldInput = z
     unitKey: catalogKey.optional(),
     refEntityTypeKey: catalogKey.optional(),
     required: z.boolean().default(false),
+    // Rule 8's risk tier for *updating* this field ("changing a price,
+    // changing allergens... always requires explicit human confirmation").
+    riskTier: riskTier.default('auto'),
     name: bilingualText,
     description: bilingualDescription,
   })

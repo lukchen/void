@@ -13,7 +13,12 @@ export default defineConfig({
   // config through its own CJS transform, which can't follow schema.ts's
   // `export * from './x.js'` re-exports the way tsx/Node ESM can at
   // runtime.
-  schema: ['./src/db/catalog-schema.ts', './src/db/core-schema.ts', './src/db/provenance-schema.ts'],
+  schema: [
+    './src/db/catalog-schema.ts',
+    './src/db/core-schema.ts',
+    './src/db/provenance-schema.ts',
+    './src/db/writer-schema.ts',
+  ],
   out: './drizzle',
   dbCredentials: { url: databaseUrl },
 })

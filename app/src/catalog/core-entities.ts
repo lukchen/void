@@ -42,6 +42,7 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     entityTypeKey: 'ingredient',
     key: 'allergens',
     type: 'string',
+    riskTier: 'confirm',
     name: { zh: '过敏原', en: 'allergens' },
   })
 
@@ -82,6 +83,7 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     key: 'price_per_unit',
     type: 'number',
     required: true,
+    riskTier: 'confirm',
     name: { zh: '单价', en: 'price per unit' },
   })
   await catalog.addField({
@@ -211,6 +213,13 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     refEntityTypeKey: 'recipe',
     required: true,
     name: { zh: '配方', en: 'recipe' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish',
+    key: 'price',
+    type: 'number',
+    riskTier: 'confirm',
+    name: { zh: '售价', en: 'price' },
   })
 
   await catalog.registerEntityType({
