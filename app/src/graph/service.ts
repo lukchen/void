@@ -32,6 +32,19 @@ function assertSafeLabel(label: string): void {
   catalogKey.parse(label)
 }
 
+// AGE doesn't support passing a whole properties object as a single
+// parameter in a CREATE clause ("properties in a CREATE clause as a
+// parameter is not supported") — only individual scalar values referenced
+// by name inside an explicit `{key: $key, ...}` literal. So the property
+// *keys* get interpolated into the Cypher text (validated with the same
+// charset as labels/catalog keys) while each *value* stays a genuine bind
+// parameter, passed as a flat top-level params map.
+function cypherPropsLiteral(properties: Record<string, unknown>): string {
+  const keys = Object.keys(properties)
+  for (const key of keys) catalogKey.parse(key)
+  return `{${keys.map((key) => `${key}: $${key}`).join(', ')}}`
+}
+
 // AGE prints a vertex/edge back as its JSON properties followed by a
 // `::vertex` / `::edge` type annotation. Stripping that suffix and
 // parsing the rest is the documented way to read a value back out.
@@ -53,15 +66,15 @@ export class GraphLayer {
 
   async createNode(label: string, nodeId: string, properties: Record<string, unknown> = {}): Promise<void> {
     assertSafeLabel(label)
-    const params = { props: { ...properties, tenant_id: this.tenantId, node_id: nodeId } }
+    const allProperties = { ...properties, tenant_id: this.tenantId, node_id: nodeId }
 
     await withAgeConnection(this.pool, (client) =>
       client.query(
         `SELECT * FROM cypher('${GRAPH_NAME}', $$
-           CREATE (n:${label} $props)
+           CREATE (n:${label} ${cypherPropsLiteral(allProperties)})
            RETURN n
          $$, $1::agtype) AS (n agtype)`,
-        [JSON.stringify(params)],
+        [JSON.stringify(allProperties)],
       ),
     )
   }
@@ -73,18 +86,18 @@ export class GraphLayer {
     properties: Record<string, unknown> = {},
   ): Promise<void> {
     assertSafeLabel(label)
+    const edgeProperties = { ...properties, tenant_id: this.tenantId }
     const params = {
       from_id: fromNodeId,
       to_id: toNodeId,
-      tenant_id: this.tenantId,
-      props: { ...properties, tenant_id: this.tenantId },
+      ...edgeProperties,
     }
 
     await withAgeConnection(this.pool, (client) =>
       client.query(
         `SELECT * FROM cypher('${GRAPH_NAME}', $$
            MATCH (a {node_id: $from_id, tenant_id: $tenant_id}), (b {node_id: $to_id, tenant_id: $tenant_id})
-           CREATE (a)-[e:${label} $props]->(b)
+           CREATE (a)-[e:${label} ${cypherPropsLiteral(edgeProperties)}]->(b)
            RETURN e
          $$, $1::agtype) AS (e agtype)`,
         [JSON.stringify(params)],
