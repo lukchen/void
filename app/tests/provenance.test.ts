@@ -138,7 +138,7 @@ describe('raw files and provenance', () => {
     expect(rawFile?.name).toEqual({ zh: '原始文件', en: 'raw file' })
 
     const quote = await catalog.getEntityType('quote')
-    const provenanceField = quote?.fields.find((f) => f.key === 'provenance')
+    const provenanceField = quote?.fields.find((f) => f.key === 'provenance_id')
     expect(provenanceField?.type).toBe('ref')
     expect(provenanceField?.refEntityTypeKey).toBe('provenance')
   })

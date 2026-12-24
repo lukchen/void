@@ -135,7 +135,7 @@ not auto-merged.
 
 ---
 
-## 1.8 — Generate AI tools from the catalog · `todo`
+## 1.8 — Generate AI tools from the catalog · `in review`
 
 The payoff item. Everything above exists so this one can be generated rather than written.
 

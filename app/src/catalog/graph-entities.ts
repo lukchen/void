@@ -48,7 +48,11 @@ export async function registerGraphEntityTypes(catalog: Catalog): Promise<void> 
   })
   await catalog.addField({
     entityTypeKey: 'prep_task',
-    key: 'dish',
+    // Matches the property key GraphLayer nodes actually carry
+    // (`dish_id`, see tests/graph.test.ts) — there's no column-name
+    // mapping layer for graph properties, so the catalog key has to be
+    // the literal property name already in use.
+    key: 'dish_id',
     type: 'ref',
     refEntityTypeKey: 'dish',
     name: { zh: '所属菜品', en: 'dish' },

@@ -64,7 +64,11 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   })
   await catalog.addField({
     entityTypeKey: 'quote',
-    key: 'ingredient',
+    // Matches core-schema.ts's actual column name (ingredient_id), not
+    // just the conceptual "ingredient" — a ref field's key has to be
+    // something Writer's toColumnValues can resolve to a real column
+    // (src/writer/registry.ts), since nothing else maps one to the other.
+    key: 'ingredient_id',
     type: 'ref',
     refEntityTypeKey: 'ingredient',
     required: true,
@@ -72,7 +76,7 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   })
   await catalog.addField({
     entityTypeKey: 'quote',
-    key: 'supplier',
+    key: 'supplier_id',
     type: 'ref',
     refEntityTypeKey: 'supplier',
     required: true,
@@ -112,7 +116,7 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   // might be a raw file OR a manual entry.
   await catalog.addField({
     entityTypeKey: 'quote',
-    key: 'provenance',
+    key: 'provenance_id',
     type: 'ref',
     refEntityTypeKey: 'provenance',
     name: { zh: '来源', en: 'provenance' },
@@ -155,7 +159,7 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   })
   await catalog.addField({
     entityTypeKey: 'recipe_line',
-    key: 'recipe',
+    key: 'recipe_id',
     type: 'ref',
     refEntityTypeKey: 'recipe',
     required: true,
@@ -163,14 +167,14 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   })
   await catalog.addField({
     entityTypeKey: 'recipe_line',
-    key: 'ingredient',
+    key: 'ingredient_id',
     type: 'ref',
     refEntityTypeKey: 'ingredient',
     name: { zh: '原料', en: 'ingredient' },
   })
   await catalog.addField({
     entityTypeKey: 'recipe_line',
-    key: 'sub_recipe',
+    key: 'sub_recipe_id',
     type: 'ref',
     refEntityTypeKey: 'recipe',
     name: { zh: '子配方', en: 'sub-recipe' },
@@ -208,7 +212,7 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   })
   await catalog.addField({
     entityTypeKey: 'dish',
-    key: 'recipe',
+    key: 'recipe_id',
     type: 'ref',
     refEntityTypeKey: 'recipe',
     required: true,
@@ -252,7 +256,7 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   })
   await catalog.addField({
     entityTypeKey: 'order',
-    key: 'channel',
+    key: 'channel_id',
     type: 'ref',
     refEntityTypeKey: 'channel',
     required: true,
