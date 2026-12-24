@@ -60,7 +60,7 @@ definitions-as-data) is satisfied by a single Postgres instance, so the stack st
 
 | Layer | Choice | Why |
 |---|---|---|
-| Database | Postgres 16+ | One instance holds all five data layers: `numeric`, JSONB, recursive CTEs, `pgvector`, Apache AGE |
+| Database | Postgres 16+ | One instance holds all five data layers: `numeric`, JSONB, recursive CTEs (the graph layer is plain tables + recursive CTEs, not a separate graph extension — see `plan/history.md` 2026-12-24), `pgvector` |
 | Backend | TypeScript + Hono + Drizzle + Zod | Zod is the single definition source (rule 2) |
 | Runtime | Long-running container (not serverless) | Recompute, imports and scheduled triggers need a resident process |
 | Queue | pg-boss (same Postgres instance) | No second datastore to back up or lose |
@@ -74,7 +74,9 @@ Postgres instance — backup, migration and permissions then have exactly one ho
 To add any dependency, justify it in the PR.
 
 Still open (decide when the item that needs it comes up, and log the decision in
-`plan/history.md`): deployment target and cost, and whether to host on Supabase.
+`plan/history.md`): production deployment target and cost. Hosting *dev/CI* Postgres on
+Supabase specifically is settled, not open — the only Supabase project in this org is an
+unrelated live production system; see `plan/history.md` 2026-12-24.
 
 The wire format for AI tools is plain HTTP tool definitions, generated from the semantic
 catalog at request time (`GET /tools` lists them, `POST /tools/:name` executes one) —

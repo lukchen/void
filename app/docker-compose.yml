@@ -1,8 +1,11 @@
 services:
   postgres:
-    build:
-      context: ./docker
-      dockerfile: postgres.Dockerfile
+    # Official prebuilt image with pgvector already compiled in — no custom
+    # Dockerfile, no build step. The graph layer (item 1.6) no longer needs
+    # Apache AGE (plain tables instead, src/db/graph-schema.ts; see
+    # plan/history.md 2026-12-24), so this is the only extension anyone
+    # running Docker locally or in CI needs.
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres

@@ -14,10 +14,10 @@ test('migrates and reads a numeric value back as an exact string', async () => {
   expect(result.rows[0]?.value).toBe('3.46')
 })
 
-test('pgvector and age extensions are enabled', async () => {
+test('pgvector extension is enabled', async () => {
   const result = await pool.query<{ extname: string }>(
-    "select extname from pg_extension where extname in ('vector', 'age') order by extname",
+    "select extname from pg_extension where extname in ('vector') order by extname",
   )
 
-  expect(result.rows.map((r) => r.extname)).toEqual(['age', 'vector'])
+  expect(result.rows.map((r) => r.extname)).toEqual(['vector'])
 })

@@ -4,17 +4,18 @@ Void's product code. See `plan/plan.md` for why; this is how.
 
 ## Setup
 
-Needs Docker running; everything else is automatic.
-
 ```bash
 npm install
 npm run dev   # or: npm test
 ```
 
 `npm install` creates `.env` from `.env.example` if it's missing. `npm run dev` and
-`npm test` both bring up Postgres (16, with `pgvector` + Apache AGE) via `docker compose`,
-wait for it to be healthy, and apply migrations before running — no manual Docker or
-migration step.
+`npm test` both bring up Postgres (16, with `pgvector`) before running and apply
+migrations — no manual DB or migration step. They try, in order: a DATABASE_URL that's
+already reachable, `docker compose up` if Docker is installed, and — on Windows, if
+neither of those works — starting Postgres inside WSL (see `plan/history.md`
+2026-12-24 for why: the graph layer stopped needing Apache AGE, which was the one thing
+forcing Docker). Set up whichever of these you have; everything past that is automatic.
 
 ## Commands
 
