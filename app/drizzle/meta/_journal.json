@@ -29,6 +29,13 @@
       "when": 1798031025998,
       "tag": "0003_raw_files_and_provenance",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798072858393,
+      "tag": "0004_pending_queue_and_risk_tiers",
+      "breakpoints": true
     }
   ]
 }

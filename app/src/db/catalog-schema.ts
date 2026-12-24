@@ -1,4 +1,5 @@
-import { boolean, foreignKey, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { boolean, check, foreignKey, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
 
 // The semantic catalog: the AI reads this before it reads any core table.
 // Registering a new unit, entity type, field or relation is a row insert
@@ -31,9 +32,18 @@ export const catalogEntityTypes = pgTable(
     nameEn: text('name_en').notNull(),
     descriptionZh: text('description_zh'),
     descriptionEn: text('description_en'),
+    // Rule 8's risk tiers, as catalog data: whether *creating* a row of
+    // this entity type auto-approves or waits in pending. 'auto' or
+    // 'confirm' are the only two structural values — unlike field types
+    // (rule 3), this isn't something a user extends, so it's a CHECK, not
+    // free text.
+    createRiskTier: text('create_risk_tier').notNull().default('auto'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [unique('catalog_entity_types_tenant_key').on(table.tenantId, table.key)],
+  (table) => [
+    unique('catalog_entity_types_tenant_key').on(table.tenantId, table.key),
+    check('catalog_entity_types_create_risk_tier_valid', sql`${table.createRiskTier} IN ('auto', 'confirm')`),
+  ],
 )
 
 // Field type is intentionally a plain text column, not a Postgres enum:
@@ -53,6 +63,12 @@ export const catalogFields = pgTable(
     // later (forward references are normal for catalog data).
     refEntityTypeKey: text('ref_entity_type_key'),
     required: boolean('required').notNull().default(false),
+    // Same risk-tier concept as catalog_entity_types.create_risk_tier,
+    // but for *updating* this one field (rule 8's "changing a price,
+    // changing allergens... always requires explicit human confirmation").
+    // A write touching several fields waits if any one of them is
+    // 'confirm' — see src/writer/service.ts.
+    riskTier: text('risk_tier').notNull().default('auto'),
     nameZh: text('name_zh').notNull(),
     nameEn: text('name_en').notNull(),
     descriptionZh: text('description_zh'),
@@ -71,6 +87,7 @@ export const catalogFields = pgTable(
       foreignColumns: [catalogUnits.id],
       name: 'catalog_fields_unit_id_fkey',
     }),
+    check('catalog_fields_risk_tier_valid', sql`${table.riskTier} IN ('auto', 'confirm')`),
   ],
 )
 

@@ -141,6 +141,12 @@ export const dishes = pgTable(
     nameZh: text('name_zh'),
     nameEn: text('name_en'),
     recipeId: uuid('recipe_id').notNull(),
+    // Menu price — what a customer pays. Distinct from cost (what the
+    // ingredients cost), which is deliberately still not a stored column
+    // (rule 6, computed in Stage 4). Added for item 1.5, whose acceptance
+    // case is a price change on a dish; nullable since not every dish has
+    // a price set yet.
+    price: numeric('price'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

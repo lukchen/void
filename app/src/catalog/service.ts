@@ -6,6 +6,7 @@ import {
   type EntityTypeInput,
   type FieldInput,
   type RelationInput,
+  type RiskTier,
   type UnitInput,
   entityTypeInput,
   fieldInput,
@@ -31,6 +32,7 @@ export interface EntityTypeRecord {
   key: string
   name: BilingualText
   description: Partial<BilingualText>
+  createRiskTier: RiskTier
 }
 
 export interface FieldRecord {
@@ -40,6 +42,7 @@ export interface FieldRecord {
   unitKey?: string
   refEntityTypeKey?: string
   required: boolean
+  riskTier: RiskTier
   name: BilingualText
   description: Partial<BilingualText>
 }
@@ -80,6 +83,7 @@ export class Catalog {
         nameEn: parsed.name.en,
         descriptionZh: parsed.description?.zh,
         descriptionEn: parsed.description?.en,
+        createRiskTier: parsed.createRiskTier,
       })
       .returning()
     return assertInserted(row)
@@ -108,6 +112,7 @@ export class Catalog {
         unitId,
         refEntityTypeKey: parsed.refEntityTypeKey,
         required: parsed.required,
+        riskTier: parsed.riskTier,
         nameZh: parsed.name.zh,
         nameEn: parsed.name.en,
         descriptionZh: parsed.description?.zh,
@@ -157,6 +162,7 @@ export class Catalog {
       key: entityType.key,
       name: { zh: entityType.nameZh, en: entityType.nameEn },
       description: { zh: entityType.descriptionZh ?? undefined, en: entityType.descriptionEn ?? undefined },
+      createRiskTier: entityType.createRiskTier as RiskTier,
       fields: fieldRows.map(({ field, unitKey }) => ({
         entityTypeKey: key,
         key: field.key,
@@ -164,6 +170,7 @@ export class Catalog {
         unitKey: unitKey ?? undefined,
         refEntityTypeKey: field.refEntityTypeKey ?? undefined,
         required: field.required,
+        riskTier: field.riskTier as RiskTier,
         name: { zh: field.nameZh, en: field.nameEn },
         description: { zh: field.descriptionZh ?? undefined, en: field.descriptionEn ?? undefined },
       })),
