@@ -23,7 +23,7 @@ jobs:
         run: npm run typecheck
       - name: unit tests
         working-directory: app
-        run: npm test # brings up Postgres (pgvector + age) and migrates via the pretest hook
+        run: npm test # brings up Postgres (pgvector) and migrates via the pretest hook
 
   # On failure, post the failing steps as a PR comment so the error is readable
   # without downloading logs (which needs auth).

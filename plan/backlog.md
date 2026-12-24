@@ -157,6 +157,11 @@ change.
 
 Work that should exist but isn't scheduled. Append here rather than implementing silently.
 
-- Decide deployment target and whether to host Postgres on Supabase (needed before Stage 3)
+- Decide deployment target for production (needed before Stage 3). Hosting *dev/CI*
+  Postgres on Supabase specifically is settled, not open: the only Supabase project in
+  this org is an unrelated live production system (a different NoodleFan app — real
+  Stripe orders, customer PII — found and left untouched 2026-12-24, see
+  `plan/history.md`). Local dev now runs Postgres via Docker or, lacking that, WSL;
+  nothing here depends on Supabase.
 - Tenant export (JSON / CSV, including conversation history) — promised in `plan.md` §9
 - Seed fixture set from real NoodleFan data, shared by tests and local development

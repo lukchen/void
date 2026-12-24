@@ -18,6 +18,7 @@ export default defineConfig({
     './src/db/core-schema.ts',
     './src/db/provenance-schema.ts',
     './src/db/writer-schema.ts',
+    './src/db/graph-schema.ts',
   ],
   out: './drizzle',
   dbCredentials: { url: databaseUrl },

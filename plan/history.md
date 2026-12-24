@@ -16,6 +16,64 @@
 
 ---
 
+## 2026-12-24 — 图层去掉 Apache AGE；本地开发不需要 Docker
+
+**改了什么**：
+1. 图层（item 1.6）不再用 Apache AGE/Cypher，改成两张普通表 `graph_nodes` / `graph_edges`
+   （`app/src/db/graph-schema.ts`），遍历用普通 join（`app/src/graph/service.ts`）。对外接口
+   （`GraphLayer` 的方法签名）不变，调用方（`app/src/tools/execute.ts`、测试）不用改。
+2. `drizzle/0000_enable_extensions.sql` 去掉 `CREATE EXTENSION age`；`drizzle/0005_create_graph.sql`
+   清空（原来建 AGE graph 对象的内容作废，保留文件号不挪动后面的迁移编号）；新迁移
+   `drizzle/0006_create_graph_tables.sql` 建这两张表。
+3. `docker-compose.yml` 改用官方预编译镜像 `pgvector/pgvector:pg16`，删掉 `app/docker/postgres.Dockerfile`
+   —— 不再需要从源码编译 AGE（和 pgvector），这是本地跑 Docker 或 CI 起数据库最慢、最容易出问题的一步。
+4. `app/scripts/ensure-db.mjs` 改成按顺序尝试：直接连 `DATABASE_URL`（已经起着就什么都不做）→
+   `docker compose up`（没装 Docker 就跳过）→ Windows 上，`wsl -u root -- systemctl start postgresql`
+   （见下）。只要其中一种起来了，`npm run dev` / `npm test` / `npm run seed` 就是全自动的，不需要
+   手动开 Docker Desktop。
+5. 顺带修了一个真实的、只在 Windows 上才会炸的 bug：`app/src/index.ts` 里判断"是不是被直接运行"
+   用的是 `import.meta.url === \`file://${process.argv[1]}\``，Windows 路径带反斜杠、没有前导
+   斜杠，这个比较永远是 false —— `npm run dev` 在 Windows 上其实从来没真正监听过端口，只是
+   migrate 完就安静退出。改用 `pathToFileURL(process.argv[1]).href` 比较，两边都走同一套
+   URL 规范化。这是实际跑了一遍 `npm run dev`（本机，Windows，第一次）才发现的，之前全部测试
+   都是在 Linux CI 容器里跑的，从没在 Windows 上启动过这个入口。
+
+**为什么**：用户要求"整个开发流程应该全自动，不需要我手动介入"，而这台机器上没装 Docker、也没有
+管理员权限去装 Docker Desktop（需要启用 Hyper-V/WSL2、重启）。调查发现 Apache AGE 是唯一逼着本地
+必须用 Docker 的东西——它没有 Windows 原生包，也编译不进任何托管 Postgres（见下一条），只能在一个
+从源码编译好 AGE 的自定义 Postgres 镜像里跑。换成两张普通表后，图层能在**任何**普通 Postgres 上跑
+——Docker、原生安装、WSL 里的 Postgres 都行——不再有这个限制。两张表 + 普通 join 对 Stage 1 已有的
+一跳、两跳查询（`getNeighbors`、`getEquipmentForDish`）完全够用，没有丢功能。
+
+本来想直接把本地开发数据库换成托管 Supabase（`CLAUDE.md`「待定」里本来就留着这个问题），但检查这个
+组织下唯一的 Supabase 项目（叫"NoodleFan"）发现：那是一个**完全不相关、正在跑的生产系统**
+——真实的 Stripe 订单、客户姓名/电话/邮箱、`dish_settings`，和 Void 的 schema 对不上（它自己有一张
+叫 `orders` 的表，和我们核心表 `orders` 直接撞名）。只做了只读的 `list_tables` 确认，没有写入或改动
+任何东西。这条路堵死后，改成本机方案：这台 Windows 机器已经启用了 WSL2 内核（`wsl --version` 能跑），
+缺的只是一个发行版，装一个不需要管理员权限、不需要重启；在里面用 apt 装原生 Postgres 16 +
+`postgresql-16-pgvector`（预编译包，不用编译），比额外装 Docker Engine 更轻。WSL 默认没有 systemd，
+VM 在没有进程连着的时候会在空闲后被整个关掉（表现为 Postgres 被粗暴杀死，WAL 没法正常恢复）；开了
+`systemd=true`（`/etc/wsl.conf`）之后 Postgres 作为 systemd 服务管理，关闭/重启变干净、崩溃能自动拉起，
+但 VM 本身空闲仍然会被回收——`ensure-db.mjs` 在兜底启动 WSL 这条路径上，额外起一个 detached 的
+`wsl -- sleep infinity` 挂住这个 VM，不让它被当成空闲回收（只在真的需要冷启动时才起一个，正常情况下
+不会累积）。这整条链路（test → seed → dev → 真实调用 `/tools` 接口查 NoodleFan 数据）都已经在这台机器
+上实际跑通，不是只跑了类型检查。
+
+**推翻 / 取代**：`plan/backlog.md` 1.1 里"Postgres 16 with pgvector and Apache AGE"的技术选型（AGE
+部分）；`CLAUDE.md` 技术栈表里 Postgres 一行的 "Apache AGE" 描述需要跟着改。`plan/backlog.md`
+"Unsorted" 里"whether to host Postgres on Supabase"这条：对本地/CI 开发数据库来说已经有答案
+（不行，原因见上），生产部署目标本身仍然待定。
+
+**影响**：`app/src/db/graph-schema.ts`（新）、`app/src/graph/service.ts`（重写）、
+`drizzle/0000_enable_extensions.sql`、`drizzle/0005_create_graph.sql`、
+`drizzle/0006_create_graph_tables.sql`（新）、`docker-compose.yml`、`app/docker/`（删除）、
+`app/scripts/ensure-db.mjs`、`app/src/index.ts`、`app/tests/smoke.test.ts`、`.github/workflows/ci.yml`
+（注释更新）、`app/README.md`、`plan/backlog.md`。CI 流程本身不变（还是 `docker compose` 起数据库），
+只是镜像从自己编译改成现成的，应该更快、更不容易因为编译步骤出问题。
+**提交**：（提交后补上）
+
+---
+
 ## 2026-12-24 — AI 工具用纯 HTTP，不用 MCP server（item 1.8）
 
 **改了什么**：`plan/plan.md` §6「AI 工具的协议形式」待定项定为纯 HTTP：`GET /tools` 列出从语义

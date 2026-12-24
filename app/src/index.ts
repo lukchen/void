@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url'
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { Catalog } from './catalog/service.js'
@@ -48,7 +49,11 @@ app.post('/tools/:name', async (c) => {
   }
 })
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// `file://${process.argv[1]}` breaks on Windows (backslashes, no leading
+// `/` before the drive letter) and never matches `import.meta.url` there,
+// silently skipping `serve()` — pathToFileURL normalizes both the same way
+// on every platform.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { serve } = await import('@hono/node-server')
   serve({ fetch: app.fetch, port: env.PORT })
   console.log(`listening on :${env.PORT}`)
