@@ -113,10 +113,16 @@ used in its prep.
 
 ---
 
-## 1.7 — Vector index and entity resolution · `todo`
+## 1.7 — Vector index and entity resolution · `todo` (blocked)
 
 So that 牛腩, "beef brisket" and the supplier's product code are understood to be one
 thing.
+
+**Blocked (2026-12-24):** the acceptance case needs real cross-lingual semantic
+embeddings (牛腩 ↔ "beef brisket" share no characters) — no dependency-free local
+algorithm can do that. That means picking an external embedding API and getting an API
+key, which is the user's call, not something to guess at. Skipped for now on the user's
+instruction; resume once a provider is picked. 1.8 doesn't depend on this item.
 
 - `pgvector` index over ingredient names, invoice text and notes
 - A resolution call that returns candidate matches with confidence scores
