@@ -84,7 +84,7 @@ superseded.
 
 ---
 
-## 1.5 — Pending queue, confirmation and undo · `in review`
+## 1.5 — Pending queue, confirmation and undo · `done`
 
 Rule 8 and rule 9, implemented once, for every writer — kernel, AI, and later, blocks.
 
