@@ -3,7 +3,7 @@
 This file is Claude Code's default context on every start. It governs how all code in
 this repo is written. Change it carefully.
 
-Current as of 2026-12-23, aligned with `plan/plan.md` v1.3.
+Current as of 2026-12-24, aligned with `plan/plan.md` v1.3.
 
 ---
 
@@ -74,8 +74,11 @@ Postgres instance — backup, migration and permissions then have exactly one ho
 To add any dependency, justify it in the PR.
 
 Still open (decide when the item that needs it comes up, and log the decision in
-`plan/history.md`): deployment target and cost, whether to host on Supabase, and the wire
-format for AI tools (MCP or plain HTTP tool definitions).
+`plan/history.md`): deployment target and cost, and whether to host on Supabase.
+
+The wire format for AI tools is plain HTTP tool definitions, generated from the semantic
+catalog at request time (`GET /tools` lists them, `POST /tools/:name` executes one) —
+decided 2026-12-24 for item 1.8; see `plan/history.md`.
 
 ---
 

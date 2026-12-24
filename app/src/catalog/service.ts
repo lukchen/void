@@ -177,6 +177,18 @@ export class Catalog {
     }
   }
 
+  // Every entity type currently registered for this tenant — the
+  // enumeration a tool generator (src/tools/generate.ts) walks to produce
+  // one set of tools per type, so a newly registered type gets tools with
+  // no code change.
+  async listEntityTypes(): Promise<string[]> {
+    const rows = await this.db
+      .select({ key: catalogEntityTypes.key })
+      .from(catalogEntityTypes)
+      .where(eq(catalogEntityTypes.tenantId, this.tenantId))
+    return rows.map((row) => row.key)
+  }
+
   private async findEntityTypeRow(key: string) {
     const [row] = await this.db
       .select()

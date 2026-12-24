@@ -31,7 +31,7 @@ export async function registerProvenanceEntityTypes(catalog: Catalog): Promise<v
   })
   await catalog.addField({
     entityTypeKey: 'raw_file',
-    key: 'supersedes',
+    key: 'supersedes_id',
     type: 'ref',
     refEntityTypeKey: 'raw_file',
     name: { zh: '取代的文件', en: 'supersedes' },
@@ -57,7 +57,7 @@ export async function registerProvenanceEntityTypes(catalog: Catalog): Promise<v
   })
   await catalog.addField({
     entityTypeKey: 'provenance',
-    key: 'raw_file',
+    key: 'raw_file_id',
     type: 'ref',
     refEntityTypeKey: 'raw_file',
     name: { zh: '原始文件', en: 'raw file' },

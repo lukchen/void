@@ -105,6 +105,25 @@ export class GraphLayer {
     )
   }
 
+  async updateNode(nodeId: string, properties: Record<string, unknown>): Promise<void> {
+    const keys = Object.keys(properties)
+    if (keys.length === 0) return
+    for (const key of keys) catalogKey.parse(key)
+    const setClause = keys.map((key) => `n.${key} = $${key}`).join(', ')
+    const params = { node_id: nodeId, tenant_id: this.tenantId, ...properties }
+
+    await withAgeConnection(this.pool, (client) =>
+      client.query(
+        `SELECT * FROM cypher('${GRAPH_NAME}', $$
+           MATCH (n {node_id: $node_id, tenant_id: $tenant_id})
+           SET ${setClause}
+           RETURN n
+         $$, $1::agtype) AS (n agtype)`,
+        [JSON.stringify(params)],
+      ),
+    )
+  }
+
   async getNode(nodeId: string): Promise<GraphNode | null> {
     const params = { node_id: nodeId, tenant_id: this.tenantId }
 
@@ -123,6 +142,29 @@ export class GraphLayer {
     const parsed = parseAgtype(row.n)
     const { tenant_id: _tenantId, node_id: parsedNodeId, ...rest } = parsed.properties
     return { nodeId: String(parsedNodeId), label: parsed.label, properties: rest }
+  }
+
+  // The graph-layer half of a generated "search" tool (src/tools/execute.ts):
+  // every node of this label whose properties match all of `filters`.
+  async findNodesByLabel(label: string, filters: Record<string, unknown> = {}): Promise<GraphNode[]> {
+    assertSafeLabel(label)
+    const allFilters = { ...filters, tenant_id: this.tenantId }
+
+    const result = await withAgeConnection(this.pool, (client) =>
+      client.query<{ n: string }>(
+        `SELECT * FROM cypher('${GRAPH_NAME}', $$
+           MATCH (n:${label} ${cypherPropsLiteral(allFilters)})
+           RETURN n
+         $$, $1::agtype) AS (n agtype)`,
+        [JSON.stringify(allFilters)],
+      ),
+    )
+
+    return result.rows.map((row) => {
+      const parsed = parseAgtype(row.n)
+      const { tenant_id: _tenantId, node_id: parsedNodeId, ...rest } = parsed.properties
+      return { nodeId: String(parsedNodeId), label: parsed.label, properties: rest }
+    })
   }
 
   // Finds nodes reachable from `fromNodeId` by following one edge labeled
