@@ -12,6 +12,8 @@
     "typecheck": "tsc --noEmit",
     "premigrate": "node scripts/ensure-db.mjs",
     "migrate": "tsx src/db/migrate.ts",
+    "preseed": "npm run migrate",
+    "seed": "tsx src/db/seed-noodlefan.ts",
     "up": "node scripts/ensure-db.mjs",
     "db:generate": "drizzle-kit generate"
   },
