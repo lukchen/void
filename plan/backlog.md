@@ -399,14 +399,14 @@ real invoices, platform reports, spreadsheets and ingredient lists, can get all 
 Void through the generated tools — batched, with correct provenance, with low-confidence
 values landing in `pending` rather than silently written — with no SQL and no new code
 needed per import; and the owner can log in, manage businesses and stores, see the state of
-the data live, correct it, and approve what is waiting (3.6–3.16).
+the data live, correct it, and approve what is waiting (3.6–3.17).
 
 **Stage 3 is explicitly NOT:** Void's own OCR/vision/speech model (that's the AI session
 doing the reading, not this codebase), live delivery-platform scraping or login (rule 12 —
 official report exports only, and even that is Stage 6's concern, not this one), or margins,
 forecasts, alerts and configurable charts on the imported data (Stages 4–5). *Changed
 2026-12-25:* a basic UI, including file upload and an overview page, is now **in** scope —
-see 3.6–3.16.
+see 3.6–3.17.
 
 **Open going in, flagged rather than guessed at:**
 - **1.7 (vector index) was blocked** on picking an external embedding provider/API key —
@@ -515,12 +515,16 @@ not, land as `pending` and `approved` respectively, even though the entity type'
 
 ---
 
-## Basic UI and multi-store — read before 3.6–3.16
+## Basic UI and multi-store — read before 3.6–3.17
 
-> Added 2026-12-25 at the user's request; see `plan/history.md`. They exist so
-> that **the owner can enter the kitchen's data personally, through the app** — with or
-> without an AI helping. That is this stage's acceptance test (end of Stage 3), so judge every
-> item by whether a restaurant owner could use it unaided. There is no item 3.5; see there.
+> Added 2026-12-25 at the user's request; see `plan/history.md`. **Void is
+> the data core; the AI is the user's own.** Until the built-in AI ships (Stage 7), the default
+> way in is: the user hands their own AI invoices, recipes and reports, and that AI writes
+> through the AI support Void provides (tools, 3.17). Claude is the first such AI, not the only
+> one: nothing may depend on which AI is calling.
+> The UI is where the owner **sees, checks, corrects and approves** what went in. It is not
+> the main way of entering data, so do not build bulk manual entry. There is no item 3.5; see
+> the end of Stage 3.
 
 **Vocabulary (one meaning each, used everywhere):**
 
@@ -622,6 +626,9 @@ Today anyone who can reach the port and knows a tenant id can read and write eve
   header alone
 - AI access uses a per-business API token: created and revoked by an owner, shown once,
   stored hashed. `x-tenant-id` without a valid token stops working
+- The token goes in an `Authorization` header. When both a token and a session cookie are
+  present the token wins, so an AI working from the owner's logged-in browser is still
+  recorded, and restricted, as the AI
 - **An API token can never approve, reject or undo.** Only a logged-in person can (rule 8)
 - Roles: `staff` can view and propose; only `owner` can approve confirm-tier changes and
   manage stores, members and tokens
@@ -631,7 +638,38 @@ Today anyone who can reach the port and knows a tenant id can read and write eve
 
 **Acceptance:** without a session or token every data endpoint returns 401. A user of business
 A gets no data from business B even when sending B's id. A token can propose a price change
-but gets 403 trying to approve it. A revoked token stops working at once.
+but gets 403 trying to approve it, even when the owner's session cookie is sent too. A revoked token stops working at once.
+
+---
+
+## 3.17 — AI access: connect the user's own AI · `todo`
+
+Placed here on purpose: right after login and tokens (3.9), before the UI. The tools exist
+over plain HTTP, but a typical AI app cannot be pointed at a custom HTTP API. MCP is how such
+apps attach outside tools. `plan/history.md` (2026-12-24) deferred it until an external client
+needed to connect; that is now the default way data gets in.
+
+- An MCP adapter over the existing tool definitions and executor. **A thin layer, not a second
+  implementation**: every tool, risk tier and error is identical over HTTP and MCP
+- Connects from an AI desktop app on the same computer as Void. Web-hosted AIs cannot reach
+  `localhost`; supporting them waits for a production deployment. State this in the docs
+- Authenticated with a 3.9 token, so the business is fixed by the token and never chosen by
+  the AI
+- **A guide the AI can read on connecting**, generated from the catalog where possible: what
+  the entities are, the order to enter them (suppliers and ingredients → quotes → recipes →
+  dishes), search and `resolve_entity` before creating, store the source file first, flag
+  uncertain values as low-confidence, never invent a missing value, ask the user instead
+- Tools the AI needs to work on its own: what is still missing or incomplete, and what
+  happened to the changes it proposed (pending, approved, rejected)
+- Errors say what was wrong and what would be accepted, so the AI can fix its own call
+- Creating the same record twice after a timeout must be safe: accept an idempotency key
+- Setup steps in `app/README.md`, in Chinese and English
+
+**Acceptance:** following only the README, Claude Desktop connects to a local Void. Given one
+invoice photo and one recipe, and no explanation of Void beyond what it reads from the
+connection itself, it stores the source, enters the supplier, ingredients, quotes, recipe and
+dish, flags an unreadable price as low-confidence, and reports what is pending. It cannot
+approve anything. A second, scripted MCP client completes the same calls.
 
 ---
 
@@ -656,7 +694,8 @@ Switching business, store and language works on desktop and at 375 px, and survi
 - Create and edit a business: name, currency, timezone, default language
 - Add, edit and deactivate stores
 - Add and remove members and set their role; the last owner cannot be removed
-- Create and revoke AI tokens (3.9), showing when each was last used
+- A "Connect your AI" page: create and revoke tokens (3.9), copyable setup steps (3.17), and
+  when each AI last connected
 - A first-run checklist for a new business: store → suppliers and ingredients → quotes →
   recipes → dishes and prices, each linking to its page and ticking itself off from real data
 
@@ -723,18 +762,14 @@ history shows both events. Undoing an old change after a newer one reports a con
 - A dish whose cost cannot be computed says which ingredient has no quote. Note
   `executeView` currently fails the *whole* list when one row's calculation throws — it must
   report per row instead
-- Every core entity can be created and edited by hand here, orders and expenses included.
-  Creating something mid-form must not lose the form: adding a recipe line for an ingredient
-  that does not exist yet offers to create it in place
-- Fast repeated entry: keyboard-friendly, and "save and add another" on every form
-- A quote can be typed the way an invoice states it (pack size, pack price); the per-unit
-  price is calculated by the existing unit-conversion block and shown before saving
+- Simple create and edit forms, for correcting what the AI entered and adding the odd record.
+  Bulk entry is the AI's job, not this page's
 - `search_*` tools only match exact values and stop at 100 rows with no indication. The list
   endpoint needs partial matching in both languages and real pagination
 
-**Acceptance:** an owner adds a supplier, an ingredient, a quote (as "50 lb bag, $38"), a
-recipe with a sub-recipe, a dish, an order and an expense, and sees the dish's cost, without
-touching the API or an AI. One dish with a missing quote does not hide the others.
+**Acceptance:** after an AI has entered a dish with its recipe and quotes through the tools,
+the owner finds it here, sees its cost line by line, corrects a wrong quantity, and sees the
+cost change. One dish with a missing quote does not hide the others.
 An entity type registered at runtime can be listed and edited.
 
 ---
@@ -766,13 +801,10 @@ page of zeros.
 
 ## 3.16 — Import page · `todo`
 
-Two ways in. Tables the owner can import alone; photos and PDFs still need the user's own AI
-to read them in this stage (see the top of Stage 3), and this page makes that visible.
-
-- **Tables, no AI needed:** upload a CSV or paste rows straight from Excel / Google Sheets,
-  match columns to fields, preview with errors marked per row, then import. It feeds
-  `batch_create` like every other source — not a second pipeline. Offer a template to download
-  for each entity type
+Void does not read files itself in this stage; the user's own AI does, whatever the
+format (see the top of Stage 3). Files arrive either from this page or from that session via
+`create_raw_file`. This page makes the process visible. Do not build a separate CSV or Excel
+importer here.
 
 - Upload a photo, PDF, Excel or CSV into `raw_files`, with type and size limits; also from a
   phone camera
@@ -784,22 +816,22 @@ to read them in this stage (see the top of Stage 3), and this page makes that vi
 - A tool for the AI to list files waiting to be read and fetch their content
 - Uploading the same file twice is detected and warned about
 
-**Acceptance:** the owner pastes 50 ingredient rows from Excel, fixes two flagged ones and
-imports all 50 without an AI. Separately, upload an invoice photo; the AI finds it through the tools and enters its
+**Acceptance:** upload an invoice photo; the AI finds it through the tools and enters its
 lines; the page moves live from "waiting" to "done" with the right counts. A row that failed
 is listed with its reason. The original opens beside its records.
 
 ---
 
-## Stage 3 acceptance — done by the user, not a task for Claude Code
+## Stage 3 acceptance — done by the user with their own AI, not a task for Claude Code
 
 > Replaces item 3.5 (removed 2026-12-25 at the user's request). There is deliberately no
 > status here: "next" must never pick this up.
 
-Once 3.6–3.16 are done, **the owner enters NoodleFan's real kitchen data personally, through
-the app**: suppliers, ingredients, quotes, recipes, dishes and prices, channels, orders and
-expenses. Claude Code does not enter, invent or seed real data. Anything that gets in the
-owner's way is a real gap and becomes a new backlog item.
+Once 3.6–3.17 are done, **the owner feeds NoodleFan's real kitchen data in through their own
+AI**, connected as in 3.17: suppliers, ingredients, quotes, recipes, dishes
+and prices, channels, orders and expenses. They watch it arrive, correct it and approve it in
+the UI. The session implementing this backlog does not enter, invent or seed real data.
+Anything that gets in the way is a real gap and becomes a new backlog item.
 
 ---
 
