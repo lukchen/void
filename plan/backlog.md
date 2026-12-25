@@ -398,13 +398,15 @@ cost (2.4) produces the expected text, byte for byte, from a unit test with fixe
 real invoices, platform reports, spreadsheets and ingredient lists, can get all of it into
 Void through the generated tools — batched, with correct provenance, with low-confidence
 values landing in `pending` rather than silently written — with no SQL and no new code
-needed per import.
+needed per import; and the owner can log in, manage businesses and stores, see the state of
+the data live, correct it, and approve what is waiting (3.6–3.16).
 
 **Stage 3 is explicitly NOT:** Void's own OCR/vision/speech model (that's the AI session
 doing the reading, not this codebase), live delivery-platform scraping or login (rule 12 —
-official report exports only, and even that is Stage 6's concern, not this one), dashboards
-or alerts on the imported data (Stages 4–5), or a file-upload UI (a human still needs *some*
-client to call the tools with — out of scope here, same as every prior stage).
+official report exports only, and even that is Stage 6's concern, not this one), or margins,
+forecasts, alerts and configurable charts on the imported data (Stages 4–5). *Changed
+2026-12-25:* a basic UI, including file upload and an overview page, is now **in** scope —
+see 3.6–3.16.
 
 **Open going in, flagged rather than guessed at:**
 - **1.7 (vector index) was blocked** on picking an external embedding provider/API key —
@@ -419,9 +421,9 @@ client to call the tools with — out of scope here, same as every prior stage).
   abstract.
 - **The existing Unsorted note "decide deployment target for production (needed before
   Stage 3)"** doesn't block 3.1–3.4's code (dev/test Postgres, same as every prior stage),
-  but matters for 3.5: "粉面王全部数据录入完毕" into a dev database is not the same claim as
+  but matters for the owner's data entry (end of Stage 3): "粉面王全部数据录入完毕" into a dev database is not the same claim as
   into whatever NoodleFan's staff will actually use day to day. Flagging rather than
-  deciding whether 3.5 needs that answered first.
+  deciding whether that needs answering first.
 
 ---
 
@@ -513,38 +515,291 @@ not, land as `pending` and `approved` respectively, even though the entity type'
 
 ---
 
-## 3.5 — Acceptance: NoodleFan's real data, fully entered · `todo`
+## Basic UI and multi-store — read before 3.6–3.16
 
-Not new code (beyond whatever 3.1–3.4 turn out to miss) — the end-to-end validation this
-whole stage exists for, mirroring how Stage 2 ended by composing a real Feature rather than
-just shipping blocks nobody had used together.
+> Added 2026-12-25 at the user's request; see `plan/history.md`. They exist so
+> that **the owner can enter the kitchen's data personally, through the app** — with or
+> without an AI helping. That is this stage's acceptance test (end of Stage 3), so judge every
+> item by whether a restaurant owner could use it unaided. There is no item 3.5; see there.
 
-- Using only the tools built in 3.1–3.4, enter NoodleFan's actual ingredients, suppliers,
-  quotes, recipes, dishes, channels, orders and expenses — replacing the illustrative
-  `seed-noodlefan.ts` fixture tenant with the real thing (or a real second tenant, if keeping
-  the fixture around for tests is worth more than reusing its id)
-- Any friction hit along the way that isn't just "I should've typed that differently" is a
-  real gap — log it to Unsorted or spin up a new item; don't quietly work around it
+**Vocabulary (one meaning each, used everywhere):**
 
-**Acceptance:** `plan/plan.md`'s own bar — 粉面王全部数据录入完毕 — actually met, through the
-generated tools, with no SQL written by hand and no step that only this codebase's author
-could perform.
+- **User** — a person who logs in. Can belong to several businesses.
+- **Business (商户)** — the tenant. `tenant_id` *is* the business id. Owns the shared data:
+  ingredients, suppliers, quotes, recipes, dishes, channels.
+- **Store (门店)** — a physical or virtual location inside one business. Orders and expenses
+  happen at a store; a dish's selling price can differ by store and channel.
 
-**Blocked on real data, not on code (2026-12-25):** 3.1–3.4 are all `done`, and their own
-tests already walk the full mechanism this item needs — `create_raw_file` → `batch_create`
-(with per-row provenance and confidence signals) → `resolve_entity` → a confirm-tier write
-landing in `pending` → `create_quote` referencing the resulting `provenance_id` — entirely
-through the generated tool interface, no hand-written SQL anywhere in that chain. What's
-missing isn't a tool or a mechanism; it's NoodleFan's actual ingredients, suppliers, quotes,
-recipes, dishes, channels, orders and expenses, which this coding session has no access to
-and must not invent. Per `plan/plan.md` §三(confirmed earlier in this project's own
-history): through Stage 6, the AI layer feeding real data into the app is a separate Claude
-session the restaurant's owner drives themselves, calling `GET /tools`/`POST /tools/:name`
-— not this repo-editing session. Fabricating plausible-looking "real" NoodleFan data here
-to mark this item `done` would violate rule 9 (every value must trace to a real invoice,
-report, or person) and defeat the actual point of the acceptance bar. Left `todo` until the
-user (or their own external AI session) actually performs that data entry against a running
-instance of this app.
+An owner with three locations of one brand has one business with three stores. An owner with
+two unrelated brands has two businesses. Data is never shared across businesses.
+
+**Rules for every UI item:**
+
+- Every write from the UI goes through the Writer, exactly like an AI write (rules 8, 9).
+  A person editing a confirm-tier field sees a confirmation step showing old → new; their
+  confirmation is the approval, recorded with their user id. No second write path.
+- Money and weight stay strings end to end; format for display only, never compute in the
+  browser (rule 1). Any derived number comes from a block (rules 5, 10).
+- Missing data is shown as missing, with what is missing. Never as `0`.
+- Chinese and English from day one, switchable, no user-visible string hardcoded (rule 11).
+- Usable on a phone at 375 px wide as well as on a desktop.
+- Every page has loading, empty and error states. An empty state says what to do next.
+- No full UI component suite (see Stack in `CLAUDE.md`). Justify any new dependency in the PR.
+
+---
+
+## 3.6 — Businesses, stores and users: model and initialisation · `todo`
+
+Today a tenant is only an id in a header, and only the seed script and tests ever register
+the catalog for one. A new tenant therefore has no entity types and cannot store anything.
+
+- Tables: `businesses` (id = `tenant_id`; name, default language, currency, timezone),
+  `stores` (`tenant_id`, name, address, timezone, `active`), `users`, and `memberships`
+  (user ↔ business, with a `role`: `owner` or `staff`)
+- `store_id` on `orders` and `expenses`, forward-compatible: nullable column and backfill to
+  a default store now; tightening to required is a separate later release
+- `store` registered in the catalog and the Writer registry like the other core tables
+- One `initialiseBusiness` function that creates the business, its first store and owner, and
+  registers every catalog entity type, in one transaction. The seed script uses it too, so
+  the two can never drift
+- `npm run business:create` wraps it for the command line and prints the new business id
+- Stores are deactivated, never deleted: old orders still point at them
+
+**Acceptance:** on an empty database, one command creates 粉面王 with one store, and
+`GET /tools` for it lists the same generated tools as the seed tenant. Running `npm run seed`
+afterwards leaves 粉面王's data untouched. A second store can be added, and an order recorded
+at each is distinguishable. A user who belongs to two businesses reads neither's data through
+the other.
+
+---
+
+## 3.7 — Order lines and per-channel prices · `todo`
+
+`orders` holds only a channel and a time, so "what did we sell on each platform" cannot be
+answered. `dishes.price` is one number, so different prices per platform cannot be stored.
+
+- `order_lines`: order, dish, quantity, unit price charged, line total — as sold, frozen
+  (rule 6). Unmatched platform items keep their original text and an empty dish reference
+  rather than being dropped or guessed
+- On `orders`: the platform's own order id, unique per store and channel, so re-importing a
+  report cannot double-count; plus subtotal, tax, tip, discount, platform fees and net
+  payout, each nullable because not every report has them
+- `dish_prices`: dish + channel, optional store, price, effective date. Lookup order: store
+  and channel → channel → `dishes.price`. Changing one is confirm-tier (rule 8)
+- Catalog entries and Writer registration for both tables
+- Modifiers (spice level, add-ons) are **not** modelled here: keep the original modifier text
+  on the order line and log the modelling question to Unsorted
+
+**Acceptance:** one dish has different prices for pickup and Uber Eats. An order with two
+lines is recorded with the prices actually charged; changing the menu price afterwards does
+not alter it. Importing the same platform order twice yields one order. No floats anywhere.
+
+---
+
+## 3.8 — Provenance on every core table · `todo`
+
+Promoted from Unsorted. `provenance_id` exists only on `quotes`, so rule 9 currently holds
+for quotes alone — and it cannot be reconstructed after real data has been entered.
+
+- Add `provenance_id` (nullable for now) plus its catalog field to `ingredients`,
+  `suppliers`, `recipes`, `recipe_lines`, `dishes`, `channels`, `orders`, `expenses`, and the
+  tables added in 3.6–3.7 that hold business values
+- `batch_create` attributes rows automatically once the field exists; verify that per table
+- Values typed by a person get `manual` provenance: who and when
+
+**Acceptance:** a batch of ingredients and a batch of orders, each created from a raw file,
+all resolve back to that file and row. A hand-typed supplier resolves to the person and time.
+
+---
+
+## 3.9 — Login and access control · `todo`
+
+Today anyone who can reach the port and knows a tenant id can read and write everything.
+
+- Email and password login with a server-side session in an `HttpOnly`, `SameSite` cookie;
+  passwords hashed with a standard slow hash; login attempts rate-limited
+- The business comes from the session and a membership check, never from a client-supplied
+  header alone
+- AI access uses a per-business API token: created and revoked by an owner, shown once,
+  stored hashed. `x-tenant-id` without a valid token stops working
+- **An API token can never approve, reject or undo.** Only a logged-in person can (rule 8)
+- Roles: `staff` can view and propose; only `owner` can approve confirm-tier changes and
+  manage stores, members and tokens
+- The server listens on `127.0.0.1` by default; other interfaces are an explicit setting
+- No public sign-up and no password-reset email in v1; the first owner comes from 3.6's
+  command, which also resets a password
+
+**Acceptance:** without a session or token every data endpoint returns 401. A user of business
+A gets no data from business B even when sending B's id. A token can propose a price change
+but gets 403 trying to approve it. A revoked token stops working at once.
+
+---
+
+## 3.10 — Web app shell · `todo`
+
+- React + Vite + TanStack Query under `app/web/`, served by the same Hono process in
+  production and started by the same `npm run dev`
+- Login page; navigation for Overview, Pending, Data, Import and Settings
+- Business and store switcher, always visible. "All stores" is a choice. The selection lives
+  in the URL, so a reload or a shared link shows the same thing
+- Language switch (中文 / English), remembered per user
+- API types derived from the existing Zod schemas (rule 2)
+- CI builds the web app and typechecks it
+
+**Acceptance:** from a fresh clone, `npm install && npm run dev` gives a working login page.
+Switching business, store and language works on desktop and at 375 px, and survives a reload.
+
+---
+
+## 3.11 — Business, store and member management · `todo`
+
+- Create and edit a business: name, currency, timezone, default language
+- Add, edit and deactivate stores
+- Add and remove members and set their role; the last owner cannot be removed
+- Create and revoke AI tokens (3.9), showing when each was last used
+- A first-run checklist for a new business: store → suppliers and ingredients → quotes →
+  recipes → dishes and prices, each linking to its page and ticking itself off from real data
+
+**Acceptance:** an owner creates a second business and a second store entirely in the UI,
+switches between them, and sees no data crossing over. A `staff` user cannot open these pages
+or call their endpoints.
+
+---
+
+## 3.12 — Live updates · `todo`
+
+Whoever makes a change — the AI, another person, a trigger — open pages reflect it by
+themselves.
+
+- Postgres `LISTEN/NOTIFY` → one listener in the server → Server-Sent Events to the browser.
+  No Redis, no extra service
+- Notify inside the same transaction as the write, so nothing is announced that did not
+  commit. The payload carries ids only, never business values
+- Cover writes that bypass the Writer today (the graph layer; see Unsorted) as well
+- The browser refetches affected queries rather than patching its own copy
+- Events are filtered by business on the server
+- On disconnect: reconnect automatically, refetch everything on reconnect, and show a small
+  "not live" indicator meanwhile. A batch of hundreds of rows must not cause hundreds of
+  refetches
+
+**Acceptance:** with two browsers open, an ingredient created through the tool API appears in
+both within 2 seconds without a reload. Restarting the server shows the indicator, then
+recovers with nothing missed. A user of another business receives no event.
+
+---
+
+## 3.13 — Pending queue, history and undo · `todo`
+
+The Writer can approve, reject and undo, but nothing exposes it, so a pending change can never
+take effect today.
+
+- Endpoints and a page listing pending changes, newest first, with a count in the navigation
+- Each entry shows, in plain words: what changes, old → new, who or what proposed it, when,
+  why it is waiting (`risk_reasons`), and a link to its source file and row
+- Approve and reject one at a time, or several selected together. Price, allergen and
+  outbound changes are always confirmed individually
+- History per record and overall, with undo
+- **Fix in the Writer first, with tests:** applying a change and marking it approved must be
+  one transaction with the change record locked, so a double click or two people cannot apply
+  it twice. If the row has changed since the proposal, or since the change being undone, show
+  the conflict instead of silently overwriting the newer value
+
+**Acceptance:** an AI price change appears in the queue live, does not affect any read until
+approved, then does. Two simultaneous approvals apply once. Undo restores the old value, and
+history shows both events. Undoing an old change after a newer one reports a conflict.
+
+---
+
+## 3.14 — Browse and edit data · `todo`
+
+- List pages for ingredients, suppliers, quotes, recipes, dishes and prices, channels, orders
+  and expenses: search, filter, sort, pagination
+- Lists and forms are generated from the catalog, so a newly registered entity type gets a
+  usable page with no code change (rules 3, 10). Three need purpose-made layouts on top:
+  - **Ingredient**: its quotes by supplier, the preferred one marked, price history
+  - **Recipe**: lines and sub-recipes, yield, and a scale-to-quantity control using 2.3
+  - **Dish**: recipe, price per channel, and current cost broken down line by line (2.4)
+- Every value links to its source; every record links to its history (3.13)
+- A dish whose cost cannot be computed says which ingredient has no quote. Note
+  `executeView` currently fails the *whole* list when one row's calculation throws — it must
+  report per row instead
+- Every core entity can be created and edited by hand here, orders and expenses included.
+  Creating something mid-form must not lose the form: adding a recipe line for an ingredient
+  that does not exist yet offers to create it in place
+- Fast repeated entry: keyboard-friendly, and "save and add another" on every form
+- A quote can be typed the way an invoice states it (pack size, pack price); the per-unit
+  price is calculated by the existing unit-conversion block and shown before saving
+- `search_*` tools only match exact values and stop at 100 rows with no indication. The list
+  endpoint needs partial matching in both languages and real pagination
+
+**Acceptance:** an owner adds a supplier, an ingredient, a quote (as "50 lb bag, $38"), a
+recipe with a sub-recipe, a dish, an order and an expense, and sees the dish's cost, without
+touching the API or an AI. One dish with a missing quote does not hide the others.
+An entity type registered at runtime can be listed and edited.
+
+---
+
+## 3.15 — Overview page · `todo`
+
+The first page after login. It answers "is my data complete, and is anything waiting for me?"
+
+- **Needs attention:** pending changes, dishes whose cost cannot be computed, ingredients
+  with no preferred quote, unmatched order lines, imports with failed rows. Each links to the
+  exact list
+- **Data summary:** number of ingredients, suppliers, recipes, dishes and orders, and when
+  each was last updated
+- **Sales:** orders, items sold and gross sales by channel and by store, for today, the last
+  7 days, the last 30 days or a custom range, in the store's timezone. Built as a new
+  calculation block, not a query inside the page (rule 10)
+- **Recent activity:** the latest changes by people, the AI and triggers
+- **System status:** database, job worker, live connection, last successful import
+- For one store or all stores. Live through 3.12
+
+Not here: margins, profit, forecasts, alerts, configurable charts. Those stay in Stages 4–5.
+
+**Acceptance:** totals match a hand calculation on a fixture with two stores, two channels and
+an order just after midnight. "All stores" equals the sum of the stores. Creating an order
+through the API updates the page within 2 seconds. A new business sees 3.11's checklist, not a
+page of zeros.
+
+---
+
+## 3.16 — Import page · `todo`
+
+Two ways in. Tables the owner can import alone; photos and PDFs still need the user's own AI
+to read them in this stage (see the top of Stage 3), and this page makes that visible.
+
+- **Tables, no AI needed:** upload a CSV or paste rows straight from Excel / Google Sheets,
+  match columns to fields, preview with errors marked per row, then import. It feeds
+  `batch_create` like every other source — not a second pipeline. Offer a template to download
+  for each entity type
+
+- Upload a photo, PDF, Excel or CSV into `raw_files`, with type and size limits; also from a
+  phone camera
+- A list of files with status: waiting to be read, partly entered, done, has errors; and how
+  many rows came from each, how many are pending and how many failed
+- Open a file to see the original next to the records created from it
+- `batch_create` returns failures only in its response today. Persist an import run with its
+  per-row errors, so they can be seen and retried later
+- A tool for the AI to list files waiting to be read and fetch their content
+- Uploading the same file twice is detected and warned about
+
+**Acceptance:** the owner pastes 50 ingredient rows from Excel, fixes two flagged ones and
+imports all 50 without an AI. Separately, upload an invoice photo; the AI finds it through the tools and enters its
+lines; the page moves live from "waiting" to "done" with the right counts. A row that failed
+is listed with its reason. The original opens beside its records.
+
+---
+
+## Stage 3 acceptance — done by the user, not a task for Claude Code
+
+> Replaces item 3.5 (removed 2026-12-25 at the user's request). There is deliberately no
+> status here: "next" must never pick this up.
+
+Once 3.6–3.16 are done, **the owner enters NoodleFan's real kitchen data personally, through
+the app**: suppliers, ingredients, quotes, recipes, dishes and prices, channels, orders and
+expenses. Claude Code does not enter, invent or seed real data. Anything that gets in the
+owner's way is a real gap and becomes a new backlog item.
 
 ---
 
@@ -579,15 +834,7 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   constrained collections, high — fixed in 4.6.6+), `@hono/node-server` (`serveStatic`
   path-decoding bypass, moderate). All three fixes are breaking-change version bumps
   (`npm audit fix --force`); not bundled into an unrelated item's PR.
-- `provenance_id` only exists on `quotes` (item 1.4's first wiring) — none of the other
-  seven core tables (`ingredients`, `suppliers`, `recipes`, `dishes`, `channels`, `orders`,
-  `expenses`) have it. Found while scoping 3.5: entering NoodleFan's real data through
-  3.1–3.4's tools means every ingredient/supplier/recipe/dish/channel/order/expense row
-  created that way has no way to record which raw file or manual entry it came from —
-  rule 9 ("every value carries provenance") only actually holds for quotes today. Not a
-  one-line fix bundled into 3.5: it's a column + catalog field per table (7 migrations,
-  forward-compatible), each needing its own decision about whether it's required or
-  nullable-for-now, same shape as `quotes.provenance_id`'s own rollout (item 1.4).
+- `provenance_id` missing from the other core tables: promoted to item 3.8 (2026-12-25).
 - `src/db/seed-noodlefan.ts`'s quote sheet only prices 5 of 招牌江西炒年糕's 6 raw ingredients
   (牛腩/五花肉/年糕/白萝卜/酱油 are quoted; 水/冰糖/盐/白醋 — all four of 江西腌萝卜's other
   lines — are not). Calling 2.4's cost block against the real seeded tenant's
