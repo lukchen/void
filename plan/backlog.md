@@ -201,7 +201,7 @@ that *could* be composed into those, not the composed feature itself.
 
 ---
 
-## 2.1 — Domain block: unit conversion · `in review`
+## 2.1 — Domain block: unit conversion · `done`
 
 Weight/volume/count conversion, including density and pack sizes — the first thing cost
 calculation needs and the first real test of "logic too easy to get wrong for simple

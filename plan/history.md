@@ -50,8 +50,8 @@ Block/Feature 模型，避免"积木抽象过度"（`plan/plan.md` §五点名�
 **影响**：`app/src/blocks/unit-conversion.ts`（新）、`app/src/db/catalog-schema.ts`（新表）、
 `app/drizzle/0007_catalog_unit_conversions.sql`（新迁移）、`app/package.json`（新依赖
 `decimal.js`）、`app/tests/unit-conversion.test.ts`（新）、`plan/backlog.md`（2.1 验收标准改写
-成换算"数量"而不是"单价"，状态改到 in review）。
-**提交**：（提交后补上）
+成换算"数量"而不是"单价"，状态改到 done）。
+**提交**：964bc41
 
 ---
 
