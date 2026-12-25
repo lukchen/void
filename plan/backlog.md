@@ -370,6 +370,169 @@ cost (2.4) produces the expected text, byte for byte, from a unit test with fixe
 
 ---
 
+# Stage 3: Low-Friction Ingestion
+
+> Scoped 2026-12-25 against `plan/plan.md` §二 ("录入是生死线") and §四's Stage 3 row:
+> 批量导入（Excel / CSV / 平台报表）、拍照与发票 AI 抽取、实体归一、低置信度进待确认队列；
+> 目标：粉面王全部数据录入完毕。
+>
+> **Who does the extraction, before Stage 7:** per `plan/plan.md`'s own design, stages 1–6
+> run with the *developer's own AI* standing in for Void's not-yet-built internal AI,
+> talking to the app only through the generated tools (1.8). "拍照与发票 AI 抽取" is no
+> exception — Void does not need its own OCR/vision model yet. A separate AI session (the
+> user's own) looks at a photo, a report, a spreadsheet, extracts the structured values,
+> and writes them in through the same tool surface. That means CSV import and photo/invoice
+> extraction are the *same* engineering problem from this codebase's side — "accept a batch
+> of rows, attributed to one raw file's provenance" — not two separate pipelines. Keep it
+> that way; don't build a CSV-specific path and a photo-specific path side by side.
+>
+> **Found while scoping, not a new decision:** the generated `create_raw_file` /
+> `create_provenance` tools are currently broken for exactly this use — neither entity type
+> is in `writer/registry.ts`'s `writeRegistry`, so calling them routes into the generic
+> graph-layer path (`tools/execute.ts`'s `executeGraphTool`) instead of the real
+> `raw_files`/`provenance` tables and the `Provenance` service's bytea/insert-only handling.
+> An external AI calling the obvious tool today silently does the wrong thing. 3.1 fixes
+> this before anything else in this stage is built on top of it.
+
+**Stage 3 is finished when:** an external AI (the user's own, pre-Stage-7), given NoodleFan's
+real invoices, platform reports, spreadsheets and ingredient lists, can get all of it into
+Void through the generated tools — batched, with correct provenance, with low-confidence
+values landing in `pending` rather than silently written — with no SQL and no new code
+needed per import.
+
+**Stage 3 is explicitly NOT:** Void's own OCR/vision/speech model (that's the AI session
+doing the reading, not this codebase), live delivery-platform scraping or login (rule 12 —
+official report exports only, and even that is Stage 6's concern, not this one), dashboards
+or alerts on the imported data (Stages 4–5), or a file-upload UI (a human still needs *some*
+client to call the tools with — out of scope here, same as every prior stage).
+
+**Open going in, flagged rather than guessed at:**
+- **1.7 (vector index) is still blocked** on picking an external embedding provider/API key
+  — the user's call, not something to guess at (`plan/backlog.md`'s 1.7 entry). It wasn't
+  urgent before; it now blocks 3.3 directly, since "牛腩 = beef brisket = supplier's product
+  code" entity resolution needs real cross-lingual embeddings. 3.1/3.2/3.4 don't depend on
+  it and can proceed regardless.
+- **How raw binary content (a photo's actual bytes) travels over the JSON tool interface**
+  isn't decided — `raw_files.content` is deliberately not a catalog field yet (so it never
+  shows up in a generated tool's JSON schema or a `search_raw_file` result), and nothing
+  coerces a JSON string into the `bytea` column's `Buffer` the way `coerceDateFields`
+  already does for dates. Resolve concretely in 3.1 rather than deciding here in the
+  abstract.
+- **The existing Unsorted note "decide deployment target for production (needed before
+  Stage 3)"** doesn't block 3.1–3.4's code (dev/test Postgres, same as every prior stage),
+  but matters for 3.5: "粉面王全部数据录入完毕" into a dev database is not the same claim as
+  into whatever NoodleFan's staff will actually use day to day. Flagging rather than
+  deciding whether 3.5 needs that answered first.
+
+---
+
+## 3.1 — Wire `raw_file`/`provenance` into the Writer, and decide how binary content travels · `todo`
+
+Fixes the gap found while scoping this stage (see above): `create_raw_file` and
+`create_provenance` currently route into the graph layer instead of their real tables.
+Nothing later in this stage can attribute an ingested value to its source file correctly
+until this is fixed.
+
+- Register `raw_file` and `provenance` in `writer/registry.ts`'s `writeRegistry` (or give
+  them an explicit, equally-correct dispatch in `tools/execute.ts` if a straight `writeRegistry`
+  entry doesn't fit their insert-only/bytea shape — decide and justify in the PR)
+- Decide and implement how a photo's actual bytes arrive over the JSON `/tools/:name`
+  interface (base64 in a field, coerced to a `Buffer` the way `coerceDateFields` coerces
+  dates — or a separate binary upload route, if JSON base64 proves to be the wrong call for
+  real photo sizes; say which and why in the PR)
+- `raw_file`/`provenance` creation stays auto-approved (rule 8 doesn't need a human to
+  confirm that *evidence was stored* — only what gets written to core tables from it)
+
+**Acceptance:** calling the generated `create_raw_file` tool over HTTP with real (photo-
+sized) binary content, then `create_provenance` referencing it, then `create_quote` with
+that `provenance_id`, round-trips correctly — the stored bytes match, and the quote's
+provenance traces back to the exact raw file, with no hand-written SQL anywhere in the
+call path.
+
+---
+
+## 3.2 — Batch ingestion: many rows in one call, attributed to one raw file · `todo`
+
+The actual low-friction mechanism — covers both CSV/spreadsheet import and photo/invoice AI
+extraction, because from this codebase's side they're the same shape: a batch of rows for
+one entity type, plus which raw file (if any) they came from. One new tool, not one new tool
+per source format.
+
+- A single generic tool (not generated per entity type, the way create/read/update/search
+  are) that accepts `{ entity_type_key, raw_file_id?, rows: [...] }` and proposes each row
+  through `Writer.propose`, same as a single `create_<entity_type>` call would
+- Returns a per-row result list (created / pending / error) — a batch import must not fail
+  all-or-nothing, and must not silently drop a row that errored
+- Each created/pending row's provenance references `raw_file_id` when given (ties into 3.1)
+
+**Acceptance:** importing 50+ ingredient rows in one call produces 50+ change records (each
+respecting its own catalog risk tier), a clear per-row result, and one bad row among the 50
+doesn't lose the other 49.
+
+---
+
+## 3.3 — Entity resolution for ingestion · `todo` (blocked on 1.7)
+
+So an extracted name ("牛腩", "beef brisket", or a supplier's product code) resolves to the
+existing ingredient it means, instead of creating a duplicate every time a human or an AI
+enters it slightly differently.
+
+**Blocked**: needs 1.7's embedding provider decided and built first (same blocker, now on
+this stage's critical path — see "Open going in" above).
+
+- Given a free-text name, return candidate existing rows with confidence scores (reuses
+  1.7's resolution call)
+- Low-confidence candidates never auto-merge and never auto-create — they come back to the
+  caller (human or AI) as a decision to make, before any write happens
+- A resolved merge keeps both original strings (1.7's own acceptance criterion) and is
+  reversible
+
+**Acceptance:** feeding in "beef brisket" against a tenant that already has an ingredient
+named "牛腩" returns it as a high-confidence candidate rather than creating a second
+ingredient; an unrelated new name returns no high-confidence candidate and is left for the
+caller to create explicitly.
+
+---
+
+## 3.4 — Confidence-tiered pending: an ingestion write can escalate beyond its catalog risk tier · `todo`
+
+Today a write's risk tier (rule 8) is purely the catalog's static per-field/per-entity
+setting — it has no notion of "how sure was whoever/whatever produced this value." An OCR'd
+price the extracting AI itself flags as uncertain should wait for confirmation even for a
+field the catalog marks `auto`, without changing that field's tier for every *other*,
+confidently-entered write.
+
+- `Writer.propose` accepts an optional per-call signal (e.g. a confidence note or an
+  explicit "treat as low-confidence") that can only ever push a write *toward* `confirm`,
+  never relax a field that's already `confirm` down to `auto`
+- Surfaced in the change record so a human reviewing `pending` sees *why* this one is
+  waiting — "field risk tier" vs. "caller-flagged low confidence" are different reasons
+
+**Acceptance:** two calls creating the same kind of row, one flagged low-confidence and one
+not, land as `pending` and `approved` respectively, even though the entity type's own
+`createRiskTier` is `auto`.
+
+---
+
+## 3.5 — Acceptance: NoodleFan's real data, fully entered · `todo`
+
+Not new code (beyond whatever 3.1–3.4 turn out to miss) — the end-to-end validation this
+whole stage exists for, mirroring how Stage 2 ended by composing a real Feature rather than
+just shipping blocks nobody had used together.
+
+- Using only the tools built in 3.1–3.4, enter NoodleFan's actual ingredients, suppliers,
+  quotes, recipes, dishes, channels, orders and expenses — replacing the illustrative
+  `seed-noodlefan.ts` fixture tenant with the real thing (or a real second tenant, if keeping
+  the fixture around for tests is worth more than reusing its id)
+- Any friction hit along the way that isn't just "I should've typed that differently" is a
+  real gap — log it to Unsorted or spin up a new item; don't quietly work around it
+
+**Acceptance:** `plan/plan.md`'s own bar — 粉面王全部数据录入完毕 — actually met, through the
+generated tools, with no SQL written by hand and no step that only this codebase's author
+could perform.
+
+---
+
 ## Unsorted
 
 Work that should exist but isn't scheduled. Append here rather than implementing silently.
