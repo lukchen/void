@@ -1,12 +1,20 @@
 import { getTableColumns } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
-import { channels, dishes, expenses, ingredients, orders, quotes, recipeLines, recipes, suppliers } from '../db/schema.js'
+import { channels, dishes, expenses, features, ingredients, orders, quotes, recipeLines, recipes, suppliers } from '../db/schema.js'
 
 // Every core table a writer may target, keyed by its catalog entity type.
 // This is the kernel-level "which physical table does this entity type
 // live in" glue the catalog's 'ref' fields already assume exists — rule
 // 3's exception for core tables (shape is migrated code) means this map
 // is itself allowed to be code, not a catalog row.
+//
+// `feature` isn't one of Stage 1's nine core business tables, but it gets
+// the same treatment (a migrated table, registered here) rather than
+// living as graph-layer entities: unlike the graph layer (1.6), which
+// writes directly with no pending/risk-tier step, Features are explicitly
+// "editable by the user or the AI" (item 2.5) — rule 8 applies, and
+// routing through Writer is how it gets that for free instead of a new
+// mechanism.
 export const writeRegistry: Record<string, PgTable> = {
   ingredient: ingredients,
   supplier: suppliers,
@@ -17,6 +25,7 @@ export const writeRegistry: Record<string, PgTable> = {
   channel: channels,
   order: orders,
   expense: expenses,
+  feature: features,
 }
 
 export class UnknownEntityTypeError extends Error {

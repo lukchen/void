@@ -42,7 +42,7 @@ export const entityTypeInput = z.object({
 // z.input, not z.infer — see the note on FieldInput below.
 export type EntityTypeInput = z.input<typeof entityTypeInput>
 
-export const fieldType = z.enum(['string', 'number', 'date', 'boolean', 'ref'])
+export const fieldType = z.enum(['string', 'number', 'date', 'boolean', 'ref', 'json'])
 export type FieldType = z.infer<typeof fieldType>
 
 export const fieldInput = z

@@ -186,9 +186,12 @@ thresholds, or platform sync. Those are Stages 4–6. A Stage 2 item should prod
 that *could* be composed into those, not the composed feature itself.
 
 **Open going in, flagged rather than guessed at:**
-- The exact formula DSL for the Calculation block (2.6) — how a user- or AI-defined metric
-  references fields, other metrics, and domain blocks. Scope this concretely in 2.6's own
-  PR once there's a real metric (dish cost) to design it against, not here.
+- The exact formula DSL for the Calculation block (2.5) — how a user- or AI-defined metric
+  references fields, other metrics, and domain blocks. Scope this concretely in 2.5's own
+  PR once there's a real metric (dish cost) to design it against, not here. Resolved in
+  2.5: no general expression language yet — a fixed, named registry of block kinds (one
+  entry, `cost_aggregation`), each validating its own params. Revisit once a second metric
+  actually needs arithmetic over more than one block's output.
 - Whether View (2.7) and Output (2.9) need any rendering/delivery surface yet, or are pure
   data definitions until a UI/output channel exists to consume them (Stage 6 for outbound
   sync, no frontend work has started at all yet). Current lean: data definition only: a
@@ -278,7 +281,7 @@ not change any already-recorded order's cost (rule 6).
 
 ---
 
-## 2.5 — Block & Feature model · `todo`
+## 2.5 — Block & Feature model · `in review`
 
 Only scoped now that 2.1–2.4 give something concrete to validate it against — see this
 section's header on why this isn't item 2.1.
@@ -379,3 +382,16 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   nothing here depends on Supabase.
 - Tenant export (JSON / CSV, including conversation history) — promised in `plan.md` §9
 - Seed fixture set from real NoodleFan data, shared by tests and local development
+- The graph layer (1.6, `src/graph/service.ts`) writes directly — `createNode`/`updateNode`
+  never go through the Writer, so AI-created entities/relations currently skip rule 8's
+  pending/risk-tier step and rule 9's undo history entirely. Found while scoping item 2.5
+  (which deliberately does route Features through the Writer instead of copying this gap).
+  Not fixed here: changing it is a real design decision (does every graph write need
+  confirmation, or only some labels/properties?), not a one-line fix bundled into an
+  unrelated item.
+- `src/db/seed-noodlefan.ts`'s `wipeTenant` still doesn't delete `catalog_unit_conversions`
+  or `catalog_yield_ratios` rows (added in 2.1/2.3) or `graph_nodes`/`graph_edges` rows
+  (added in 1.6) for the seed tenant — only `features` got added to it, when 2.5 touched
+  this function for its own table. Re-running the seed script can leave stale rows behind
+  in those three under the fixed `NOODLEFAN_TENANT_ID`. Low urgency (nothing depends on a
+  from-scratch reseed yet) but worth a single follow-up pass across all three.
