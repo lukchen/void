@@ -40,8 +40,8 @@ targetUnit)`，Stage 4"炒粉成本多少"验收用例实际会调的那个积�
 
 **推翻 / 取代**：无。
 **影响**：`app/src/blocks/cost.ts`（新）、`app/tests/cost.test.ts`（新）、
-`plan/backlog.md`（2.4 状态改到 in review）。
-**提交**：（提交后补上）
+`plan/backlog.md`（2.4 状态改到 done）。
+**提交**：7eb3d52
 
 ---
 

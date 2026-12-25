@@ -257,7 +257,7 @@ assuming 1:1 raw-to-usable weight.
 
 ---
 
-## 2.4 — Domain block: cost aggregation · `in review`
+## 2.4 — Domain block: cost aggregation · `done`
 
 The block Stage 4's "炒粉成本多少" acceptance case will actually call. Composes 2.1–2.3
 with live ingredient prices (1.3) rather than being its own separate calculation.
