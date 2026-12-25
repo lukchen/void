@@ -552,7 +552,7 @@ two unrelated brands has two businesses. Data is never shared across businesses.
 
 ---
 
-## 3.6 — Businesses, stores and users: model and initialisation · `todo`
+## 3.6 — Businesses, stores and users: model and initialisation · `in progress`
 
 Today a tenant is only an id in a header, and only the seed script and tests ever register
 the catalog for one. A new tenant therefore has no entity types and cannot store anything.
