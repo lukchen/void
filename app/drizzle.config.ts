@@ -23,6 +23,7 @@ export default defineConfig({
     './src/db/views-schema.ts',
     './src/db/triggers-schema.ts',
     './src/db/outputs-schema.ts',
+    './src/db/vector-schema.ts',
   ],
   out: './drizzle',
   dbCredentials: { url: databaseUrl },

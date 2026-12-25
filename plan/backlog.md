@@ -118,7 +118,7 @@ used in its prep.
 
 ---
 
-## 1.7 — Vector index and entity resolution · `in progress`
+## 1.7 — Vector index and entity resolution · `in review`
 
 So that 牛腩, "beef brisket" and the supplier's product code are understood to be one
 thing.

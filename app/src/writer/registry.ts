@@ -1,6 +1,6 @@
 import { getTableColumns } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
-import { channels, dishes, expenses, features, ingredients, orders, outputs, quotes, recipeLines, recipes, suppliers, triggers, views } from '../db/schema.js'
+import { channels, dishes, entityAliases, expenses, features, ingredients, orders, outputs, quotes, recipeLines, recipes, suppliers, triggers, views } from '../db/schema.js'
 
 // Every core table a writer may target, keyed by its catalog entity type.
 // This is the kernel-level "which physical table does this entity type
@@ -8,12 +8,12 @@ import { channels, dishes, expenses, features, ingredients, orders, outputs, quo
 // 3's exception for core tables (shape is migrated code) means this map
 // is itself allowed to be code, not a catalog row.
 //
-// `feature`, `view`, `trigger` and `output` aren't among Stage 1's nine
-// core business tables, but they get the same treatment (a migrated
-// table, registered here) rather than living as graph-layer entities:
-// unlike the graph layer (1.6), which writes directly with no
-// pending/risk-tier step, all four are explicitly "editable by the user
-// or the AI" (items 2.5/2.7/2.8/2.9) — rule 8 applies, and routing
+// `feature`, `view`, `trigger`, `output` and `entity_alias` aren't among
+// Stage 1's nine core business tables, but they get the same treatment (a
+// migrated table, registered here) rather than living as graph-layer
+// entities: unlike the graph layer (1.6), which writes directly with no
+// pending/risk-tier step, all five are explicitly "editable by the user
+// or the AI" (items 2.5/2.7/2.8/2.9/1.7) — rule 8 applies, and routing
 // through Writer is how that comes for free instead of a new mechanism.
 // `resolveTable` also doubles as the View block's (2.7) "is this entity
 // type real, and is it a core table" check — a View over an entity type
@@ -33,6 +33,7 @@ export const writeRegistry: Record<string, PgTable> = {
   view: views,
   trigger: triggers,
   output: outputs,
+  entity_alias: entityAliases,
 }
 
 export class UnknownEntityTypeError extends Error {
