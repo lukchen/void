@@ -140,6 +140,32 @@ export const catalogUnitConversions = pgTable(
   ],
 )
 
+// Per-ingredient yield (trim loss) ratio for the yield-loss domain block
+// (src/blocks/yield-loss.ts) — usable weight out / raw weight in, e.g.
+// 0.9 after peeling. Catalog data (rule 3): registering one is an insert,
+// no migration. Unlike catalog_unit_conversions, there's no "global"
+// variant here — trim loss is inherently a property of one ingredient,
+// never a universal conversion.
+//
+// No `.references()` on `ingredientId`: same cross-file-import dodge as
+// catalog_unit_conversions.ingredient_id above.
+export const catalogYieldRatios = pgTable(
+  'catalog_yield_ratios',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    ingredientId: uuid('ingredient_id').notNull(),
+    ratio: numeric('ratio').notNull(),
+    descriptionZh: text('description_zh'),
+    descriptionEn: text('description_en'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('catalog_yield_ratios_tenant_ingredient').on(table.tenantId, table.ingredientId),
+    check('catalog_yield_ratios_ratio_valid', sql`${table.ratio} > 0 AND ${table.ratio} <= 1`),
+  ],
+)
+
 export const catalogRelations = pgTable(
   'catalog_relations',
   {
