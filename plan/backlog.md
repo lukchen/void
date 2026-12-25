@@ -118,16 +118,16 @@ used in its prep.
 
 ---
 
-## 1.7 — Vector index and entity resolution · `todo` (blocked)
+## 1.7 — Vector index and entity resolution · `todo`
 
 So that 牛腩, "beef brisket" and the supplier's product code are understood to be one
 thing.
 
-**Blocked (2026-12-24):** the acceptance case needs real cross-lingual semantic
-embeddings (牛腩 ↔ "beef brisket" share no characters) — no dependency-free local
-algorithm can do that. That means picking an external embedding API and getting an API
-key, which is the user's call, not something to guess at. Skipped for now on the user's
-instruction; resume once a provider is picked. 1.8 doesn't depend on this item.
+**Unblocked (2026-12-25):** was waiting on the user to pick an external embedding
+provider (not something to guess at — see the 2026-12-24 block note this supersedes).
+User picked **OpenAI (`text-embedding-3-small` or `-large`)**. Needs `OPENAI_API_KEY` in
+`app/.env` (gitignored, never committed) and a new field in `src/env.ts`'s schema. 1.8
+never depended on this item.
 
 - `pgvector` index over ingredient names, invoice text and notes
 - A resolution call that returns candidate matches with confidence scores
@@ -407,11 +407,10 @@ or alerts on the imported data (Stages 4–5), or a file-upload UI (a human stil
 client to call the tools with — out of scope here, same as every prior stage).
 
 **Open going in, flagged rather than guessed at:**
-- **1.7 (vector index) is still blocked** on picking an external embedding provider/API key
-  — the user's call, not something to guess at (`plan/backlog.md`'s 1.7 entry). It wasn't
-  urgent before; it now blocks 3.3 directly, since "牛腩 = beef brisket = supplier's product
-  code" entity resolution needs real cross-lingual embeddings. 3.1/3.2/3.4 don't depend on
-  it and can proceed regardless.
+- **1.7 (vector index) was blocked** on picking an external embedding provider/API key —
+  resolved 2026-12-25, user picked OpenAI (see 1.7's own entry). 3.3 still needs 1.7
+  actually *built*, not just unblocked, before it can start. 3.1/3.2/3.4 don't depend on
+  it either way and can proceed regardless.
 - **How raw binary content (a photo's actual bytes) travels over the JSON tool interface**
   isn't decided — `raw_files.content` is deliberately not a catalog field yet (so it never
   shows up in a generated tool's JSON schema or a `search_raw_file` result), and nothing
@@ -477,8 +476,8 @@ So an extracted name ("牛腩", "beef brisket", or a supplier's product code) re
 existing ingredient it means, instead of creating a duplicate every time a human or an AI
 enters it slightly differently.
 
-**Blocked**: needs 1.7's embedding provider decided and built first (same blocker, now on
-this stage's critical path — see "Open going in" above).
+**Blocked**: needs 1.7 actually built first (its provider is decided — OpenAI, 2026-12-25 —
+but the vector index and resolution call don't exist yet).
 
 - Given a free-text name, return candidate existing rows with confidence scores (reuses
   1.7's resolution call)

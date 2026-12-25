@@ -11,8 +11,29 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5，3.3 继续被 1.7 卡住），待开始 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7 的 embedding 供应商决定为 OpenAI，1.7 解除阻塞（3.3 仍需 1.7 先建好），待开始 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 1.7 的 embedding 供应商决定：OpenAI
+
+**推翻 / 取代**：推翻 1.7 条目里 2026-12-24 那条"blocked，等用户选供应商"的记录——用户在
+对话里问"claude 不行吗"，查了 Anthropic 官方文档确认 Anthropic 自己不提供 embedding 模型
+（官方推荐 Voyage AI），把 OpenAI / Voyage AI / Cohere 三个选项连同各自的 API key 要求说清楚
+后，用户选了 **OpenAI**（`text-embedding-3-small`/`-large`）。
+
+**改了什么**：`plan/backlog.md` 的 1.7 条目状态从 `todo (blocked)` 改回 `todo`，写明选的供应商
+和需要的环境变量（`OPENAI_API_KEY`，加进 `app/.env`，不提交到 git，并要在 `src/env.ts` 的
+schema 里加这个字段）。Stage 3 开头"Open going in"里那条、以及 3.3 条目里的说明，都同步改成
+"供应商已经定了，3.3 还要等 1.7 真正建好"，不再说"等用户决定"。
+
+**为什么**：这个决定本来不紧急（1.7 刚排进 backlog 时就说了"skipped for now, resume once a
+provider is picked"），但现在 Stage 3 的 3.3（录入时的实体归一）直接依赖它，是这次 Stage 3
+scoping 顺带把它从"将来再说"变成"现在就挡路"的。
+
+**影响**：`plan/backlog.md`（1.7、3.3、Stage 3 header 三处文字）。没有动代码——`OPENAI_API_KEY`
+真正加进 `.env`/`env.ts` 是 1.7 自己实现时的事，不是这条记录本身要做的。
 
 ---
 
