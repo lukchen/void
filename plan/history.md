@@ -11,8 +11,47 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1（raw_file/provenance 接回 Writer）做完合并——用户指示不用逐条确认，直接把 Stage 3 剩下几条（3.2-3.5）做完 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1（raw_file/provenance 接回 Writer）做完合并；同日 3.2（batch_create 批量录入工具）进入 in review——用户指示不用逐条确认，直接把 Stage 3 剩下几条做完 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 3.2：批量录入工具（batch_create）
+
+**做了什么**：新增一个固定工具 `batch_create`（不是像 create/read/update/
+search 那样按实体类型生成的）——接受 `{entity_type_key, raw_file_id?,
+rows: [...]}`，对每一行调用 `Writer.propose`，效果等同于逐行调用
+`create_<entity_type>`。这是 Stage 3 引言里说的"CSV 批量导入和拍照发票
+AI 抽取，从这个代码库的角度看是同一回事"——两者都只是"一批行，归属于
+同一份原始文件的证据"，所以只做一个工具，不是每种来源格式一个。
+
+- 挂在 `tools/execute.ts` 的 `executeTool` 里，按工具名精确匹配
+  `'batch_create'`，不走 `parseToolName` 的 `<operation>_<entity_type>`
+  约定（用动态 `import('./batch.js')` 避免和 `execute.ts` 之间的静态循环
+  依赖——`batch.ts` 需要从 `execute.ts` 拿 `coerceFieldTypes`/`ToolError`）。
+  `GET /tools` 里和生成的工具列在一起，照样能被发现。
+- 只接受已经在 `writeRegistry` 里的实体类型（核心表/feature 等），graph
+  层的实体类型直接拒绝——`batch_create` 是"批量走 Writer"，graph 层本来
+  就没有 Writer 这一步。
+- 每一行独立 try/catch：一行失败（缺字段、字段名打错）只记一条
+  `{index, status:'error', error}`，不影响其他行，也不会让整批调用抛出。
+  返回状态用 Writer 自己的词汇（`approved`/`pending`/`error`），没有另造
+  一套"created/pending/error"——backlog 条目里的"created"按"Writer 判定
+  为 approved"理解，避免同一个状态出现两种叫法（rule 5 的精神）。
+- **归属到 raw_file**（接住 3.1）：给了 `raw_file_id` 时，如果该行自己没带
+  `provenance_id`，且目标实体类型确实有 `provenance_id` 字段（目前只有
+  `quote`——rule 4 描述里提到"扩展到其它核心表列是后续工作，不受这里阻
+  塞"，所以没有 `provenance_id` 字段的实体类型就是单纯跳过这一步，不是
+  bug），就先用 Writer 给这一行建一条 `provenance`（source: raw_file，
+  locator 是"row N"），再把新 provenance 的 id 塞进这一行的 patch。
+
+**验收**：`tests/batch.test.ts`——50 行 ingredient 一次性导入，50 条
+change_records；3 行里 1 行字段名写错，其余 2 行照样成功且各自状态正确；
+同一批里不同字段各自的 risk tier（如 dish 的 price 走 confirm）仍然分别
+生效；给 `raw_file_id` 的一批 quote，每一行的 provenance 都能精确追回同
+一个 raw_file；对 graph 层实体类型的调用直接报错。
+
+**提交**：（提交后补上）
 
 ---
 

@@ -6,6 +6,7 @@ import { db, pool } from './db/client.js'
 import { env } from './env.js'
 import { executeTool, ToolError } from './tools/execute.js'
 import { generateToolDefinitions } from './tools/generate.js'
+import { BATCH_CREATE_TOOL_DEFINITION } from './tools/batch.js'
 import { startBoss } from './jobs/boss.js'
 import { registerTriggerWorker } from './jobs/triggers.js'
 
@@ -30,7 +31,9 @@ app.get('/tools', async (c) => {
   const tenantId = requireTenantId(c)
   const catalog = new Catalog(db, tenantId)
   const tools = await generateToolDefinitions(catalog)
-  return c.json({ tools })
+  // Item 3.2: one fixed tool, not generated per entity type — listed
+  // alongside the generated ones so it's discoverable the same way.
+  return c.json({ tools: [...tools, BATCH_CREATE_TOOL_DEFINITION] })
 })
 
 app.post('/tools/:name', async (c) => {

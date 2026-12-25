@@ -450,7 +450,7 @@ call path.
 
 ---
 
-## 3.2 — Batch ingestion: many rows in one call, attributed to one raw file · `in progress`
+## 3.2 — Batch ingestion: many rows in one call, attributed to one raw file · `in review`
 
 The actual low-friction mechanism — covers both CSV/spreadsheet import and photo/invoice AI
 extraction, because from this codebase's side they're the same shape: a batch of rows for
