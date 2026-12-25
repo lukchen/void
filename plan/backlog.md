@@ -425,7 +425,7 @@ client to call the tools with — out of scope here, same as every prior stage).
 
 ---
 
-## 3.1 — Wire `raw_file`/`provenance` into the Writer, and decide how binary content travels · `todo`
+## 3.1 — Wire `raw_file`/`provenance` into the Writer, and decide how binary content travels · `in progress`
 
 Fixes the gap found while scoping this stage (see above): `create_raw_file` and
 `create_provenance` currently route into the graph layer instead of their real tables.
