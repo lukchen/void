@@ -40,7 +40,7 @@ function parseToolName(toolName: string): { operation: ToolOperation; entityType
 // bytea columns need an actual Date / Buffer. Coerce by catalog type here,
 // the one place that knows it, rather than pushing this onto every caller
 // of Writer.
-function coerceFieldTypes(fields: FieldRecord[], patch: Record<string, unknown>): Record<string, unknown> {
+export function coerceFieldTypes(fields: FieldRecord[], patch: Record<string, unknown>): Record<string, unknown> {
   const coerced = { ...patch }
   for (const field of fields) {
     const value = coerced[field.key]
@@ -56,6 +56,14 @@ function coerceFieldTypes(fields: FieldRecord[], patch: Record<string, unknown>)
 // risk tier, rule 8) or a direct typed read; a graph-layer entity (one
 // with no table in writeRegistry) routes through GraphLayer instead.
 export async function executeTool(ctx: ToolContext, toolName: string, input: Record<string, unknown>): Promise<unknown> {
+  // 'batch_create' (item 3.2) is a single fixed tool, not one generated
+  // per entity type, so it never matches parseToolName's <operation>_
+  // <entity_type_key> convention — dispatched here by exact name instead.
+  if (toolName === 'batch_create') {
+    const { executeBatchCreate } = await import('./batch.js')
+    return executeBatchCreate(ctx, input)
+  }
+
   const { operation, entityTypeKey } = parseToolName(toolName)
 
   const entityType = await ctx.catalog.getEntityType(entityTypeKey)
