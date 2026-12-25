@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, check, foreignKey, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { boolean, check, foreignKey, numeric, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 
 // The semantic catalog: the AI reads this before it reads any core table.
 // Registering a new unit, entity type, field or relation is a row insert
@@ -88,6 +88,55 @@ export const catalogFields = pgTable(
       name: 'catalog_fields_unit_id_fkey',
     }),
     check('catalog_fields_risk_tier_valid', sql`${table.riskTier} IN ('auto', 'confirm')`),
+  ],
+)
+
+// Conversion factors for the unit-conversion domain block
+// (src/blocks/unit-conversion.ts) — catalog data (rule 3), so registering a
+// new unit pair, density or pack size is an insert, not a migration.
+// `ingredientId` null = a universal conversion (e.g. lb -> g); non-null =
+// one that only holds for that ingredient (a density-based ml <-> g
+// conversion, or a pack size like "case -> can") and is never assumed to
+// hold for any other ingredient.
+//
+// No `.references()` on `ingredientId`: `ingredients` lives in
+// core-schema.ts, and drizzle-kit's loader can't follow a cross-file
+// import between two files it's loading directly (same issue as
+// quotes.provenance_id in core-schema.ts). The FK is hand-added in the
+// generated migration instead.
+export const catalogUnitConversions = pgTable(
+  'catalog_unit_conversions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    fromUnit: text('from_unit').notNull(),
+    toUnit: text('to_unit').notNull(),
+    // How many `toUnit` equal one `fromUnit`. Exact rule-1 decimal — see
+    // src/blocks/unit-conversion.ts, which never parses this as a float.
+    factor: numeric('factor').notNull(),
+    ingredientId: uuid('ingredient_id'),
+    descriptionZh: text('description_zh'),
+    descriptionEn: text('description_en'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // Covers two ingredient-specific rows for the same pair (Postgres
+    // treats distinct non-null ingredient_id values, or the same one
+    // twice, as expected under a plain UNIQUE). It does NOT cover two
+    // *global* rows for the same pair, since standard SQL unique
+    // constraints treat every NULL as distinct from every other NULL —
+    // the partial index below closes that gap.
+    unique('catalog_unit_conversions_tenant_pair').on(
+      table.tenantId,
+      table.fromUnit,
+      table.toUnit,
+      table.ingredientId,
+    ),
+    uniqueIndex('catalog_unit_conversions_tenant_pair_global')
+      .on(table.tenantId, table.fromUnit, table.toUnit)
+      .where(sql`${table.ingredientId} is null`),
+    check('catalog_unit_conversions_factor_positive', sql`${table.factor} > 0`),
+    check('catalog_unit_conversions_distinct_units', sql`${table.fromUnit} <> ${table.toUnit}`),
   ],
 )
 
