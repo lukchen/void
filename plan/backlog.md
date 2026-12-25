@@ -336,7 +336,7 @@ back rows with no hand-written SQL anywhere in the call path.
 
 ---
 
-## 2.8 — Trigger block v1 · `in progress`
+## 2.8 — Trigger block v1 · `in review`
 
 Conditional alerts and scheduled jobs. The first item that needs a background job runner
 — pg-boss is already in the stack table for exactly this, unused until now; confirm and

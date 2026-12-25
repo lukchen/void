@@ -6,6 +6,8 @@ import { db, pool } from './db/client.js'
 import { env } from './env.js'
 import { executeTool, ToolError } from './tools/execute.js'
 import { generateToolDefinitions } from './tools/generate.js'
+import { startBoss } from './jobs/boss.js'
+import { registerTriggerWorker } from './jobs/triggers.js'
 
 export const app = new Hono()
 
@@ -57,4 +59,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { serve } = await import('@hono/node-server')
   serve({ fetch: app.fetch, port: env.PORT })
   console.log(`listening on :${env.PORT}`)
+
+  // Item 2.8: scheduled/condition Triggers run via pg-boss, against the
+  // same Postgres instance (no second datastore) — the stack's
+  // "long-running container... scheduled triggers need a resident
+  // process" is this process.
+  const boss = await startBoss()
+  await registerTriggerWorker(boss)
+  console.log('trigger worker started')
 }
