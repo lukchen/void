@@ -45,8 +45,8 @@ DB 约束已经挡住了"配方直接引用自己"，但挡不住 A 用 B、B �
 
 **推翻 / 取代**：无。
 **影响**：`app/src/blocks/recipe-expansion.ts`（新）、`app/tests/recipe-expansion.test.ts`（新）、
-`plan/backlog.md`（2.2 状态改到 in review）。
-**提交**：（提交后补上）
+`plan/backlog.md`（2.2 状态改到 done）。
+**提交**：f683998
 
 ---
 

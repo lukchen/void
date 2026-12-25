@@ -223,7 +223,7 @@ ingredient's own density. This block converts *quantities* — converting a pric
 
 ---
 
-## 2.2 — Domain block: recipe recursive expansion · `in review`
+## 2.2 — Domain block: recipe recursive expansion · `done`
 
 Walk a recipe's tree — including sub-recipes — into a flat ingredient list.
 
