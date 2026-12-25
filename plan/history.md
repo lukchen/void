@@ -11,8 +11,25 @@
 | `plan/plan.md` v1.5 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 3.6：商户 / 门店 / 用户模型与初始化
+
+**改了什么**：
+
+- 新表 `businesses`（= 租户，`id` 就是别处的 `tenant_id`，故意不带自己的 `tenant_id` 列）、`stores`（属于一个商户，`tenant_id` 指向 `businesses.id`）、`users`（故意不按租户区分，一个人可以属于多个商户）、`memberships`（用户 ↔ 商户，`role` 为 `owner` 或 `staff`）。
+- `orders`、`expenses` 加 `store_id`（可空，向前兼容；FK 手工加在迁移里，原因同 `quotes.provenance_id` 的跨文件限制）。
+- `store` 和核心表一样接入 catalog 与 Writer 注册表；`business`、`user`、`membership` 故意不接入——加商户/用户/成员是权限操作，不是业务数据写入，还没有 pending/risk-tier 的意义（等 3.9/3.11）。
+- `initialiseBusiness`（`src/business/service.ts`）：一个事务里建好商户、第一家门店、owner（含密码哈希），并注册全部 catalog 实体类型。`npm run business:create` 是命令行包装；`src/db/seed-noodlefan.ts` 改成调用同一个函数（带上固定的 `NOODLEFAN_TENANT_ID` 作为 `businessId`），不再自己重复注册 catalog 的那一串调用——这正是 3.6 要防止的"两处会跑偏"。
+- 密码哈希用 Node 内置 `crypto.scrypt`（`src/auth/password.ts`），没引入新依赖；3.9 做登录校验时直接复用。
+- 开工前按 3.6 自己留的提示（"待用户确认"）问过用户：商户 = 租户、门店在其下、配方/报价/原料在商户内共用——用户确认就是这个意思，设计不用改。
+
+**验收**：见 `plan/backlog.md` 3.6 的验收条款；新增 `tests/business.test.ts`（6 个用例，覆盖一次调用建好商户/门店/owner、新商户的 `GET /tools` 和已有商户列出同样的工具、加第二家门店后订单可按门店区分、`store_id` 在没传时仍为空、一个用户属于两个商户时互不可见、门店只停用不删除）和 `tests/password.test.ts`（4 个用例）。125/125 测试通过，typecheck 通过。
+
+**提交**：（提交后补上）
 
 ---
 
@@ -26,7 +43,7 @@
 **为什么**：上一条把用户说的「由我来录入」误解成「不靠 AI 手工录入」，用户已更正。
 **推翻 / 取代**：下方「Stage 3 加入基础界面与多门店」中「用户自己录数据需要能手动填、能从表格导入」的部分。该条其余内容，包括删除 3.5、录真实数据不是 Claude Code 的任务，仍然有效。2026-12-24「AI 工具用纯 HTTP，不用 MCP server」：HTTP 接口保留，在其上加 MCP 适配——当时写的条件「等真的需要接 MCP 客户端」现已满足。
 **影响**：`plan/backlog.md` 3.9、3.11、3.14、3.16、3.17 和 Stage 3 验收；`plan/plan.md` 阶段 3。
-**提交**：（提交后补上）
+**提交**：`669c7b0`（补填——这条写下时提交已经存在，只是占位符还没填）
 
 ---
 
