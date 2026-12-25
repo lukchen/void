@@ -11,8 +11,49 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.8 合并，2.9 待开始 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.8 合并，2.9 进入 in review |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 2.9：输出积木 v1（从计算值生成一行文本，止步于生成）
+
+**模型**：`Output` 跟 2.5/2.7/2.8 的 `Feature`/`View`/`Trigger` 同一套模式——新建 `outputs`
+表（`template`: 带 `{{字段}}` 占位符的文本模板，`calculations`: 2.5 的 Calculation block
+实例数组），登记成目录里的 `output` 实体类型，登记进 Writer 的 `writeRegistry`——创建/编辑走
+同样的 pending/风险分级/撤销路径，四个 AI 工具免费拿到。
+
+**跟 View（2.7）的计算附件比，少了 row_field/row_param**：View 要从"某一行"里取一个字段喂给
+计算 block；Output 根本没有"行"的概念——每次渲染时调用方直接传一个扁平的 values，里面既有
+模板要用的静态字段（比如菜名），也有计算 block 要用的参数（比如 recipeId）。
+`runCalculationBlock` 内部的 Zod schema 本来就会自动挑出它要的字段、忽略其余的，所以整个
+values 可以原样传给计算 block，不需要再写一层参数映射。
+
+**占位符替换**：`{{key}}` -> `String(values[key])`，不是通用模板引擎——没有循环、条件、
+表达式，因为目前没有任何真实场景需要这些（`plan.md` 的"积木抽象过度"警告又一次适用）。
+缺值的占位符直接抛错，而不是悄悄渲染成 "undefined" 或原样留着——渲染要求"同样的输入，同样的
+输出"，一个安静的缺口会直接破坏这条。
+
+**验收场景**：按 backlog 原文，对"招牌江西炒年糕"算出当前成本（2.4）后渲染一行采购单文本，
+逐字节比对。测试用的是独立的、自己配好报价的夹具（复用
+`tests/recipe-expansion.test.ts` 已有的"炒年糕 + 江西腌萝卜子配方"结构），而不是真实 seed 的
+那个租户——原因见下面发现的缺口。
+
+**顺带发现，记到了 backlog 的 Unsorted**：真实 seed 数据里，"江西腌萝卜"用到的六种原料只有五
+种有报价（牛腩/五花肉/年糕/白萝卜/酱油 有，水/冰糖/盐/白醋 没有）——这意味着现在对真实 seed
+租户的"招牌江西炒年糕"配方调 2.4 的成本积木会直接抛 `CostAggregationError`。没有在这一项里
+顺手修：给水/冰糖/盐/白醋编一个"看起来真实"的价格是数据决策，不是代码改动。
+
+**"止步于生成"严格按 backlog 写的范围**：没有任何发送到渠道、人、外卖平台的代码——Output
+block 只返回渲染好的字符串；Stage 6（rule 12）再决定怎么真正发出去。
+
+**推翻 / 取代**：无。
+**影响**：`app/src/db/outputs-schema.ts`（新）、`app/drizzle/0013_outputs.sql`（新）、
+`app/src/catalog/output-entities.ts`（新）、`app/src/outputs/service.ts`（新）、
+`app/tests/output.test.ts`（新）、`app/src/writer/registry.ts`（新增 `output` 注册）、
+`app/src/db/schema.ts`、`app/drizzle.config.ts`、`app/src/db/seed-noodlefan.ts`、
+`plan/backlog.md`（2.9 状态改到 in review，Unsorted 新增两条发现）。
+**提交**：（提交后补上）
 
 ---
 
