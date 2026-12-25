@@ -11,8 +11,44 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）留 todo，原因见下方条目 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 3.5：机制已经齐了，卡在真实数据，不是代码
+
+Stage 3（3.1-3.4）全部做完合并之后，按用户指示（"go ahead complete all
+stage 3, dont ask me"）继续往下做到 3.5——但 3.5 和前四条性质不一样：它的
+验收标准是"用 3.1-3.4 建好的工具，把粉面王真实的食材、供应商、报价、配方、
+菜品、渠道、订单、开支录进去，替换掉 `seed-noodlefan.ts` 里那份示意性的
+fixture 数据"（backlog 原文）。这个 session 没有粉面王真实的经营数据，也
+不应该编造看起来"真实"的数据去冒充录入完成——那样会违反 rule 9（每一个值
+都必须能追溯到真实的发票、报表或者人），也背离这一条验收标准本身的意义。
+
+**确认机制本身是通的**：3.1-3.4 自己的测试已经把整条链路走了一遍——
+`create_raw_file` → `batch_create`（带逐行 provenance 和逐行置信度信号）→
+`resolve_entity` → confirm 级字段落 `pending` → `create_quote` 带着
+`provenance_id`——全程走生成的工具接口，没有一处手写 SQL。缺的不是工具或
+机制，是粉面王真实的那些数据。
+
+**发现的真实缺口**（记到 Unsorted，不是悄悄绕过）：`provenance_id` 目前只
+在 `quotes` 上有（1.4 最早接的那一条）——`ingredients`/`suppliers`/
+`recipes`/`dishes`/`channels`/`orders`/`expenses` 这七张核心表都没有。真
+录入粉面王数据时，除了 quote 以外的每一行都没地方记它的来源——rule 9 今天
+实际上只在 quote 上成立。不是 3.5 顺手能改的一行代码：是七张表各自一列 +
+目录字段，每张都要单独决定是必填还是先留 nullable（和 `quotes.
+provenance_id` 自己当年的做法一样）。
+
+**做的决定**：3.5 留在 `todo`，在 backlog 里它自己的验收标准下面直接写明
+"卡在真实数据，不是代码"——按 `plan/plan.md` §三的设计（这个项目自己的
+历史记录已经确认过），Stage 6 之前，真正往这个 app 里喂数据的 AI 层是
+用户自己另开的 Claude session，通过 `GET /tools`/`POST /tools/:name` 调用
+——不是这个改代码的 session。等用户（或者他自己那个外置 AI session）真的
+对着跑起来的 app 录完数据，再回来把 3.5 标 `done`。
+
+**提交**：（纯文档改动，直接提交到 main，commit hash 见上面一条合并记录
+之后的下一条）
 
 ---
 

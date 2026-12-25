@@ -530,6 +530,22 @@ just shipping blocks nobody had used together.
 generated tools, with no SQL written by hand and no step that only this codebase's author
 could perform.
 
+**Blocked on real data, not on code (2026-12-25):** 3.1–3.4 are all `done`, and their own
+tests already walk the full mechanism this item needs — `create_raw_file` → `batch_create`
+(with per-row provenance and confidence signals) → `resolve_entity` → a confirm-tier write
+landing in `pending` → `create_quote` referencing the resulting `provenance_id` — entirely
+through the generated tool interface, no hand-written SQL anywhere in that chain. What's
+missing isn't a tool or a mechanism; it's NoodleFan's actual ingredients, suppliers, quotes,
+recipes, dishes, channels, orders and expenses, which this coding session has no access to
+and must not invent. Per `plan/plan.md` §三(confirmed earlier in this project's own
+history): through Stage 6, the AI layer feeding real data into the app is a separate Claude
+session the restaurant's owner drives themselves, calling `GET /tools`/`POST /tools/:name`
+— not this repo-editing session. Fabricating plausible-looking "real" NoodleFan data here
+to mark this item `done` would violate rule 9 (every value must trace to a real invoice,
+report, or person) and defeat the actual point of the acceptance bar. Left `todo` until the
+user (or their own external AI session) actually performs that data entry against a running
+instance of this app.
+
 ---
 
 ## Unsorted
@@ -563,6 +579,15 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   constrained collections, high — fixed in 4.6.6+), `@hono/node-server` (`serveStatic`
   path-decoding bypass, moderate). All three fixes are breaking-change version bumps
   (`npm audit fix --force`); not bundled into an unrelated item's PR.
+- `provenance_id` only exists on `quotes` (item 1.4's first wiring) — none of the other
+  seven core tables (`ingredients`, `suppliers`, `recipes`, `dishes`, `channels`, `orders`,
+  `expenses`) have it. Found while scoping 3.5: entering NoodleFan's real data through
+  3.1–3.4's tools means every ingredient/supplier/recipe/dish/channel/order/expense row
+  created that way has no way to record which raw file or manual entry it came from —
+  rule 9 ("every value carries provenance") only actually holds for quotes today. Not a
+  one-line fix bundled into 3.5: it's a column + catalog field per table (7 migrations,
+  forward-compatible), each needing its own decision about whether it's required or
+  nullable-for-now, same shape as `quotes.provenance_id`'s own rollout (item 1.4).
 - `src/db/seed-noodlefan.ts`'s quote sheet only prices 5 of 招牌江西炒年糕's 6 raw ingredients
   (牛腩/五花肉/年糕/白萝卜/酱油 are quoted; 水/冰糖/盐/白醋 — all four of 江西腌萝卜's other
   lines — are not). Calling 2.4's cost block against the real seeded tenant's
