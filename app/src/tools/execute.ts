@@ -56,12 +56,22 @@ export function coerceFieldTypes(fields: FieldRecord[], patch: Record<string, un
 // risk tier, rule 8) or a direct typed read; a graph-layer entity (one
 // with no table in writeRegistry) routes through GraphLayer instead.
 export async function executeTool(ctx: ToolContext, toolName: string, input: Record<string, unknown>): Promise<unknown> {
-  // 'batch_create' (item 3.2) is a single fixed tool, not one generated
-  // per entity type, so it never matches parseToolName's <operation>_
-  // <entity_type_key> convention — dispatched here by exact name instead.
+  // 'batch_create' (item 3.2) and 'resolve_entity'/'index_entity' (item
+  // 3.3) are fixed tools, not generated per entity type, so none matches
+  // parseToolName's <operation>_<entity_type_key> convention — dispatched
+  // here by exact name instead. Dynamic imports avoid a static circular
+  // dependency (both modules import from this one).
   if (toolName === 'batch_create') {
     const { executeBatchCreate } = await import('./batch.js')
     return executeBatchCreate(ctx, input)
+  }
+  if (toolName === 'resolve_entity') {
+    const { executeResolveEntity } = await import('./resolve.js')
+    return executeResolveEntity(ctx, input)
+  }
+  if (toolName === 'index_entity') {
+    const { executeIndexEntity } = await import('./resolve.js')
+    return executeIndexEntity(ctx, input)
   }
 
   const { operation, entityTypeKey } = parseToolName(toolName)
