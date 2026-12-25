@@ -33,6 +33,8 @@ function jsonSchemaType(field: FieldRecord): { type: string; format?: string } {
       return { type: 'string', format: 'date-time' }
     case 'ref':
       return { type: 'string' }
+    case 'json':
+      return { type: 'object' }
   }
 }
 

@@ -1,0 +1,42 @@
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { z } from 'zod'
+import { calculateCost } from '../blocks/cost.js'
+import { decimalString } from '../blocks/unit-conversion.js'
+
+type Database = NodePgDatabase<Record<string, unknown>>
+
+export class CalculationBlockError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CalculationBlockError'
+  }
+}
+
+const costAggregationParams = z.object({
+  recipeId: z.string().uuid(),
+  targetQuantity: decimalString,
+  targetUnit: z.string().min(1),
+})
+
+// The Calculation block type (item 2.5): a fixed, named registry of
+// executable formulas, each validating its own `params` shape — not a
+// general expression language. `plan/plan.md`'s own "over-abstracted
+// blocks" warning is why: build the formula DSL once a second real
+// metric actually needs one, not speculatively for a registry of one.
+//
+// Keyed by `block_key` on a `features` row (src/db/features-schema.ts),
+// plain text there for the same reason `catalog_fields.type` is — adding
+// a kind here is a code change (a new formula IS code, by rule 5: "the
+// formula must be displayable", not hidden data), but never a migration.
+const calculationBlocks: Record<string, (db: Database, tenantId: string, params: unknown) => Promise<unknown>> = {
+  cost_aggregation: async (db, tenantId, params) => {
+    const parsed = costAggregationParams.parse(params)
+    return calculateCost(db, tenantId, parsed.recipeId, parsed.targetQuantity, parsed.targetUnit)
+  },
+}
+
+export async function runCalculationBlock(db: Database, tenantId: string, blockKey: string, params: unknown): Promise<unknown> {
+  const block = calculationBlocks[blockKey]
+  if (!block) throw new CalculationBlockError(`no calculation block registered for "${blockKey}"`)
+  return block(db, tenantId, params)
+}

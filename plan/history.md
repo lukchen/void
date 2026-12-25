@@ -11,8 +11,62 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1、2.2、2.3 合并，2.4 进入 in review |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1、2.2、2.3、2.4 合并，2.5 进入 in review |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 2.5：积木与功能模型（以菜品成本为例）
+
+**做了什么**：`Feature`（功能）作为目录注册（rule 3）、按租户隔离、可命名的对象落地——新建
+`features` 表（`src/db/features-schema.ts`：key/name/description/enabled/block_type/
+block_key/params），在目录里注册成 `feature` 实体类型（`src/catalog/feature-entities.ts`），
+并登记进 `writer/registry.ts` 的 `writeRegistry`。这三步意味着：创建/编辑一个 Feature，走的
+是和九张核心表完全一样的 Writer 路径（`propose`/`approve`/`undo`），"versioned" 不是另起
+一套版本号机制，而是直接复用 rule 8/9 已有的 pending/风险分级/撤销历史；而且因为
+`tools/generate.ts` 是纯按目录实体类型生成工具的，`feature` 一旦注册，create/read/update/
+search 四个 AI 工具自动就有了，没改一行 tools 层代码。
+
+**Calculation 积木类型，但不是通用公式语言**：`src/features/calculation.ts` 是一个按
+`block_key` 查表的固定注册表（现在只有一条：`cost_aggregation`，包到 2.4 的
+`calculateCost`），每个 block_key 自己校验自己的 `params` 形状，而不是搭一套"字段 + 运算符 +
+引用其他字段"的表达式解释器。`plan.md`"积木抽象过度"那条正是这里要避开的坑——等真的出现第二
+个需要跨积木算术的指标时再抽象，不是现在对着一个例子预先设计一门语言。`plan/backlog.md`
+Stage 2 开头"Open going in"那条关于 Calculation DSL 的记录原来误写成"(2.6)"，这次顺手改回
+"(2.5)" 并补上这次的决定。
+
+**`params` 是目录里第一个 `json` 类型字段**：`catalog_fields.type` 本来就设计成不靠迁移就能
+加新值（见 `catalog-schema.ts` 自己的注释），这次加的 `json` 走的是同一条路——Zod 的
+`fieldType` 枚举加一项，`tools/generate.ts` 的 `jsonSchemaType` 加一个 `case`，没碰数据库。
+
+**没做的，明确说明**：
+- backlog 条目里"editing an official Feature forks the editor's own copy"——这次**没有**实现
+  fork 机制（没加 `forked_from_id` 之类的列）。理由：现在还没有任何"官方功能包"可以被 fork，
+  Stage 4 才会真的产出官方包；在那之前搭一套 fork 语义就是没有真实需求的预先设计，属于"半成品
+  实现"。等 Stage 4 有了第一个官方包，再回来做这个。
+- 一个 Feature 现在只包一个 block 实例，不是任意的多 block 组合/流水线——backlog 原文"a
+  composition of block instances"留了余地，但目前唯一的例子（菜品成本）只需要一个，提前建多
+  block 编排同样是没有第二个例子验证就抽象。
+
+**发现但没在这个 PR 里处理的问题**（已写进 `plan/backlog.md` 的 Unsorted）：
+- 图层（1.6，`src/graph/service.ts`）的 `createNode`/`updateNode` 是直接写库，完全没走
+  Writer——也就是说图层里 AI 创建的实体/关系，现在完全绕开了 rule 8 的 pending/风险分级和
+  rule 9 的撤销历史。这次给 Feature 选的是"走 Writer"而不是"存成图节点"，部分原因就是不想把
+  图层这个已有的缺口原样复制一份。
+- `seed-noodlefan.ts` 的 `wipeTenant` 这次只给 `features` 加了清空，`catalog_unit_conversions`
+  /`catalog_yield_ratios`/`graph_nodes`/`graph_edges` 一直没加（2.1/2.3/1.6 遗留），重新跑 seed
+  脚本可能在这几张表里留下同一 tenant 的脏数据。
+
+**推翻 / 取代**：`plan/backlog.md` 对 Stage 2 开头 Calculation DSL 那条备注里的 "(2.6)" 笔误，
+改成 "(2.5)"。
+**影响**：`app/src/db/features-schema.ts`（新）、`app/src/catalog/feature-entities.ts`
+（新）、`app/src/features/calculation.ts`（新）、`app/src/features/service.ts`（新）、
+`app/tests/feature.test.ts`（新）、`app/src/catalog/schemas.ts`（`fieldType` 加 `json`）、
+`app/src/tools/generate.ts`（`jsonSchemaType` 加 `json` 分支）、`app/src/writer/registry.ts`
+（`writeRegistry` 加 `feature`）、`app/src/db/schema.ts`、`app/drizzle.config.ts`、
+`app/drizzle/0009_features.sql`（新）、`app/src/db/seed-noodlefan.ts`、`plan/backlog.md`
+（2.5 状态改到 in review，修正 DSL 备注的条目号，Unsorted 新增两条）。
+**提交**：（提交后补上）
 
 ---
 
