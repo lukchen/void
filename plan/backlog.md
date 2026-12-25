@@ -355,7 +355,7 @@ stays crossed.
 
 ---
 
-## 2.9 — Output block v1 · `in review`
+## 2.9 — Output block v1 · `done`
 
 Generate a document or message from computed values. Stops at generation — sending to a
 channel, a person, or a delivery platform is Stage 6 (rule 12 also lives there: no

@@ -11,7 +11,7 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.8 合并，2.9 进入 in review |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成，Stage 3 待排期 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
 
 ---
@@ -52,8 +52,8 @@ block 只返回渲染好的字符串；Stage 6（rule 12）再决定怎么真正
 `app/src/catalog/output-entities.ts`（新）、`app/src/outputs/service.ts`（新）、
 `app/tests/output.test.ts`（新）、`app/src/writer/registry.ts`（新增 `output` 注册）、
 `app/src/db/schema.ts`、`app/drizzle.config.ts`、`app/src/db/seed-noodlefan.ts`、
-`plan/backlog.md`（2.9 状态改到 in review，Unsorted 新增两条发现）。
-**提交**：（提交后补上）
+`plan/backlog.md`（2.9 状态改到 done，Unsorted 新增两条发现）。
+**提交**：e14c970
 
 ---
 
