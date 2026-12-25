@@ -11,8 +11,37 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1、2.2 合并，2.3 进入 in review |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1、2.2、2.3 合并，2.4 进入 in review |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 2.4：成本汇总积木
+
+**做了什么**：`src/blocks/cost.ts`——`calculateCost(db, tenantId, recipeId, targetQuantity,
+targetUnit)`，Stage 4"炒粉成本多少"验收用例实际会调的那个积木。不自己算任何东西，纯粹把
+2.1–2.3 和 1.3 的报价串起来：2.3 的 `scaleToYield`（缩放到目标产量）→ 2.3 的
+`applyYieldLoss`（换算成要买的生料量）→ 2.1 的 `convertUnit`（把生料量换算成报价的计量单位）
+→ 乘以该原料的首选报价单价。
+
+**"首选报价"查的是哪一条**：`quotes` 表本身的注释早就写了——它是 append-only 的，没有任何
+机制在插入新的 `preferred=true` 行时把旧的那行翻成 false（见 `core-schema.ts` 原有注释
+"current price is just the newest preferred quote"）。所以这里按 `quoted_at` 倒序取最新一条
+`preferred=true` 的，而不是假设每个原料永远只有一条 preferred 行——这是从代码库里已经写明的
+设计意图读出来的，不是自己瞎猜的新规则。
+
+**rule 6（历史快照不能变）在这里不是靠运行时检查保证的，是靠"根本不碰"保证的**：这个积木只读
+`quotes`/`ingredients`/`recipes`，完全不 import、不触碰 `orders` 表，所以不存在"不小心把这个
+积木接到订单成本重算上"的运行时路径——在代码注释里写清楚了为什么不能这么接，而不是加一层事后
+检查。
+
+**公式可查（rule 5）**：返回值不是一个裸数字，是 `{ totalCost, lines }`——每一条原料线都带着
+用的是哪条报价（`quoteId`）、换算后的量和单价，总价多少完全能从明细反推出来，不是黑箱。
+
+**推翻 / 取代**：无。
+**影响**：`app/src/blocks/cost.ts`（新）、`app/tests/cost.test.ts`（新）、
+`plan/backlog.md`（2.4 状态改到 in review）。
+**提交**：（提交后补上）
 
 ---
 
