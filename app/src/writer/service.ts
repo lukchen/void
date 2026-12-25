@@ -22,6 +22,15 @@ function assertInserted<T>(row: T | undefined): T {
   return row
 }
 
+// Rule 4 ("raw files... never mutate") and the Provenance service's own
+// comment (src/provenance/service.ts — "deliberately no delete method"):
+// both entity types are insert-only. Registering them in `writeRegistry`
+// (item 3.1) makes the generic `update_<entity_type>` tool technically
+// reach them unless this is checked — a hardcoded set here, not a catalog
+// flag, since exactly two entity types need it today; generalize into
+// catalog data if a third ever does.
+const IMMUTABLE_ENTITY_TYPES = new Set(['raw_file', 'provenance'])
+
 // The one path every writer — kernel, AI, and later, user-composed
 // blocks — goes through (rule 8, rule 9). Risk tiers come from the
 // catalog (src/catalog/core-entities.ts), never from an `if` in here:
@@ -40,6 +49,11 @@ export class Writer {
 
   async propose(input: ProposeInput): Promise<ChangeRecord> {
     const parsed = proposeInput.parse(input)
+    if (parsed.operation === 'update' && IMMUTABLE_ENTITY_TYPES.has(parsed.entityTypeKey)) {
+      throw new WriterError(
+        `"${parsed.entityTypeKey}" rows are never mutated (rule 4/9) — store a new row with "supersedes_id" pointing at this one instead`,
+      )
+    }
     const riskTier = await this.resolveRiskTier(parsed.entityTypeKey, parsed.operation, parsed.patch)
     const rowId = parsed.operation === 'create' ? (parsed.rowId ?? randomUUID()) : parsed.rowId
 

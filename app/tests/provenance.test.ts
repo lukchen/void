@@ -8,6 +8,8 @@ import { registerProvenanceEntityTypes } from '../src/catalog/provenance-entitie
 import { db, pool } from '../src/db/client.js'
 import { ingredients, provenance as provenanceTable, quotes, rawFiles, suppliers } from '../src/db/schema.js'
 import { Provenance } from '../src/provenance/service.js'
+import { executeTool, type ToolContext } from '../src/tools/execute.js'
+import { WriterError } from '../src/writer/service.js'
 
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: './drizzle' })
@@ -141,5 +143,94 @@ describe('raw files and provenance', () => {
     const provenanceField = quote?.fields.find((f) => f.key === 'provenance_id')
     expect(provenanceField?.type).toBe('ref')
     expect(provenanceField?.refEntityTypeKey).toBe('provenance')
+  })
+
+  // Item 3.1's own acceptance case: the generated tools, not the Provenance
+  // service directly — this is the path an external AI (the user's own,
+  // pre-Stage-7) actually calls.
+  describe('wired into the Writer and the generated tools (item 3.1)', () => {
+    async function setUpTenant() {
+      const tenantId = randomUUID()
+      const catalog = new Catalog(db, tenantId)
+      await registerCoreEntityTypes(catalog)
+      await registerProvenanceEntityTypes(catalog)
+      const ctx: ToolContext = { db, pool, tenantId, catalog }
+      return { tenantId, ctx }
+    }
+
+    test('create_raw_file → create_provenance → create_quote round-trips through the generated tools, bytes and all', async () => {
+      const { ctx } = await setUpTenant()
+
+      // Photo-sized: a few hundred KB of non-text bytes, not a short string
+      // — this is the part that actually exercises base64 transport rather
+      // than a toy-sized payload that would pass even with a broken coder.
+      const photoBytes = Buffer.alloc(300_000)
+      for (let i = 0; i < photoBytes.length; i++) photoBytes[i] = i % 256
+
+      const rawFile = (await executeTool(ctx, 'create_raw_file', {
+        kind: 'invoice_photo',
+        original_name: 'invoice-2026-12-20.jpg',
+        mime_type: 'image/jpeg',
+        content: photoBytes.toString('base64'),
+        received_at: new Date('2026-12-20T09:00:00Z').toISOString(),
+      })) as any
+      expect(rawFile.status).toBe('approved')
+
+      const provenanceRecord = (await executeTool(ctx, 'create_provenance', {
+        source: 'raw_file',
+        raw_file_id: rawFile.rowId,
+        locator: 'full page',
+        entered_at: new Date('2026-12-20T09:05:00Z').toISOString(),
+      })) as any
+      expect(provenanceRecord.status).toBe('approved')
+
+      const ingredient = (await executeTool(ctx, 'create_ingredient', {
+        name_zh: '牛腩',
+        name_en: 'beef brisket',
+        base_unit: 'lb',
+      })) as any
+      const supplier = (await executeTool(ctx, 'create_supplier', { name: 'US Foods' })) as any
+
+      const quote = (await executeTool(ctx, 'create_quote', {
+        ingredient_id: ingredient.rowId,
+        supplier_id: supplier.rowId,
+        price_per_unit: '3.46',
+        unit: 'lb',
+        preferred: true,
+        quoted_at: new Date('2026-12-20T09:10:00Z').toISOString(),
+        provenance_id: provenanceRecord.rowId,
+      })) as any
+      expect(quote.status).toBe('approved')
+
+      const [storedRawFile] = await db.select().from(rawFiles).where(eq(rawFiles.id, rawFile.rowId))
+      expect(storedRawFile?.content.equals(photoBytes)).toBe(true)
+
+      const storedQuote = (await executeTool(ctx, 'read_quote', { id: quote.rowId })) as any
+      expect(storedQuote.provenanceId).toBe(provenanceRecord.rowId)
+    })
+
+    test('raw_file and provenance rows can never be updated, even through the generated tools', async () => {
+      const { ctx } = await setUpTenant()
+
+      const rawFile = (await executeTool(ctx, 'create_raw_file', {
+        kind: 'invoice_photo',
+        original_name: 'invoice.jpg',
+        mime_type: 'image/jpeg',
+        content: Buffer.from('original bytes').toString('base64'),
+        received_at: new Date().toISOString(),
+      })) as any
+
+      await expect(executeTool(ctx, 'update_raw_file', { id: rawFile.rowId, kind: 'corrected' })).rejects.toThrow(WriterError)
+
+      const provenanceRecord = (await executeTool(ctx, 'create_provenance', {
+        source: 'manual',
+        entered_by: 'test',
+        entered_at: new Date().toISOString(),
+      })) as any
+
+      await expect(
+        executeTool(ctx, 'update_provenance', { id: provenanceRecord.rowId, locator: 'corrected' }),
+      ).rejects.toThrow(WriterError)
+    })
   })
 })

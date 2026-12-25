@@ -35,6 +35,9 @@ function jsonSchemaType(field: FieldRecord): { type: string; format?: string } {
       return { type: 'string' }
     case 'json':
       return { type: 'object' }
+    case 'binary':
+      // OpenAPI's convention for base64-encoded bytes over JSON.
+      return { type: 'string', format: 'byte' }
   }
 }
 

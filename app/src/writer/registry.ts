@@ -1,6 +1,6 @@
 import { getTableColumns } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
-import { channels, dishes, entityAliases, expenses, features, ingredients, orders, outputs, quotes, recipeLines, recipes, suppliers, triggers, views } from '../db/schema.js'
+import { channels, dishes, entityAliases, expenses, features, ingredients, orders, outputs, provenance, quotes, rawFiles, recipeLines, recipes, suppliers, triggers, views } from '../db/schema.js'
 
 // Every core table a writer may target, keyed by its catalog entity type.
 // This is the kernel-level "which physical table does this entity type
@@ -19,6 +19,12 @@ import { channels, dishes, entityAliases, expenses, features, ingredients, order
 // type real, and is it a core table" check — a View over an entity type
 // not in this map fails with the same UnknownEntityTypeError a Writer
 // call would.
+//
+// `raw_file` and `provenance` (item 3.1) join the same map for the same
+// reason, even though they're insert-only (writer/service.ts's
+// IMMUTABLE_ENTITY_TYPES blocks `update`) — before this, calling the
+// generated `create_raw_file`/`create_provenance` tools silently fell
+// through to the graph layer instead of these real tables.
 export const writeRegistry: Record<string, PgTable> = {
   ingredient: ingredients,
   supplier: suppliers,
@@ -34,6 +40,8 @@ export const writeRegistry: Record<string, PgTable> = {
   trigger: triggers,
   output: outputs,
   entity_alias: entityAliases,
+  raw_file: rawFiles,
+  provenance: provenance,
 }
 
 export class UnknownEntityTypeError extends Error {

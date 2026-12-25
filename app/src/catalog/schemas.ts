@@ -42,7 +42,11 @@ export const entityTypeInput = z.object({
 // z.input, not z.infer — see the note on FieldInput below.
 export type EntityTypeInput = z.input<typeof entityTypeInput>
 
-export const fieldType = z.enum(['string', 'number', 'date', 'boolean', 'ref', 'json'])
+// 'binary' (item 3.1): a field whose value travels as a base64 string over
+// the JSON tool interface and is stored as actual bytes (a `bytea` column)
+// — coerced in src/tools/execute.ts, the one place that already does this
+// for 'date' fields, rather than pushing base64 decoding onto every caller.
+export const fieldType = z.enum(['string', 'number', 'date', 'boolean', 'ref', 'json', 'binary'])
 export type FieldType = z.infer<typeof fieldType>
 
 export const fieldInput = z
