@@ -20,6 +20,7 @@ export default defineConfig({
     './src/db/writer-schema.ts',
     './src/db/graph-schema.ts',
     './src/db/features-schema.ts',
+    './src/db/views-schema.ts',
   ],
   out: './drizzle',
   dbCredentials: { url: databaseUrl },

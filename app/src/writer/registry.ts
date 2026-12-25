@@ -1,6 +1,6 @@
 import { getTableColumns } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
-import { channels, dishes, expenses, features, ingredients, orders, quotes, recipeLines, recipes, suppliers } from '../db/schema.js'
+import { channels, dishes, expenses, features, ingredients, orders, quotes, recipeLines, recipes, suppliers, views } from '../db/schema.js'
 
 // Every core table a writer may target, keyed by its catalog entity type.
 // This is the kernel-level "which physical table does this entity type
@@ -8,13 +8,16 @@ import { channels, dishes, expenses, features, ingredients, orders, quotes, reci
 // 3's exception for core tables (shape is migrated code) means this map
 // is itself allowed to be code, not a catalog row.
 //
-// `feature` isn't one of Stage 1's nine core business tables, but it gets
-// the same treatment (a migrated table, registered here) rather than
-// living as graph-layer entities: unlike the graph layer (1.6), which
-// writes directly with no pending/risk-tier step, Features are explicitly
-// "editable by the user or the AI" (item 2.5) — rule 8 applies, and
-// routing through Writer is how it gets that for free instead of a new
-// mechanism.
+// `feature` and `view` aren't among Stage 1's nine core business tables,
+// but they get the same treatment (a migrated table, registered here)
+// rather than living as graph-layer entities: unlike the graph layer
+// (1.6), which writes directly with no pending/risk-tier step, both are
+// explicitly "editable by the user or the AI" (items 2.5/2.7) — rule 8
+// applies, and routing through Writer is how that comes for free instead
+// of a new mechanism. `resolveTable` also doubles as the View block's
+// (2.7) "is this entity type real, and is it a core table" check — a
+// View over an entity type not in this map fails with the same
+// UnknownEntityTypeError a Writer call would.
 export const writeRegistry: Record<string, PgTable> = {
   ingredient: ingredients,
   supplier: suppliers,
@@ -26,6 +29,7 @@ export const writeRegistry: Record<string, PgTable> = {
   order: orders,
   expense: expenses,
   feature: features,
+  view: views,
 }
 
 export class UnknownEntityTypeError extends Error {
@@ -49,6 +53,17 @@ export function idColumn(table: PgTable): AnyPgColumn {
 
 export function tenantIdColumn(table: PgTable): AnyPgColumn {
   return (table as unknown as { tenantId: AnyPgColumn }).tenantId
+}
+
+// Resolves one column by its catalog field key (snake_case DB column
+// name) rather than its JS property name — used by the View block (2.7)
+// to build a dynamic select/filter/sort without hand-written SQL.
+export function resolveColumn(table: PgTable, fieldKey: string): AnyPgColumn {
+  const columns = getTableColumns(table)
+  for (const column of Object.values(columns)) {
+    if ((column as AnyPgColumn).name === fieldKey) return column as AnyPgColumn
+  }
+  throw new Error(`"${fieldKey}" is not a column of this entity type`)
 }
 
 // Patches are keyed by catalog field key (snake_case, matching DB column
