@@ -3,6 +3,11 @@ import type { Catalog } from './service.js'
 // Mirrors core-entities.ts: columns from provenance-schema.ts, minus
 // id/tenant_id/created_at, registered field-for-field so the AI sees raw
 // files and provenance the same uniform way it sees any other table.
+// `createRiskTier` is left at its 'auto' default for both (item 3.1) —
+// rule 8 needs a human to confirm what gets *written to core tables*,
+// not that evidence was stored. Both route through the Writer (item 3.1,
+// writer/registry.ts) but can never be updated (writer/service.ts's
+// IMMUTABLE_ENTITY_TYPES) — only ever a new row.
 export async function registerProvenanceEntityTypes(catalog: Catalog): Promise<void> {
   await catalog.registerEntityType({
     key: 'raw_file',
@@ -28,6 +33,15 @@ export async function registerProvenanceEntityTypes(catalog: Catalog): Promise<v
     type: 'string',
     required: true,
     name: { zh: '文件类型', en: 'mime type' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'raw_file',
+    // Travels as a base64 string over the JSON tool interface, decoded to
+    // real bytes before it reaches the Writer (src/tools/execute.ts).
+    key: 'content',
+    type: 'binary',
+    required: true,
+    name: { zh: '内容', en: 'content' },
   })
   await catalog.addField({
     entityTypeKey: 'raw_file',

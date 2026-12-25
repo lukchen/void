@@ -35,14 +35,17 @@ function parseToolName(toolName: string): { operation: ToolOperation; entityType
 }
 
 // Tool input always arrives as JSON (it's HTTP), so a catalog field typed
-// `date` comes in as an ISO string — Drizzle's timestamp columns need an
-// actual Date. Coerce by catalog type here, the one place that knows it,
-// rather than pushing this onto every caller of Writer.
-function coerceDateFields(fields: FieldRecord[], patch: Record<string, unknown>): Record<string, unknown> {
+// `date` comes in as an ISO string and a `binary` field (item 3.1 — e.g.
+// raw_file.content) comes in as a base64 string — Drizzle's timestamp and
+// bytea columns need an actual Date / Buffer. Coerce by catalog type here,
+// the one place that knows it, rather than pushing this onto every caller
+// of Writer.
+function coerceFieldTypes(fields: FieldRecord[], patch: Record<string, unknown>): Record<string, unknown> {
   const coerced = { ...patch }
   for (const field of fields) {
     const value = coerced[field.key]
     if (field.type === 'date' && typeof value === 'string') coerced[field.key] = new Date(value)
+    if (field.type === 'binary' && typeof value === 'string') coerced[field.key] = Buffer.from(value, 'base64')
   }
   return coerced
 }
@@ -72,14 +75,14 @@ async function executeCoreTool(
   switch (operation) {
     case 'create': {
       const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
-      const patch = coerceDateFields(entityType.fields, input)
+      const patch = coerceFieldTypes(entityType.fields, input)
       return writer.propose({ entityTypeKey, operation: 'create', patch, proposedBy: 'ai' })
     }
     case 'update': {
       const { id, ...rest } = input
       if (typeof id !== 'string') throw new ToolError('"update" requires an "id"')
       const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
-      const patch = coerceDateFields(entityType.fields, rest)
+      const patch = coerceFieldTypes(entityType.fields, rest)
       return writer.propose({ entityTypeKey, operation: 'update', rowId: id, patch, proposedBy: 'ai' })
     }
     case 'read': {
@@ -95,7 +98,7 @@ async function executeCoreTool(
     }
     case 'search': {
       const table = resolveTable(entityTypeKey)
-      const values = toColumnValues(table, coerceDateFields(entityType.fields, input))
+      const values = toColumnValues(table, coerceFieldTypes(entityType.fields, input))
       const conditions = [eq(tenantIdColumn(table), ctx.tenantId)]
       for (const [jsName, value] of Object.entries(values)) {
         conditions.push(eq((table as any)[jsName], value))

@@ -11,8 +11,54 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞，待开始 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1（raw_file/provenance 接回 Writer）进入 in review——用户指示不用逐条确认，直接把 Stage 3 剩下几条做完 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 3.1：raw_file / provenance 接回 Writer，二进制走 base64
+
+**问题**：`create_raw_file` / `create_provenance` 这两个生成的工具之前会落到
+`tools/execute.ts` 的 graph 分支（因为两者当时不在 `writer/registry.ts` 的
+`writeRegistry` 里），而不是它们在 `provenance-schema.ts` 里的真实表——证据
+会被当成 graph 节点存掉，`quotes.provenance_id` 也就指不到真实的 provenance
+行。这是在拆 Stage 3 时发现的（见上面 "Stage 3 拆成 backlog 条目" 那条）。
+
+**改动**：
+
+1. `raw_file`、`provenance` 加进 `writeRegistry`——和 feature/view/trigger/
+   output/entity_alias 一样的待遇：走 Writer，拿到统一的 change_records 审计
+   和 rule 8 的 risk tier（两者 `createRiskTier` 维持默认 `auto`——rule 8 要
+   人确认的是"写进核心表的内容"，不是"证据被存下来"这件事本身）。
+2. **immutable 的强制**：rule 4/9 说原始文件"永不修改"，`provenance/service.
+   ts` 自己的注释也说"故意不提供 delete"——但单纯注册进 `writeRegistry` 会让
+   通用的 `update_raw_file`/`update_provenance` 工具第一次变得"能用"，这是
+   新引入的违反硬规则的途径。没有为此加一个 catalog 字段（这两个类型是目前
+   唯一需要它的），而是在 `writer/service.ts` 的 `Writer.propose` 里加一个
+   `IMMUTABLE_ENTITY_TYPES` 集合——`update` 操作命中就直接抛 `WriterError`。
+   如果以后有第三个类型需要同样的约束，再把它提升成 catalog 数据（类似
+   `createRiskTier`）更合适。
+3. **二进制怎么过 JSON 接口**：`raw_file.content` 是 `bytea`。没有新开一条
+   二进制上传路由，而是让它以 base64 字符串的形式随 JSON 走——catalog 的
+   `fieldType` 加一个新值 `'binary'`，`tools/generate.ts` 按 OpenAPI 的惯例
+   生成 `{type: 'string', format: 'byte'}`，`tools/execute.ts` 原来专门管
+   `date` 字段 ISO 字符串转 `Date` 的那个函数（改名 `coerceFieldTypes`）顺手
+   把 `binary` 字段的 base64 转成真正的 `Buffer`，再交给 Writer。选 base64
+   而不是独立的文件上传端点，是因为本阶段的"photo-sized"量级（几百 KB 的
+   发票照片）放大 33% 还是能接受的；真遇到更大的文件（比如视频）再考虑单独
+   的二进制路由，不是现在的问题。
+
+**没做的**：没有给 `provenance.note` 加 catalog 字段（当前没有用例需要它，
+维持之前的选择）；`raw_file`/`provenance` 的 `createRiskTier` 代码上没有显式
+写 `'auto'`，因为那本来就是默认值，只在注释里说明。
+
+**验收**：`tests/provenance.test.ts` 新增两个测试——(1) 完整走生成的工具
+`create_raw_file → create_provenance → create_quote`，带一个 300KB 的二进制
+payload，核对存下来的字节和原始字节完全一致，`quote` 的 `provenance_id` 精确
+指回那条 provenance 行；(2) `update_raw_file`/`update_provenance` 必须抛出
+`WriterError`。
+
+**提交**：（提交后补上）
 
 ---
 
