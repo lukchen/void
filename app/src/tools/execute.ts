@@ -40,6 +40,23 @@ function parseToolName(toolName: string): { operation: ToolOperation; entityType
 // bytea columns need an actual Date / Buffer. Coerce by catalog type here,
 // the one place that knows it, rather than pushing this onto every caller
 // of Writer.
+// Item 3.4: '__low_confidence__'/'__confidence_note__' are meta fields on
+// every create/update tool (tools/generate.ts), not catalog fields — pull
+// them out before the patch is built so they never reach `toColumnValues`,
+// and hand them to Writer.propose as its own confidence signal.
+export function extractConfidenceSignal(input: Record<string, unknown>): {
+  rest: Record<string, unknown>
+  lowConfidence?: boolean
+  confidenceNote?: string
+} {
+  const { __low_confidence__, __confidence_note__, ...rest } = input
+  return {
+    rest,
+    lowConfidence: typeof __low_confidence__ === 'boolean' ? __low_confidence__ : undefined,
+    confidenceNote: typeof __confidence_note__ === 'string' ? __confidence_note__ : undefined,
+  }
+}
+
 export function coerceFieldTypes(fields: FieldRecord[], patch: Record<string, unknown>): Record<string, unknown> {
   const coerced = { ...patch }
   for (const field of fields) {
@@ -93,15 +110,25 @@ async function executeCoreTool(
   switch (operation) {
     case 'create': {
       const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
-      const patch = coerceFieldTypes(entityType.fields, input)
-      return writer.propose({ entityTypeKey, operation: 'create', patch, proposedBy: 'ai' })
+      const { rest, lowConfidence, confidenceNote } = extractConfidenceSignal(input)
+      const patch = coerceFieldTypes(entityType.fields, rest)
+      return writer.propose({ entityTypeKey, operation: 'create', patch, proposedBy: 'ai', lowConfidence, confidenceNote })
     }
     case 'update': {
       const { id, ...rest } = input
       if (typeof id !== 'string') throw new ToolError('"update" requires an "id"')
       const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
-      const patch = coerceFieldTypes(entityType.fields, rest)
-      return writer.propose({ entityTypeKey, operation: 'update', rowId: id, patch, proposedBy: 'ai' })
+      const signal = extractConfidenceSignal(rest)
+      const patch = coerceFieldTypes(entityType.fields, signal.rest)
+      return writer.propose({
+        entityTypeKey,
+        operation: 'update',
+        rowId: id,
+        patch,
+        proposedBy: 'ai',
+        lowConfidence: signal.lowConfidence,
+        confidenceNote: signal.confidenceNote,
+      })
     }
     case 'read': {
       const id = input.id

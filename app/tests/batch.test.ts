@@ -146,6 +146,23 @@ describe('batch ingestion (item 3.2)', () => {
     }
   })
 
+  test('a per-row __low_confidence__ flag only pends that row (item 3.4)', async () => {
+    const { ctx } = await setUpTenant()
+
+    const results = (await executeTool(ctx, 'batch_create', {
+      entity_type_key: 'ingredient',
+      rows: [
+        { name_zh: '确信1', name_en: 'confident 1', base_unit: 'g' },
+        { name_zh: '不确定', name_en: 'uncertain', base_unit: 'g', __low_confidence__: true },
+        { name_zh: '确信2', name_en: 'confident 2', base_unit: 'g' },
+      ],
+    })) as any[]
+
+    expect(results[0].status).toBe('approved')
+    expect(results[1].status).toBe('pending')
+    expect(results[2].status).toBe('approved')
+  })
+
   test('rejects a batch targeting a graph-layer entity type (not in writeRegistry)', async () => {
     const { ctx } = await setUpTenant()
     await ctx.catalog.registerEntityType({ key: 'equipment', name: { zh: '设备', en: 'equipment' } })

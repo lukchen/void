@@ -11,8 +11,56 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1、3.2、3.3（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具）都做完合并——用户指示不用逐条确认，直接把 Stage 3 剩下几条做完 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1、3.2、3.3（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具）都做完合并，同日 3.4（低置信度可以把写操作推去 pending）进入 in review——用户指示不用逐条确认，直接把 Stage 3 剩下几条做完 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 3.4：调用方可以把写操作标成低置信度（risk_reasons）
+
+**问题**：rule 8 的 risk tier 之前完全是目录里的静态配置（这个字段/这个
+实体类型是 auto 还是 confirm）——没有"这次这一条数据，产出它的人/AI有多
+确信"这个维度。OCR 识别出来的价格，哪怕 `price` 字段本身在目录里是 auto，
+抽取 AI 自己标的"不确定"也应该单独让这一条等人确认，而不是把 `price`
+字段在目录里整体改成 confirm（那样会让所有其它、确信的价格写入也跟着
+变慢）。
+
+**做了什么**：
+
+- `Writer.propose` 新增两个可选输入：`lowConfidence`（boolean）和
+  `confidenceNote`（自由文本）。`lowConfidence: true` 只会把这次写操作的
+  risk tier 往 `confirm` 推，永远不会把目录本来就标 `confirm` 的字段拉回
+  `auto`——`resolveRiskTier` 改成同时看目录和这个信号，两者任一说
+  `confirm` 结果就是 `confirm`。
+- `change_records` 加一列 `risk_reasons`（jsonb 字符串数组，新迁移
+  `0015_risk_reasons.sql`，单步新增列，不需要回填）——记录"为什么"落到
+  confirm：`'catalog_risk_tier'`、`'caller_flagged_low_confidence'`，或两个
+  都有；给了 `confidenceNote` 且确实落到 confirm 时，再追加一条
+  `'caller_note: ...'`。只在真正需要人去看 pending 时才写这些，auto 通过
+  的写操作这一列是 null。
+- **接到生成的工具上**：每个 `create_<entity_type>`/`update_<entity_type>`
+  工具的输入 schema 现在多两个固定字段 `__low_confidence__`/
+  `__confidence_note__`（双下划线前后缀，保证不会和任何目录字段撞名）——
+  `tools/execute.ts` 在把输入变成 patch 之前先把这两个摘出来
+  （`extractConfidenceSignal`，和 `coerceFieldTypes` 一样是"字段相关的
+  通用处理放一个地方"的做法），再传给 `Writer.propose`。`batch_create`
+  （3.2）里每一行也能单独带这两个字段——一批 50 行里 OCR 不确定的那一行
+  单独等确认，不连累其它 49 行，也不会悄悄自动过。
+
+**没做的**：没有在目录里加任何新字段或新实体类型——这整个机制是纯粹的
+"调用参数 + Writer 内部逻辑"，不是目录数据，因为"这一次这条数据有多确信"
+本来就是每次调用才知道的事，不是这个字段/实体类型本身的静态属性。
+
+**验收**：`tests/writer.test.ts`——同一个 auto 的实体类型，一次正常创建
+approved，一次带 `lowConfidence: true` 的创建 pending，`riskReasons` 分别
+是 `null` 和 `['caller_flagged_low_confidence', 'caller_note: ...']`；已经是
+confirm 的字段（`allergens`）不需要 `lowConfidence` 也会 pending，原因是
+`['catalog_risk_tier']`；两者都给时两个原因都在。`tests/tools.test.ts`
+新增一条验证 `__low_confidence__` 能通过生成的 `create_ingredient`/
+`update_ingredient` 工具生效。`tests/batch.test.ts` 新增一条验证批量导入
+里某一行的 `__low_confidence__` 只影响那一行。
+
+**提交**：（提交后补上）
 
 ---
 

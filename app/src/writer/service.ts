@@ -54,7 +54,13 @@ export class Writer {
         `"${parsed.entityTypeKey}" rows are never mutated (rule 4/9) — store a new row with "supersedes_id" pointing at this one instead`,
       )
     }
-    const riskTier = await this.resolveRiskTier(parsed.entityTypeKey, parsed.operation, parsed.patch)
+    const { riskTier, reasons } = await this.resolveRiskTier(
+      parsed.entityTypeKey,
+      parsed.operation,
+      parsed.patch,
+      parsed.lowConfidence ?? false,
+    )
+    if (riskTier === 'confirm' && parsed.confidenceNote) reasons.push(`caller_note: ${parsed.confidenceNote}`)
     const rowId = parsed.operation === 'create' ? (parsed.rowId ?? randomUUID()) : parsed.rowId
 
     let previousValues: Record<string, unknown> | null = null
@@ -75,6 +81,7 @@ export class Writer {
         patch: parsed.patch,
         previousValues,
         riskTier,
+        riskReasons: reasons.length > 0 ? reasons : null,
         status: autoApprove ? 'approved' : 'pending',
         proposedBy: parsed.proposedBy,
         proposedAt: now,
@@ -188,21 +195,35 @@ export class Writer {
       .orderBy(changeRecords.proposedAt)
   }
 
+  // Item 3.4: the catalog's static per-field/per-entity tier (rule 8) and
+  // a caller's own per-call "treat this as low-confidence" signal are two
+  // independent reasons a write can need confirmation — either is enough,
+  // and `lowConfidence` can only ever add `confirm`, never remove the
+  // catalog's own `confirm`. `reasons` records which one(s) fired, plus
+  // the caller's free-text note if given, so a human reviewing `pending`
+  // sees *why* — not just surfaced when the write actually ends up
+  // `confirm` (a note on an auto-approved write has nothing to be
+  // reviewed against).
   private async resolveRiskTier(
     entityTypeKey: string,
     operation: 'create' | 'update',
     patch: Record<string, unknown>,
-  ): Promise<'auto' | 'confirm'> {
+    lowConfidence: boolean,
+  ): Promise<{ riskTier: 'auto' | 'confirm'; reasons: string[] }> {
     const entityType = await this.catalog.getEntityType(entityTypeKey)
     if (!entityType) throw new WriterError(`catalog has no entity type "${entityTypeKey}"`)
 
-    if (operation === 'create') return entityType.createRiskTier
+    const catalogSaysConfirm =
+      operation === 'create'
+        ? entityType.createRiskTier === 'confirm'
+        : Object.keys(patch).some((key) => entityType.fields.find((f) => f.key === key)?.riskTier === 'confirm')
 
-    for (const key of Object.keys(patch)) {
-      const field = entityType.fields.find((f) => f.key === key)
-      if (field?.riskTier === 'confirm') return 'confirm'
-    }
-    return 'auto'
+    if (!catalogSaysConfirm && !lowConfidence) return { riskTier: 'auto', reasons: [] }
+
+    const reasons: string[] = []
+    if (catalogSaysConfirm) reasons.push('catalog_risk_tier')
+    if (lowConfidence) reasons.push('caller_flagged_low_confidence')
+    return { riskTier: 'confirm', reasons }
   }
 
   private async snapshot(entityTypeKey: string, rowId: string, keys: string[]): Promise<Record<string, unknown>> {

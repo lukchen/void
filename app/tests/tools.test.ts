@@ -158,6 +158,34 @@ describe('AI tools generated from the catalog', () => {
     expect(stillOld.price).toBe('12.00')
   })
 
+  test('__low_confidence__ pushes a generated create/update tool call to pending (item 3.4)', async () => {
+    const { ctx } = await setUpTenant()
+
+    const ingredient = (await executeTool(ctx, 'create_ingredient', {
+      name_zh: '不确定食材',
+      name_en: 'uncertain ingredient',
+      base_unit: 'g',
+      __low_confidence__: true,
+      __confidence_note__: 'OCR confidence 42%',
+    })) as any
+    expect(ingredient.status).toBe('pending')
+    expect(ingredient.riskReasons).toContain('caller_flagged_low_confidence')
+
+    const approved = (await executeTool(ctx, 'create_ingredient', {
+      name_zh: '确信食材',
+      name_en: 'confident ingredient',
+      base_unit: 'g',
+    })) as any
+    expect(approved.status).toBe('approved')
+
+    const updated = (await executeTool(ctx, 'update_ingredient', {
+      id: approved.rowId,
+      base_unit: 'kg',
+      __low_confidence__: true,
+    })) as any
+    expect(updated.status).toBe('pending')
+  })
+
   test('covers the graph layer too: create/read/search equipment through the same generated tools', async () => {
     const { ctx } = await setUpTenant()
 
