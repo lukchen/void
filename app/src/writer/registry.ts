@@ -1,6 +1,6 @@
 import { getTableColumns } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
-import { channels, dishes, entityAliases, expenses, features, ingredients, orders, outputs, provenance, quotes, rawFiles, recipeLines, recipes, suppliers, triggers, views } from '../db/schema.js'
+import { channels, dishes, entityAliases, expenses, features, ingredients, orders, outputs, provenance, quotes, rawFiles, recipeLines, recipes, stores, suppliers, triggers, views } from '../db/schema.js'
 
 // Every core table a writer may target, keyed by its catalog entity type.
 // This is the kernel-level "which physical table does this entity type
@@ -25,6 +25,13 @@ import { channels, dishes, entityAliases, expenses, features, ingredients, order
 // IMMUTABLE_ENTITY_TYPES blocks `update`) — before this, calling the
 // generated `create_raw_file`/`create_provenance` tools silently fell
 // through to the graph layer instead of these real tables.
+//
+// `store` (item 3.6) joins it too, for the same "a core table gets the
+// same treatment" reasoning — but `business`, `user` and `membership`
+// deliberately do NOT: adding a store is business data the AI can
+// reasonably propose; adding a business, a user or a membership is an
+// access-control operation with no risk-tier/pending story yet (that
+// waits on 3.9/3.11), so it stays outside this map for now.
 export const writeRegistry: Record<string, PgTable> = {
   ingredient: ingredients,
   supplier: suppliers,
@@ -42,6 +49,7 @@ export const writeRegistry: Record<string, PgTable> = {
   entity_alias: entityAliases,
   raw_file: rawFiles,
   provenance: provenance,
+  store: stores,
 }
 
 export class UnknownEntityTypeError extends Error {

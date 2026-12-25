@@ -1,13 +1,6 @@
 import { eq } from 'drizzle-orm'
-import { registerCoreEntityTypes } from '../catalog/core-entities.js'
-import { registerFeatureEntityType } from '../catalog/feature-entities.js'
-import { registerGraphEntityTypes } from '../catalog/graph-entities.js'
-import { registerOutputEntityType } from '../catalog/output-entities.js'
-import { registerProvenanceEntityTypes } from '../catalog/provenance-entities.js'
-import { registerTriggerEntityType } from '../catalog/trigger-entities.js'
-import { registerEntityAliasEntityType } from '../catalog/vector-entities.js'
-import { registerViewEntityType } from '../catalog/view-entities.js'
-import { Catalog } from '../catalog/service.js'
+import { initialiseBusiness } from '../business/service.js'
+import { businesses, memberships, stores, users } from './business-schema.js'
 import { catalogEntityTypes, catalogFields } from './catalog-schema.js'
 import { db, pool } from './client.js'
 import { channels, dishes, expenses, ingredients, orders, quotes, recipeLines, recipes, suppliers } from './core-schema.js'
@@ -23,6 +16,11 @@ import { changeRecords } from './writer-schema.js'
 // and rebuilds the same tenant) and so the testing instructions don't need
 // a freshly generated id every time.
 export const NOODLEFAN_TENANT_ID = '11111111-1111-1111-1111-111111111111'
+
+// Fixed too (item 3.6), so re-running the seed can find and replace the
+// same owner row rather than hitting users_email_unique on the second run.
+export const NOODLEFAN_OWNER_EMAIL = 'owner@noodlefan.local'
+const NOODLEFAN_OWNER_PASSWORD = 'change-me-noodlefan'
 
 // Mirrors the canonical NoodleFan fixtures already used throughout Stage 1
 // (tests/core-tables.test.ts): 牛腩 quoted by five suppliers, 江西腌萝卜's
@@ -52,21 +50,33 @@ async function wipeTenant(tenantId: string) {
   await db.delete(rawFiles).where(eq(rawFiles.tenantId, tenantId))
   await db.delete(catalogFields).where(eq(catalogFields.tenantId, tenantId))
   await db.delete(catalogEntityTypes).where(eq(catalogEntityTypes.tenantId, tenantId))
+  // Item 3.6: the business/store/owner layer initialiseBusiness creates.
+  // The owner `users` row isn't tenant-scoped (a user can belong to more
+  // than one business), so it's found by the seed's own fixed email
+  // instead of by tenantId, same reasoning as NOODLEFAN_OWNER_EMAIL.
+  await db.delete(memberships).where(eq(memberships.tenantId, tenantId))
+  await db.delete(stores).where(eq(stores.tenantId, tenantId))
+  await db.delete(businesses).where(eq(businesses.id, tenantId))
+  await db.delete(users).where(eq(users.email, NOODLEFAN_OWNER_EMAIL))
 }
 
 async function seed() {
   const tenantId = NOODLEFAN_TENANT_ID
   await wipeTenant(tenantId)
 
-  const catalog = new Catalog(db, tenantId)
-  await registerCoreEntityTypes(catalog)
-  await registerProvenanceEntityTypes(catalog)
-  await registerGraphEntityTypes(catalog)
-  await registerFeatureEntityType(catalog)
-  await registerViewEntityType(catalog)
-  await registerTriggerEntityType(catalog)
-  await registerOutputEntityType(catalog)
-  await registerEntityAliasEntityType(catalog)
+  // initialiseBusiness normally assigns its own random business id;
+  // passing businessId pins it to the seed's fixed, well-known tenant
+  // instead, so re-running the seed always rebuilds the same tenant.
+  const { storeId } = await initialiseBusiness(db, {
+    businessId: tenantId,
+    businessName: '粉面王 NoodleFan',
+    timezone: 'America/New_York',
+    storeName: '主店',
+    storeTimezone: 'America/New_York',
+    ownerEmail: NOODLEFAN_OWNER_EMAIL,
+    ownerPassword: NOODLEFAN_OWNER_PASSWORD,
+    ownerName: 'NoodleFan Owner',
+  })
 
   const [beefBrisket, daikon, water, rockSugar, salt, vinegar, porkBelly, soySauce, riceCake] = await db
     .insert(ingredients)
@@ -153,17 +163,17 @@ async function seed() {
   if (!dineIn || !meituan || !eleme) throw new Error('channel seed insert failed')
 
   await db.insert(orders).values([
-    { tenantId, channelId: dineIn.id, orderedAt: new Date('2026-12-20T12:05:00Z') },
-    { tenantId, channelId: dineIn.id, orderedAt: new Date('2026-12-20T18:40:00Z') },
-    { tenantId, channelId: meituan.id, orderedAt: new Date('2026-12-21T11:50:00Z') },
-    { tenantId, channelId: eleme.id, orderedAt: new Date('2026-12-21T19:10:00Z') },
-    { tenantId, channelId: meituan.id, orderedAt: new Date('2026-12-22T12:30:00Z') },
+    { tenantId, storeId, channelId: dineIn.id, orderedAt: new Date('2026-12-20T12:05:00Z') },
+    { tenantId, storeId, channelId: dineIn.id, orderedAt: new Date('2026-12-20T18:40:00Z') },
+    { tenantId, storeId, channelId: meituan.id, orderedAt: new Date('2026-12-21T11:50:00Z') },
+    { tenantId, storeId, channelId: eleme.id, orderedAt: new Date('2026-12-21T19:10:00Z') },
+    { tenantId, storeId, channelId: meituan.id, orderedAt: new Date('2026-12-22T12:30:00Z') },
   ])
 
   await db.insert(expenses).values([
-    { tenantId, category: 'rent', amount: '4500.00', incurredAt: new Date('2026-12-01T00:00:00Z') },
-    { tenantId, category: 'utilities', amount: '680.00', incurredAt: new Date('2026-12-01T00:00:00Z') },
-    { tenantId, category: 'payroll', amount: '9800.00', incurredAt: new Date('2026-12-15T00:00:00Z') },
+    { tenantId, storeId, category: 'rent', amount: '4500.00', incurredAt: new Date('2026-12-01T00:00:00Z') },
+    { tenantId, storeId, category: 'utilities', amount: '680.00', incurredAt: new Date('2026-12-01T00:00:00Z') },
+    { tenantId, storeId, category: 'payroll', amount: '9800.00', incurredAt: new Date('2026-12-15T00:00:00Z') },
   ])
 
   console.log(`Seeded NoodleFan fixture data for tenant ${tenantId}`)

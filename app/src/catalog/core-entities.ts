@@ -269,6 +269,15 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     required: true,
     name: { zh: '下单时间', en: 'ordered at' },
   })
+  // Nullable (item 3.6): which store the order happened at. Not required
+  // yet, matching core-schema.ts's forward-compatible column.
+  await catalog.addField({
+    entityTypeKey: 'order',
+    key: 'store_id',
+    type: 'ref',
+    refEntityTypeKey: 'store',
+    name: { zh: '门店', en: 'store' },
+  })
 
   await catalog.registerEntityType({
     key: 'expense',
@@ -294,5 +303,12 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     type: 'date',
     required: true,
     name: { zh: '发生日期', en: 'incurred at' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'expense',
+    key: 'store_id',
+    type: 'ref',
+    refEntityTypeKey: 'store',
+    name: { zh: '门店', en: 'store' },
   })
 }

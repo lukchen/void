@@ -14,6 +14,7 @@ export default defineConfig({
   // `export * from './x.js'` re-exports the way tsx/Node ESM can at
   // runtime.
   schema: [
+    './src/db/business-schema.ts',
     './src/db/catalog-schema.ts',
     './src/db/core-schema.ts',
     './src/db/provenance-schema.ts',

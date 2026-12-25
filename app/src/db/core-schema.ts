@@ -177,6 +177,13 @@ export const orders = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     tenantId: uuid('tenant_id').notNull(),
     channelId: uuid('channel_id').notNull(),
+    // Item 3.6: nullable for now (rows predating stores, and the join-table
+    // loader limit that already applies to quotes.provenanceId — stores
+    // live in business-schema.ts, a different file — mean no `.references()`
+    // here either; the FK is hand-added in the generated migration).
+    // Tightening to required is a separate later release, per CLAUDE.md's
+    // migration rule.
+    storeId: uuid('store_id'),
     orderedAt: timestamp('ordered_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -192,6 +199,7 @@ export const orders = pgTable(
 export const expenses = pgTable('expenses', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),
+  storeId: uuid('store_id'),
   category: text('category').notNull(),
   amount: numeric('amount').notNull(),
   incurredAt: timestamp('incurred_at', { withTimezone: true }).notNull(),
