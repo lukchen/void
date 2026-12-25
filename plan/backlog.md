@@ -303,7 +303,7 @@ source code), and editing it for one tenant does not affect another tenant's cop
 
 ---
 
-## 2.6 — Data block v1 · `in review`
+## 2.6 — Data block v1 · `done`
 
 Register Stage 1's graph layer (1.6) as one of the five general block types, so it's
 usable in a `Feature` composition (2.5) like any other block instead of being a special
