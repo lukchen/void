@@ -22,6 +22,12 @@ export const changeRecords = pgTable(
     patch: jsonb('patch').notNull(),
     previousValues: jsonb('previous_values'),
     riskTier: text('risk_tier').notNull(),
+    // Item 3.4: why this landed on `riskTier` — the catalog's own static
+    // per-field/per-entity setting, the caller flagging this particular
+    // call as low-confidence, or both. Null when nothing pushed this
+    // toward `confirm` (the common case). A human reviewing `pending`
+    // sees *why* this one is waiting, not just that it is.
+    riskReasons: jsonb('risk_reasons').$type<string[]>(),
     status: text('status').notNull(),
     proposedBy: text('proposed_by').notNull(),
     proposedAt: timestamp('proposed_at', { withTimezone: true }).notNull().defaultNow(),

@@ -493,7 +493,7 @@ caller to create explicitly.
 
 ---
 
-## 3.4 — Confidence-tiered pending: an ingestion write can escalate beyond its catalog risk tier · `in progress`
+## 3.4 — Confidence-tiered pending: an ingestion write can escalate beyond its catalog risk tier · `in review`
 
 Today a write's risk tier (rule 8) is purely the catalog's static per-field/per-entity
 setting — it has no notion of "how sure was whoever/whatever produced this value." An OCR'd

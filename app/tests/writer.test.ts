@@ -157,6 +157,65 @@ describe('pending queue, confirmation and undo', () => {
     await expect(writer.reject(record.id, 'owner')).rejects.toThrow(WriterError)
   })
 
+  test('a caller-flagged low-confidence create lands in pending even though the entity type is auto (item 3.4)', async () => {
+    const { writer } = await setUpTenant()
+
+    const confident = await writer.propose({
+      entityTypeKey: 'ingredient',
+      operation: 'create',
+      patch: { name_zh: '确信食材', name_en: 'confident ingredient', base_unit: 'g' },
+      proposedBy: 'ai',
+    })
+    expect(confident.status).toBe('approved')
+    expect(confident.riskReasons).toBeNull()
+
+    const uncertain = await writer.propose({
+      entityTypeKey: 'ingredient',
+      operation: 'create',
+      patch: { name_zh: '不确定食材', name_en: 'uncertain ingredient', base_unit: 'g' },
+      proposedBy: 'ai',
+      lowConfidence: true,
+      confidenceNote: 'OCR confidence 42%',
+    })
+    expect(uncertain.status).toBe('pending')
+    expect(uncertain.riskTier).toBe('confirm')
+    expect(uncertain.riskReasons).toEqual(['caller_flagged_low_confidence', 'caller_note: OCR confidence 42%'])
+  })
+
+  test('low-confidence never relaxes a field the catalog already marks confirm', async () => {
+    const { tenantId, writer } = await setUpTenant()
+
+    const [ingredient] = await db
+      .insert(ingredients)
+      .values({ tenantId, nameZh: '虾', nameEn: 'shrimp', baseUnit: 'g', allergens: [] })
+      .returning()
+    if (!ingredient) throw new Error('insert failed')
+
+    // lowConfidence is false/omitted here — the catalog's own 'confirm'
+    // tier on `allergens` is reason enough on its own.
+    const record = await writer.propose({
+      entityTypeKey: 'ingredient',
+      operation: 'update',
+      rowId: ingredient.id,
+      patch: { allergens: ['shellfish'] },
+      proposedBy: 'ai',
+    })
+    expect(record.status).toBe('pending')
+    expect(record.riskReasons).toEqual(['catalog_risk_tier'])
+
+    // Both reasons fire at once when a confirm-tier field is also
+    // flagged low-confidence — neither reason is lost.
+    const both = await writer.propose({
+      entityTypeKey: 'ingredient',
+      operation: 'update',
+      rowId: ingredient.id,
+      patch: { allergens: ['shellfish', 'peanut'] },
+      proposedBy: 'ai',
+      lowConfidence: true,
+    })
+    expect(both.riskReasons).toEqual(['catalog_risk_tier', 'caller_flagged_low_confidence'])
+  })
+
   test('risk tiers come from the catalog, not from code', async () => {
     const { catalog } = await setUpTenant()
 

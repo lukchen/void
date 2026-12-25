@@ -3,12 +3,24 @@ import { catalogKey } from '../catalog/schemas.js'
 
 // Single definition per rule 2, same pattern as src/catalog/schemas.ts.
 
+// Item 3.4: a per-call signal from whoever/whatever is proposing this
+// write — can only ever push the resolved risk tier *toward* `confirm`,
+// never relax a field the catalog already marks `confirm` down to `auto`
+// (see writer/service.ts's resolveRiskTier). `confidenceNote` is free text
+// for a human reviewing `pending` (e.g. "OCR confidence 42%"); it carries
+// no weight of its own — only `lowConfidence` affects the risk tier.
+const confidenceSignal = {
+  lowConfidence: z.boolean().optional(),
+  confidenceNote: z.string().optional(),
+}
+
 export const proposeCreateInput = z.object({
   entityTypeKey: catalogKey,
   operation: z.literal('create'),
   rowId: z.string().uuid().optional(),
   patch: z.record(z.string(), z.unknown()),
   proposedBy: z.string().min(1),
+  ...confidenceSignal,
 })
 export type ProposeCreateInput = z.input<typeof proposeCreateInput>
 
@@ -18,6 +30,7 @@ export const proposeUpdateInput = z.object({
   rowId: z.string().uuid(),
   patch: z.record(z.string(), z.unknown()),
   proposedBy: z.string().min(1),
+  ...confidenceSignal,
 })
 export type ProposeUpdateInput = z.input<typeof proposeUpdateInput>
 

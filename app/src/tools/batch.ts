@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { Writer, WriterError } from '../writer/service.js'
 import { writeRegistry } from '../writer/registry.js'
-import { coerceFieldTypes } from './execute.js'
+import { coerceFieldTypes, extractConfidenceSignal } from './execute.js'
 import type { ToolContext } from './execute.js'
 import type { ToolDefinition } from './generate.js'
 import { ToolError } from './execute.js'
@@ -37,7 +37,11 @@ export const BATCH_CREATE_TOOL_DEFINITION: ToolDefinition = {
     properties: {
       entity_type_key: { type: 'string', description: 'Which entity type every row in this batch is (e.g. "ingredient")' },
       raw_file_id: { type: 'string', description: 'Optional: the raw_file (item 3.1) every row in this batch was read from' },
-      rows: { type: 'array', description: 'One object per row, keyed the same way create_<entity_type> expects' },
+      rows: {
+        type: 'array',
+        description:
+          'One object per row, keyed the same way create_<entity_type> expects. May also set __low_confidence__/__confidence_note__ (item 3.4) to push that row toward pending.',
+      },
     },
     required: ['entity_type_key', 'rows'],
   },
@@ -63,7 +67,12 @@ export async function executeBatchCreate(ctx: ToolContext, input: Record<string,
   for (let index = 0; index < parsed.rows.length; index++) {
     const row = parsed.rows[index] as Record<string, unknown>
     try {
-      const patch = { ...row }
+      // Item 3.4: a batch row can carry its own confidence signal, same
+      // as a single create_<entity_type> call — one OCR'd row out of 50
+      // being uncertain shouldn't force the whole batch to pending, nor
+      // should it quietly auto-approve.
+      const { rest, lowConfidence, confidenceNote } = extractConfidenceSignal(row)
+      const patch = { ...rest }
       if (parsed.raw_file_id && hasProvenanceField && !('provenance_id' in patch)) {
         const provenanceRecord = await writer.propose({
           entityTypeKey: 'provenance',
@@ -79,6 +88,8 @@ export async function executeBatchCreate(ctx: ToolContext, input: Record<string,
         operation: 'create',
         patch: coerceFieldTypes(entityType.fields, patch),
         proposedBy: 'ai',
+        lowConfidence,
+        confidenceNote,
       })
       results.push({ index, status: record.status as 'approved' | 'pending', rowId: record.rowId })
     } catch (error) {
