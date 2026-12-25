@@ -336,7 +336,7 @@ back rows with no hand-written SQL anywhere in the call path.
 
 ---
 
-## 2.8 — Trigger block v1 · `in review`
+## 2.8 — Trigger block v1 · `done`
 
 Conditional alerts and scheduled jobs. The first item that needs a background job runner
 — pg-boss is already in the stack table for exactly this, unused until now; confirm and
@@ -395,3 +395,9 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   this function for its own table. Re-running the seed script can leave stale rows behind
   in those three under the fixed `NOODLEFAN_TENANT_ID`. Low urgency (nothing depends on a
   from-scratch reseed yet) but worth a single follow-up pass across all three.
+- `npm audit` (checked while vetting pg-boss for item 2.8) shows 3 pre-existing
+  high/moderate findings unrelated to that change: `drizzle-orm` (SQL injection via
+  identifier escaping, high — fixed in 0.45.2+), `zod` (memory exhaustion on oversized
+  constrained collections, high — fixed in 4.6.6+), `@hono/node-server` (`serveStatic`
+  path-decoding bypass, moderate). All three fixes are breaking-change version bumps
+  (`npm audit fix --force`); not bundled into an unrelated item's PR.
