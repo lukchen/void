@@ -239,7 +239,7 @@ by chaining tool calls, but a single tested block call.
 
 ---
 
-## 2.3 — Domain block: yield / trim loss, with scale-to-weight · `todo`
+## 2.3 — Domain block: yield / trim loss, with scale-to-weight · `in progress`
 
 The canonical fixture named in `CLAUDE.md`'s testing section: 江西腌萝卜's yield loss and
 scaling to an arbitrary weight.
