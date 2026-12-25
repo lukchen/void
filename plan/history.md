@@ -11,7 +11,7 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1、3.2、3.3（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具）都做完合并，同日 3.4（低置信度可以把写操作推去 pending）进入 in review——用户指示不用逐条确认，直接把 Stage 3 剩下几条做完 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）留 todo，原因见下方条目 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
 
 ---
@@ -60,7 +60,7 @@ confirm 的字段（`allergens`）不需要 `lowConfidence` 也会 pending，原
 `update_ingredient` 工具生效。`tests/batch.test.ts` 新增一条验证批量导入
 里某一行的 `__low_confidence__` 只影响那一行。
 
-**提交**：（提交后补上）
+**提交**：496b62a
 
 ---
 
