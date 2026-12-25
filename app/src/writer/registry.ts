@@ -1,6 +1,6 @@
 import { getTableColumns } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
-import { channels, dishes, entityAliases, expenses, features, ingredients, orders, outputs, provenance, quotes, rawFiles, recipeLines, recipes, stores, suppliers, triggers, views } from '../db/schema.js'
+import { channels, dishPrices, dishes, entityAliases, expenses, features, ingredients, orderLines, orders, outputs, provenance, quotes, rawFiles, recipeLines, recipes, stores, suppliers, triggers, views } from '../db/schema.js'
 
 // Every core table a writer may target, keyed by its catalog entity type.
 // This is the kernel-level "which physical table does this entity type
@@ -32,6 +32,11 @@ import { channels, dishes, entityAliases, expenses, features, ingredients, order
 // reasonably propose; adding a business, a user or a membership is an
 // access-control operation with no risk-tier/pending story yet (that
 // waits on 3.9/3.11), so it stays outside this map for now.
+//
+// `order_line` and `dish_price` (item 3.7) are ordinary business data
+// too — an order line is frozen at creation (rule 6), and a dish price
+// change is confirm-tier via `dish_price`'s own `createRiskTier` (see
+// catalog/core-entities.ts), not anything special about this map.
 export const writeRegistry: Record<string, PgTable> = {
   ingredient: ingredients,
   supplier: suppliers,
@@ -41,6 +46,8 @@ export const writeRegistry: Record<string, PgTable> = {
   dish: dishes,
   channel: channels,
   order: orders,
+  order_line: orderLines,
+  dish_price: dishPrices,
   expense: expenses,
   feature: features,
   view: views,

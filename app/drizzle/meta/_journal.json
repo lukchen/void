@@ -120,6 +120,13 @@
       "when": 1798237363354,
       "tag": "0016_daffy_grey_gargoyle",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798238215803,
+      "tag": "0017_safe_secret_warriors",
+      "breakpoints": true
     }
   ]
 }

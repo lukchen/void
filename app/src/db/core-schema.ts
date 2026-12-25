@@ -171,6 +171,44 @@ export const channels = pgTable(
   (table) => [unique('channels_tenant_key').on(table.tenantId, table.key)],
 )
 
+// Item 3.7: dish + channel (+ optional store) + an effective date, so a
+// dish can price differently on pickup vs. Uber Eats, and differently at
+// one store than another. Append-only by convention, the same as
+// `quotes` (core-schema.ts's own comment on that table): the "current"
+// price for a lookup is the newest matching row, not something a DB
+// constraint enforces — see blocks/pricing.ts's resolveDishPrice, the one
+// place that convention is actually applied.
+export const dishPrices = pgTable(
+  'dish_prices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    dishId: uuid('dish_id').notNull(),
+    channelId: uuid('channel_id').notNull(),
+    // Nullable: a price can be set for a channel across every store, or
+    // for one store specifically (blocks/pricing.ts's lookup order).
+    storeId: uuid('store_id'),
+    price: numeric('price').notNull(),
+    effectiveAt: timestamp('effective_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.dishId],
+      foreignColumns: [dishes.id],
+      name: 'dish_prices_dish_id_fkey',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.channelId],
+      foreignColumns: [channels.id],
+      name: 'dish_prices_channel_id_fkey',
+    }),
+    // storeId references stores (business-schema.ts) — a different file,
+    // so no `.references()` here either; same cross-file FK limitation as
+    // quotes.provenanceId and orders.storeId (hand-added in the migration).
+  ],
+)
+
 export const orders = pgTable(
   'orders',
   {
@@ -184,6 +222,23 @@ export const orders = pgTable(
     // Tightening to required is a separate later release, per CLAUDE.md's
     // migration rule.
     storeId: uuid('store_id'),
+    // Item 3.7: the platform's own order id (nullable — not every order
+    // comes from a platform report). Unique per store and channel so
+    // importing the same report twice can't create a second order; a
+    // `store_id` of NULL is never considered equal to another NULL by
+    // Postgres's own unique-constraint semantics, so dedup only actually
+    // applies once an order has a store (consistent with store_id being
+    // forward-compatible/nullable for now, see above).
+    platformOrderId: text('platform_order_id'),
+    // All nullable: not every platform report breaks a total down the
+    // same way. Each is `numeric` (rule 1), never computed from the
+    // others — a report's own subtotal/tax/tip/fees are recorded as given.
+    subtotal: numeric('subtotal'),
+    tax: numeric('tax'),
+    tip: numeric('tip'),
+    discount: numeric('discount'),
+    platformFees: numeric('platform_fees'),
+    netPayout: numeric('net_payout'),
     orderedAt: timestamp('ordered_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -192,6 +247,42 @@ export const orders = pgTable(
       columns: [table.channelId],
       foreignColumns: [channels.id],
       name: 'orders_channel_id_fkey',
+    }),
+    unique('orders_store_channel_platform_order_id_unique').on(table.storeId, table.channelId, table.platformOrderId),
+  ],
+)
+
+// Item 3.7: what was actually sold on an order — dish, quantity, the
+// price actually charged and the line total, frozen at order time (rule
+// 6: a later menu-price change must never alter a past order). A platform
+// item that couldn't be matched to a dish keeps `dishId` empty and its
+// original text in `rawText` rather than being dropped or guessed.
+// Modifiers (spice level, add-ons) aren't modelled structurally — kept as
+// free text in `modifierText`; see plan/backlog.md's Unsorted section.
+export const orderLines = pgTable(
+  'order_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    orderId: uuid('order_id').notNull(),
+    dishId: uuid('dish_id'),
+    rawText: text('raw_text'),
+    modifierText: text('modifier_text'),
+    quantity: numeric('quantity').notNull(),
+    unitPrice: numeric('unit_price').notNull(),
+    lineTotal: numeric('line_total').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.orderId],
+      foreignColumns: [orders.id],
+      name: 'order_lines_order_id_fkey',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.dishId],
+      foreignColumns: [dishes.id],
+      name: 'order_lines_dish_id_fkey',
     }),
   ],
 )

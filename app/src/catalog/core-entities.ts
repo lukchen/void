@@ -226,6 +226,55 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     name: { zh: '售价', en: 'price' },
   })
 
+  // Item 3.7: a dish's price on one channel (optionally one store),
+  // effective from a date — core-schema.ts's own comment on this table
+  // explains the append-only convention. createRiskTier is 'confirm'
+  // (not just the `price` field) because creating a new row *is* how a
+  // price changes here — unlike `dish.price`, a plain mutable column.
+  await catalog.registerEntityType({
+    key: 'dish_price',
+    name: { zh: '菜品渠道售价', en: 'dish price' },
+    createRiskTier: 'confirm',
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_price',
+    key: 'dish_id',
+    type: 'ref',
+    refEntityTypeKey: 'dish',
+    required: true,
+    name: { zh: '菜品', en: 'dish' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_price',
+    key: 'channel_id',
+    type: 'ref',
+    refEntityTypeKey: 'channel',
+    required: true,
+    name: { zh: '渠道', en: 'channel' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_price',
+    key: 'store_id',
+    type: 'ref',
+    refEntityTypeKey: 'store',
+    name: { zh: '门店', en: 'store' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_price',
+    key: 'price',
+    type: 'number',
+    required: true,
+    riskTier: 'confirm',
+    name: { zh: '售价', en: 'price' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_price',
+    key: 'effective_at',
+    type: 'date',
+    required: true,
+    name: { zh: '生效日期', en: 'effective at' },
+  })
+
   await catalog.registerEntityType({
     key: 'channel',
     name: { zh: '渠道', en: 'channel' },
@@ -277,6 +326,108 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     type: 'ref',
     refEntityTypeKey: 'store',
     name: { zh: '门店', en: 'store' },
+  })
+  // Item 3.7: all nullable — not every report breaks a total down the
+  // same way (core-schema.ts's comment on the orders table).
+  await catalog.addField({
+    entityTypeKey: 'order',
+    key: 'platform_order_id',
+    type: 'string',
+    name: { zh: '平台订单号', en: 'platform order id' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order',
+    key: 'subtotal',
+    type: 'number',
+    name: { zh: '小计', en: 'subtotal' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order',
+    key: 'tax',
+    type: 'number',
+    name: { zh: '税', en: 'tax' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order',
+    key: 'tip',
+    type: 'number',
+    name: { zh: '小费', en: 'tip' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order',
+    key: 'discount',
+    type: 'number',
+    name: { zh: '折扣', en: 'discount' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order',
+    key: 'platform_fees',
+    type: 'number',
+    name: { zh: '平台费用', en: 'platform fees' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order',
+    key: 'net_payout',
+    type: 'number',
+    name: { zh: '实收款', en: 'net payout' },
+  })
+
+  // Item 3.7: one line of what was actually sold — dish, quantity and the
+  // price actually charged, frozen (rule 6). `dish_id` is empty and
+  // `raw_text` carries the platform's own wording when nothing matched;
+  // `modifier_text` is free text for spice level / add-ons (not modelled
+  // structurally — see plan/backlog.md's Unsorted section).
+  await catalog.registerEntityType({
+    key: 'order_line',
+    name: { zh: '订单明细', en: 'order line' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line',
+    key: 'order_id',
+    type: 'ref',
+    refEntityTypeKey: 'order',
+    required: true,
+    name: { zh: '所属订单', en: 'order' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line',
+    key: 'dish_id',
+    type: 'ref',
+    refEntityTypeKey: 'dish',
+    name: { zh: '菜品', en: 'dish' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line',
+    key: 'raw_text',
+    type: 'string',
+    name: { zh: '原始文本', en: 'raw text' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line',
+    key: 'modifier_text',
+    type: 'string',
+    name: { zh: '加料/备注', en: 'modifier text' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line',
+    key: 'quantity',
+    type: 'number',
+    required: true,
+    name: { zh: '数量', en: 'quantity' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line',
+    key: 'unit_price',
+    type: 'number',
+    required: true,
+    name: { zh: '实收单价', en: 'unit price charged' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line',
+    key: 'line_total',
+    type: 'number',
+    required: true,
+    name: { zh: '小计', en: 'line total' },
   })
 
   await catalog.registerEntityType({

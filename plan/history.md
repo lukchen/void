@@ -11,8 +11,25 @@
 | `plan/plan.md` v1.5 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`） |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 3.7：订单明细与各渠道售价
+
+**改了什么**：
+
+- 新表 `order_lines`（订单、菜品、数量、实收单价、小计——下单时冻结，rule 6；没匹配上菜品的平台条目 `dish_id` 留空，原始文字存 `raw_text`）和 `dish_prices`（菜品 + 渠道 + 可选门店 + 生效日期；和 `quotes` 一样按惯例只追加新行，不改旧行）。
+- `orders` 加 `platform_order_id`（可空，按门店+渠道唯一，防止报表重复导入出现两条订单）、`subtotal`/`tax`/`tip`/`discount`/`platform_fees`/`net_payout`（都可空、都是 `numeric`）。
+- `store_id` 为空时唯一约束不生效（Postgres 的 NULL 不等于 NULL）——这是 3.6 把 `store_id` 设成可空、以后再收紧的直接后果，写进了代码注释里，不是新问题。
+- `dish_price` 和 `order_line` 像其它核心表一样接入 catalog 与 Writer 注册表；`dish_price` 的 `createRiskTier` 设成 `confirm`（不只是 `price` 字段）——因为这张表插入新行就是改价格的方式，和 `dish.price` 这种可变字段不一样。
+- 新增 `src/blocks/pricing.ts` 的 `resolveDishPrice`：门店+渠道 → 渠道 → `dishes.price` 的查价顺序，写法仿 `blocks/cost.ts` 的 `loadPreferredQuote`（同样是"当前生效值"的查找，不是新模式）。
+- 加料/辣度等 modifier 不建模，只存成 `order_lines.modifier_text` 的自由文本；建模问题记进了 `plan/backlog.md` 的 Unsorted。
+
+**验收**：见 `plan/backlog.md` 3.7 的验收条款；新增 `tests/order-lines-pricing.test.ts`（5 个用例：同一菜品在 pickup 和 Uber Eats 不同价；查价顺序门店>渠道>菜品底价；改 dish_price 是 confirm-tier；两行订单冻结实收价格，事后改菜单价不影响已记录的订单；重复导入同一平台订单只留一条）。130/130 测试通过，typecheck 通过。
+
+**提交**：（提交后补上）
 
 ---
 
