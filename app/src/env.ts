@@ -4,6 +4,13 @@ import { z } from 'zod'
 const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   PORT: z.coerce.number().int().positive().default(3000),
+  // Item 1.7 — entity resolution needs real cross-lingual embeddings
+  // (牛腩 ↔ "beef brisket" share no characters); OpenAI is the provider
+  // decided on 2026-12-25 (plan/history.md). Optional here — most of the
+  // app (migrations, every other test) has no reason to need it — src/
+  // vector/service.ts throws its own clear error if it's missing exactly
+  // when something tries to call OpenAI without it.
+  OPENAI_API_KEY: z.string().min(1).optional(),
 })
 
 export const env = envSchema.parse(process.env)

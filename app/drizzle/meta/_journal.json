@@ -99,6 +99,13 @@
       "when": 1798227211053,
       "tag": "0013_outputs",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798229749595,
+      "tag": "0014_vector_index",
+      "breakpoints": true
     }
   ]
 }

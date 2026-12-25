@@ -16,6 +16,51 @@
 
 ---
 
+## 2026-12-25 — 1.7：向量索引与实体归一（提交后补上）
+
+**做了什么**：`src/vector/service.ts`——`embedText`（调 OpenAI `text-embedding-3-small`，
+用原生 `fetch`，没装 `openai` 这个包——这一步需要的只是"把文本变成向量"这一个 HTTP 请求，
+装整个 SDK 不好在 PR 里justify）、`indexEntity`（算好向量存进 `entity_embeddings`，同一个
+entity+field 再次调用是覆盖，不是堆重复行）、`resolveEntity`（拿查询文本的向量，用
+drizzle-orm 自带的 `cosineDistance` 在同 tenant、同 entity_type_key 范围内找最近邻，按
+`1 - distance/2` 转成 0~1 的相似度分数返回候选，不做任何自动合并）。
+
+`src/db/vector-schema.ts` 两张新表：`entity_embeddings`（向量本身，不登记进目录、不走
+Writer——跟 2.8 的 `trigger_firings` 一个道理，是机制自己留的记账，不是人/AI 要编辑的业务
+数据）；`entity_aliases`（一次解析结果变成的"合并"，登记成目录实体类型 `entity_alias`，
+`createRiskTier` 写死 `confirm`——不管匹配置信度多高，合并两个身份这个动作永远要人确认）。
+
+**关键设计——"低置信度不自动合并"怎么落地**：`resolveEntity` 本身是只读的，从不创建、不合并
+任何东西，只返回打了分的候选——"要不要采信这个候选"完全交给调用者（人或外置 AI）决定。
+真正提交一次合并，是单独、明确地调 `create_entity_alias`，走 Writer，`confirm` 等级写死。
+这样"低置信度不自动合并"这条验收标准，靠 `resolveEntity` 的只读性质 + `entity_alias` 的
+固定风险等级就天然满足了，不需要等 3.4（规划中、还没建的"置信度升级"通用机制）先做完——
+原本以为这里会卡住，想清楚之后发现根本不需要那个机制。
+
+**没有建的（留到真正用得上再建）**：pgvector 的 HNSW/IVFFlat 索引——粉面王这个规模（几百行）
+顺序扫描 + 算余弦距离足够快，加索引是过早优化；需要同步调 OpenAI 还是走 pg-boss 异步算
+（2.8 刚搭好这条路）——`indexEntity` 目前是同步的显式调用，不挂在任何 Writer 写入上自动触发
+（跟 2.8"建 Trigger 不自动注册进 pg-boss"一个道理），异步化留给真正慢到有问题那天。
+
+**测试**：`tests/vector.test.ts`——一组用 mock 过的 `fetch` 做的纯逻辑测试（排序、覆盖式
+重建索引、tenant/entity_type 隔离、key 缺失时报 `VectorError` 而不是裸的 fetch 错误、
+`entity_alias` 创建永远进 `pending`），外加一个单独、不 mock、真的打 OpenAI 的测试
+（`describe.skipIf(!process.env.OPENAI_API_KEY)`，CI 没配这个 secret 会自动跳过，本地
+因为 key 已经放进 `.env` 了会真的跑）——验证"牛腩"和"beef brisket"真的被判成同一个东西，
+置信度分数 > 0.5。这是唯一真正验证 1.7 验收标准的测试，其余都只是测我自己代码的机制对不对。
+
+**影响**：`src/db/vector-schema.ts`、`src/catalog/vector-entities.ts`、`src/vector/service.ts`
+（新建）；`src/env.ts`（加 `OPENAI_API_KEY`，设成 optional——大部分脚本/测试不需要关心它，
+真的调用时 `VectorError` 会报清楚缺了什么）；`src/writer/registry.ts`（注册 `entity_alias`）；
+`src/db/schema.ts`、`drizzle.config.ts`、`drizzle/0014_vector_index.sql`、
+`src/db/seed-noodlefan.ts`（`wipeTenant` + 目录注册）；`.env.example`（记录这个变量，值留空）；
+`tests/vector.test.ts`（新建）。`npm test` 100/100（93 原有 + 7 新增，含真实 OpenAI 调用）、
+`npm run typecheck`、`npm run seed` 全部跑过。
+
+**提交**：（提交后补上）
+
+---
+
 ## 2026-12-25 — 1.7 的 embedding 供应商决定：OpenAI
 
 **推翻 / 取代**：推翻 1.7 条目里 2026-12-24 那条"blocked，等用户选供应商"的记录——用户在
