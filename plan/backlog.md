@@ -577,7 +577,7 @@ the other.
 
 ---
 
-## 3.7 — Order lines and per-channel prices · `in review`
+## 3.7 — Order lines and per-channel prices · `done`
 
 `orders` holds only a channel and a time, so "what did we sell on each platform" cannot be
 answered. `dishes.price` is one number, so different prices per platform cannot be stored.
