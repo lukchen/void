@@ -600,7 +600,7 @@ not alter it. Importing the same platform order twice yields one order. No float
 
 ---
 
-## 3.8 — Provenance on every core table · `todo`
+## 3.8 — Provenance on every core table · `in progress`
 
 Promoted from Unsorted. `provenance_id` exists only on `quotes`, so rule 9 currently holds
 for quotes alone — and it cannot be reconstructed after real data has been entered.
