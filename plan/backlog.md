@@ -577,7 +577,7 @@ the other.
 
 ---
 
-## 3.7 — Order lines and per-channel prices · `in progress`
+## 3.7 — Order lines and per-channel prices · `in review`
 
 `orders` holds only a channel and a time, so "what did we sell on each platform" cannot be
 answered. `dishes.price` is one number, so different prices per platform cannot be stored.
@@ -875,3 +875,8 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   independent, fully-quoted fixture instead, like every cost-related test already does, so
   this didn't block that item). Not fixed here: picking real-looking prices for
   water/rock sugar/salt/vinegar is a data decision, not a code change.
+- Order-line modifiers (spice level, add-ons): item 3.7 deliberately doesn't model these
+  structurally — `order_lines.modifier_text` just keeps the platform's own wording as free
+  text. Revisit once something actually needs to query or report by modifier (e.g. "how
+  often is 不要香菜 picked") — that's a real data-modelling decision (one row per modifier?
+  a fixed modifier catalog per dish?), not a one-line addition to 3.7.
