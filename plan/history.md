@@ -11,7 +11,7 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1、2.2、2.3、2.4 合并，2.5 进入 in review |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.5 合并，2.6 待开始 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
 
 ---
@@ -65,8 +65,8 @@ Stage 2 开头"Open going in"那条关于 Calculation DSL 的记录原来误写�
 `app/src/tools/generate.ts`（`jsonSchemaType` 加 `json` 分支）、`app/src/writer/registry.ts`
 （`writeRegistry` 加 `feature`）、`app/src/db/schema.ts`、`app/drizzle.config.ts`、
 `app/drizzle/0009_features.sql`（新）、`app/src/db/seed-noodlefan.ts`、`plan/backlog.md`
-（2.5 状态改到 in review，修正 DSL 备注的条目号，Unsorted 新增两条）。
-**提交**：（提交后补上）
+（2.5 状态改到 done，修正 DSL 备注的条目号，Unsorted 新增两条）。
+**提交**：3c54511
 
 ---
 

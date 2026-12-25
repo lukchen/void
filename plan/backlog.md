@@ -281,7 +281,7 @@ not change any already-recorded order's cost (rule 6).
 
 ---
 
-## 2.5 — Block & Feature model · `in review`
+## 2.5 — Block & Feature model · `done`
 
 Only scoped now that 2.1–2.4 give something concrete to validate it against — see this
 section's header on why this isn't item 2.1.
