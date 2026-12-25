@@ -34,7 +34,12 @@ export interface CostResult {
 // quote", not something a DB constraint enforces (quotes is append-only;
 // nothing flips an older row's `preferred` to false). So this orders by
 // `quotedAt` rather than assuming at most one `preferred` row exists.
-async function loadPreferredQuote(db: Database, tenantId: string, ingredientId: string) {
+//
+// Exported for the Calculation block registry's `preferred_quote_price`
+// (item 2.8, src/features/calculation.ts) — a Condition trigger watching
+// "this ingredient's cost crossing a threshold" reads the same current
+// price this already computes, rather than a second lookup.
+export async function loadPreferredQuote(db: Database, tenantId: string, ingredientId: string) {
   const [row] = await db
     .select({ id: quotes.id, unit: quotes.unit, pricePerUnit: quotes.pricePerUnit })
     .from(quotes)

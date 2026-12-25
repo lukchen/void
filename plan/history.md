@@ -11,8 +11,71 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.7 合并，2.8 待开始 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.7 合并，2.8 进入 in review |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 2.8：触发器积木 v1（条件 + 定时，pg-boss 第一次真正用上）
+
+**pg-boss 重新核实**：stack 表里从 Stage 1 起就写着 pg-boss，但一直没真正用过——这一项是第
+一个需要它的。合并前查证：仍在积极维护（CI + 覆盖率徽章、按年/月付费的 Pro 版本、Supabase
+官方本身是它的赞助商之一），要求 Node ≥22.12、Postgres ≥13（我们是 Node 22/26、Postgres
+16+，都满足），自己的队列/调度状态存在同一个 Postgres 实例里（`pgboss` schema），不是第二个
+数据存储。`npm audit` 确认加入它之后没有引入新的漏洞（现有的 3 条高/中危漏洞都是
+drizzle-orm/zod/@hono/node-server 本来就有的，跟这次改动无关，已记到 backlog 的 Unsorted）。
+
+**模型**：`Trigger` 跟 2.5/2.7 的 `Feature`/`View` 同一套模式——新建 `triggers` 表
+（`kind`: 'schedule' | 'condition'，`schedule`: cron 表达式，`condition`: 2.5 的 Calculation
+block 实例 + 比较符 + 阈值），登记成目录里的 `trigger` 实体类型，登记进 Writer 的
+`writeRegistry`——创建/编辑走同样的 pending/风险分级/撤销路径，四个 AI 工具免费拿到。
+
+两种 kind 都带 `schedule`：'schedule' kind 的 `schedule` 就是字面上"什么时候触发"；
+'condition' kind 的 `schedule` 是"多久检查一次"——真正触发与否仍然是条件决定的。这样调度
+（`scheduleTrigger`/pg-boss 的 cron）和 worker 分发对两种 kind 完全一样，只在"真正执行时做什么"
+这一点上分叉（`src/jobs/triggers.ts` 的 worker 按 `trigger.kind` 读到的值决定调用
+`fireScheduleTrigger` 还是 `checkConditionTrigger`，不是调用方指定的）。
+
+**条件怎么读值**：不是裸查核心表，走的是 2.5 的 Calculation block（rule 4）。新增了一个很小的
+block `preferred_quote_price`（`src/features/calculation.ts`），直接复用 2.4 成本积木里已有的
+`loadPreferredQuote`（这次把它从私有函数改成导出）——"牛腩的成本"就是它当前的优选报价，不需要
+再发明一个新的查价逻辑。
+
+**验收场景里"不要在条件持续满足时重复触发"是这一项唯一有真实复杂度的地方**：`triggers` 表新增
+了 `last_evaluated_true`（上一次检查条件是否为真），只由 `checkConditionTrigger` 读写，不登记
+成目录字段——这是检查机制自己的记账状态，不是人或 AI 直接编辑的业务数据。只在
+false→true 的跳变时才真正写一条 `trigger_firings`，并且每次检查都无条件刷新
+`last_evaluated_true`，这样"持续满足"和"重新越过"都能正确区分。
+
+**"触发后做什么"严格按 backlog 写的范围止步于"记录触发了"**：新增 `trigger_firings`
+表（append-only 日志，不是目录字段/不走 Writer，类似 `change_records` 自己也不是再被另一层
+Writer 包一层）。2.9（Output）再决定怎么真正通知人，这里不往前多走一步。
+
+**pg-boss 接入**（`src/jobs/boss.ts`、`src/jobs/triggers.ts`）：一个队列 `trigger-fire`，一个
+worker，两种 kind 共用。`scheduleTrigger` 用 `trigger.id` 当 pg-boss 的 schedule key，幂等。
+`src/index.ts` 的常驻进程启动时一并启动 pg-boss 并注册 worker——stack 表里"长驻容器……定时
+触发器需要常驻进程"说的就是这同一个进程，没有另外起一个 worker 部署目标。
+
+**v1 范围里明确没做的**：
+- 创建一个 Trigger（通过 Writer）不会自动把它注册进 pg-boss 的 schedule 表——那样会把通用的
+  Writer 跟"trigger 这一种实体类型的副作用"耦合在一起。`scheduleTrigger` 是显式的一步，测试里
+  直接调用；真实调用方（将来创建 Trigger 的那条路径）目前还没接上这一步。
+- 没有"进程冷启动时把所有已存在的 Trigger 重新对一遍 pg-boss 的 schedule 表"这个 reconcile
+  步骤——内核目前也没有"遍历所有租户"的机制可用，而验收场景不需要它，提前建会是没验证过的
+  抽象。
+- `condition` 只支持一次 Calculation block 调用 + 一个比较符 + 一个固定阈值，不是通用的多条件
+  组合/布尔表达式。
+
+**推翻 / 取代**：无。
+**影响**：`app/src/db/triggers-schema.ts`（新）、`app/drizzle/0012_triggers.sql`（新）、
+`app/src/catalog/trigger-entities.ts`（新）、`app/src/triggers/service.ts`（新）、
+`app/src/jobs/boss.ts`（新）、`app/src/jobs/triggers.ts`（新）、`app/tests/trigger.test.ts`
+（新）、`app/src/blocks/cost.ts`（`loadPreferredQuote` 改为导出）、
+`app/src/features/calculation.ts`（新增 `preferred_quote_price`）、
+`app/src/writer/registry.ts`（新增 `trigger` 注册）、`app/src/index.ts`（启动时启动 pg-boss +
+注册 worker）、`app/src/db/schema.ts`、`app/drizzle.config.ts`、`app/src/db/seed-noodlefan.ts`、
+`app/package.json`（新增依赖 `pg-boss`）、`plan/backlog.md`（2.8 状态改到 in review）。
+**提交**：（提交后补上）
 
 ---
 

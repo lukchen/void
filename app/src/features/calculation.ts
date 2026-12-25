@@ -1,6 +1,6 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { z } from 'zod'
-import { calculateCost } from '../blocks/cost.js'
+import { calculateCost, loadPreferredQuote } from '../blocks/cost.js'
 import { decimalString } from '../blocks/unit-conversion.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
@@ -18,6 +18,10 @@ const costAggregationParams = z.object({
   targetUnit: z.string().min(1),
 })
 
+const preferredQuotePriceParams = z.object({
+  ingredientId: z.string().uuid(),
+})
+
 // The Calculation block type (item 2.5): a fixed, named registry of
 // executable formulas, each validating its own `params` shape — not a
 // general expression language. `plan/plan.md`'s own "over-abstracted
@@ -32,6 +36,14 @@ const calculationBlocks: Record<string, (db: Database, tenantId: string, params:
   cost_aggregation: async (db, tenantId, params) => {
     const parsed = costAggregationParams.parse(params)
     return calculateCost(db, tenantId, parsed.recipeId, parsed.targetQuantity, parsed.targetUnit)
+  },
+  // Item 2.8's Condition trigger needs *some* current numeric value to
+  // compare against a threshold ("牛腩's cost crossing a threshold"); an
+  // ingredient's own cost is its current preferred quote price, already
+  // computed by 2.4's cost block for exactly this purpose.
+  preferred_quote_price: async (db, tenantId, params) => {
+    const parsed = preferredQuotePriceParams.parse(params)
+    return loadPreferredQuote(db, tenantId, parsed.ingredientId)
   },
 }
 
