@@ -11,12 +11,12 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7 的 embedding 供应商决定为 OpenAI，1.7 解除阻塞（3.3 仍需 1.7 先建好），待开始 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞，待开始 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
 
 ---
 
-## 2026-12-25 — 1.7：向量索引与实体归一（提交后补上）
+## 2026-12-25 — 1.7：向量索引与实体归一
 
 **做了什么**：`src/vector/service.ts`——`embedText`（调 OpenAI `text-embedding-3-small`，
 用原生 `fetch`，没装 `openai` 这个包——这一步需要的只是"把文本变成向量"这一个 HTTP 请求，
@@ -57,7 +57,16 @@ Writer——跟 2.8 的 `trigger_firings` 一个道理，是机制自己留的�
 `tests/vector.test.ts`（新建）。`npm test` 100/100（93 原有 + 7 新增，含真实 OpenAI 调用）、
 `npm run typecheck`、`npm run seed` 全部跑过。
 
-**提交**：（提交后补上）
+**CI 跑的时候，本地没发现的两个坑**：
+1. CI 的 runner 把没设的环境变量呈现成空字符串 `""`，不是 `undefined`——`OPENAI_API_KEY`
+   的 schema 写了 `.optional()`，但 `.optional()` 只在值是 `undefined` 时放行，空字符串还是
+   会被 `.min(1)` 挡住。改成先把 `""` 预处理成 `undefined` 再校验。
+2. `tests/vector.test.ts` 里 mock 了 `fetch` 的那组测试，本地全过是因为本地 `.env` 里真的有
+   一把 key——`embedText` 在调 `fetch` 之前会先检查 key 存不存在，mock 了 `fetch` 不等于
+   mock 了这道检查。CI 没有这个 secret，三个测试全挂在"key 没设"而不是测试本身的逻辑上。
+   改成那组测试自己在 `beforeAll` 里塞一个假 key，不依赖环境里到底有没有真的 key。
+
+**提交**：0422117
 
 ---
 

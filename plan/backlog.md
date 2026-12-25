@@ -118,7 +118,7 @@ used in its prep.
 
 ---
 
-## 1.7 — Vector index and entity resolution · `in review`
+## 1.7 — Vector index and entity resolution · `done`
 
 So that 牛腩, "beef brisket" and the supplier's product code are understood to be one
 thing.
@@ -470,14 +470,14 @@ doesn't lose the other 49.
 
 ---
 
-## 3.3 — Entity resolution for ingestion · `todo` (blocked on 1.7)
+## 3.3 — Entity resolution for ingestion · `todo`
 
 So an extracted name ("牛腩", "beef brisket", or a supplier's product code) resolves to the
 existing ingredient it means, instead of creating a duplicate every time a human or an AI
 enters it slightly differently.
 
-**Blocked**: needs 1.7 actually built first (its provider is decided — OpenAI, 2026-12-25 —
-but the vector index and resolution call don't exist yet).
+**Unblocked (2026-12-25):** 1.7 is `done` — `resolveEntity`/`indexEntity` exist
+(`src/vector/service.ts`) and are ready to call. 3.3 can start.
 
 - Given a free-text name, return candidate existing rows with confidence scores (reuses
   1.7's resolution call)
