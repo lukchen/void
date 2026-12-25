@@ -1,10 +1,15 @@
-# Backlog — Stage 1: Data Foundation
+# Backlog
+
+> Ordered within each stage. Work the top `todo` item of the earliest stage that has one.
+> See "Picking up work" in `CLAUDE.md`.
+> Status values: `todo` → `in progress` → `in review` → `done` (human sets `done`).
+
+---
+
+# Stage 1: Data Foundation
 
 > Rewritten 2026-12-23 for `plan/plan.md` v1.3. The previous Stage 1 was written against
 > the old seven-stage plan and is superseded.
->
-> Ordered. Work the top `todo` item. See "Picking up work" in `CLAUDE.md`.
-> Status values: `todo` → `in progress` → `in review` → `done` (human sets `done`).
 
 **Stage 1 is finished when:** Claude, through generated tools and without writing SQL, can
 create and query NoodleFan's ingredients, suppliers, quotes, recipes, dishes, channels,
@@ -150,6 +155,213 @@ The payoff item. Everything above exists so this one can be generated rather tha
 queries which dishes use 江西腌萝卜, and attempts a price change that correctly lands in
 `pending`. Registering a new entity type via 1.2 makes new tools appear with no code
 change.
+
+---
+
+# Stage 2: Block Engine
+
+> Scoped 2026-12-25 against `plan/plan.md` §四 item 2 and §二.2's "五种通用积木" /
+> "领域积木" tables. Stage 1's catalog already covers entity types, fields, relations and
+> units as data; this stage adds **metrics** and **features** as catalog-registered
+> concepts (rule 3 names both, but neither exists yet) and the code behind them.
+>
+> **Ordering is deliberate, not numerical convenience:** `plan/plan.md` §五 names
+> "积木抽象过度" (over-abstracted blocks) as a known failure mode, and says each block
+> should be validated against NoodleFan's real needs *before* generalizing. So the four
+> domain blocks (concrete, code, tested against real numbers) come first; the Block/
+> Feature *model* (2.5) is scoped only once a real calculation (dish cost) exists to
+> validate it against, not designed up front in the abstract. Do not reorder this to do
+> 2.5 first "to unblock the rest" — that's the exact mistake this ordering avoids.
+
+**Stage 2 is finished when:** the four domain blocks exist as tested code, a `Feature` is
+a saved/named/toggleable/versioned catalog object whose composed blocks and formula are
+visible and user/AI-editable (rule 10), and all five general block types (data,
+calculation, view, trigger, output) have a working v1 — exercised by composing dish cost
+(the domain blocks) into one actual named Feature, end to end.
+
+**Stage 2 is explicitly NOT:** the default feature packs themselves (成本、菜单、渠道毛利
+— that validation work, and the acceptance bar of "can answer 炒粉成本多少", is Stage 4),
+dashboards/charts beyond a v1 View block, scenario simulation, alerts tuned to real
+thresholds, or platform sync. Those are Stages 4–6. A Stage 2 item should produce a block
+that *could* be composed into those, not the composed feature itself.
+
+**Open going in, flagged rather than guessed at:**
+- The exact formula DSL for the Calculation block (2.6) — how a user- or AI-defined metric
+  references fields, other metrics, and domain blocks. Scope this concretely in 2.6's own
+  PR once there's a real metric (dish cost) to design it against, not here.
+- Whether View (2.7) and Output (2.9) need any rendering/delivery surface yet, or are pure
+  data definitions until a UI/output channel exists to consume them (Stage 6 for outbound
+  sync, no frontend work has started at all yet). Current lean: data definition only: a
+  View is a stored projection, an Output is a stored template; nothing renders or sends
+  anything until something downstream needs to.
+- pg-boss (in the stack table, unused so far) is the obvious implementation for Trigger's
+  (2.8) scheduled half — confirm that's still right when 2.8 starts, and justify it as a
+  new dependency in that PR per `CLAUDE.md`'s stack rules, since nothing has actually
+  added it yet.
+
+---
+
+## 2.1 — Domain block: unit conversion · `todo`
+
+Weight/volume/count conversion, including density and pack sizes — the first thing cost
+calculation needs and the first real test of "logic too easy to get wrong for simple
+composition" (`plan/plan.md` §二.2).
+
+- A tested conversion function: weight↔weight, volume↔volume, and volume↔weight via a
+  per-ingredient density where one is registered
+- Pack-size conversion (e.g. a case of 24 cans → per-can cost)
+- Conversion factors are catalog data (rule 3) — registering a new unit or density must
+  not need a migration
+- Every conversion is exact (rule 1) — no float in the path
+
+**Acceptance:** convert 牛腩's quoted price from `$3.46/lb` to a per-`g` cost and back
+losslessly; convert a recipe line specified in `ml` for an ingredient whose quote is
+priced per `kg` using a registered density, and get the same answer a hand calculation
+gives to the cent/gram.
+
+---
+
+## 2.2 — Domain block: recipe recursive expansion · `todo`
+
+Walk a recipe's tree — including sub-recipes — into a flat ingredient list.
+
+- Given a recipe, recursively expand `recipe_lines` through any `sub_recipe_id` to a flat
+  list of `(ingredient, quantity, unit)`, scaled to a target yield
+- Cycle detection (a recipe can't be its own ancestor) — fail loudly, don't infinite-loop
+- Uses 2.1 to normalize units across the expanded tree where they differ
+
+**Acceptance:** expanding 招牌江西炒年糕 (which uses 江西腌萝卜 as a sub-recipe) returns
+年糕 and every ingredient of 江西腌萝卜 (白萝卜、水、冰糖、盐、白醋), correctly scaled, as
+one flat list — not the two-hop manual composition item 1.8 already proved is *possible*
+by chaining tool calls, but a single tested block call.
+
+---
+
+## 2.3 — Domain block: yield / trim loss, with scale-to-weight · `todo`
+
+The canonical fixture named in `CLAUDE.md`'s testing section: 江西腌萝卜's yield loss and
+scaling to an arbitrary weight.
+
+- A registered yield-loss ratio (raw weight in → usable weight out) per ingredient or
+  recipe step
+- Scale a recipe (and its yield-loss-adjusted ingredient quantities) to an arbitrary
+  target output weight, not just its originally recorded yield
+- Composes with 2.2: scaling happens on the expanded tree, not just the top-level recipe
+
+**Acceptance:** 江西腌萝卜 is recorded at a 6500 g yield; scaling the same recipe to a
+requested 1000 g output yields every ingredient line at 1000/6500 of its original
+quantity, exactly (rule 1), accounting for the recorded yield-loss ratio rather than
+assuming 1:1 raw-to-usable weight.
+
+---
+
+## 2.4 — Domain block: cost aggregation · `todo`
+
+The block Stage 4's "炒粉成本多少" acceptance case will actually call. Composes 2.1–2.3
+with live ingredient prices (1.3) rather than being its own separate calculation.
+
+- Given a dish (or recipe) and a quantity, aggregate current cost from the **preferred**
+  quote per ingredient (1.3), through the expanded + yield-adjusted tree (2.2, 2.3), with
+  unit conversion (2.1) wherever a recipe's unit differs from the ingredient's quoted unit
+- Current cost always uses *live* prices; rule 6 (historical snapshots are frozen) means
+  this block is never used to recompute a past order's recorded cost — flag clearly in
+  code/comments so nobody wires it in there later by habit
+- The formula (which quote, which conversions, which yield ratios) is inspectable, not a
+  black box (rule 5 — one metric, one definition, displayable)
+
+**Acceptance:** 台北卤肉饭's current cost, computed from this block, matches a hand
+calculation using 五花肉 and 酱油's preferred quotes, scaled correctly for a 20-serving
+pot. Changing a supplier's preferred quote changes the block's answer immediately; it does
+not change any already-recorded order's cost (rule 6).
+
+---
+
+## 2.5 — Block & Feature model · `todo`
+
+Only scoped now that 2.1–2.4 give something concrete to validate it against — see this
+section's header on why this isn't item 2.1.
+
+- A `Feature` is a catalog-registered (rule 3), tenant-scoped, named object: a composition
+  of block instances, toggleable on/off, versioned, with its composition and formula
+  visible to the user (and editable by the user or the AI)
+- A `Calculation` block type: a user- or AI-defined metric/formula over catalog fields,
+  relations, and other blocks (including the domain blocks from 2.1–2.4) — concretely
+  designed in this item against dish cost (2.4) as the first real example, not speculated
+  about in the abstract (rule 5 applies here too: one definition, displayable)
+- Editing an official Feature forks the editor's own copy (rule 10); the fork relationship
+  itself is visible, not implicit
+
+**Acceptance:** "dish cost" (2.4) is registered as a named Feature built from the
+Calculation block type wrapping the cost-aggregation domain block; it can be toggled off
+and back on, its formula is readable back out of the catalog (not just known from reading
+source code), and editing it for one tenant does not affect another tenant's copy.
+
+---
+
+## 2.6 — Data block v1 · `todo`
+
+Register Stage 1's graph layer (1.6) as one of the five general block types, so it's
+usable in a `Feature` composition (2.5) like any other block instead of being a special
+case left over from Stage 1.
+
+- Catalog registration so a graph-layer entity type can be referenced as a Data block
+  instance from a Feature
+- No new storage or query mechanism — this wraps 1.6, it does not duplicate it (rule 10:
+  if this needs new code beyond registration, that's a sign 1.6 was missing something,
+  not a reason to build a second Data layer)
+
+**Acceptance:** a Feature (2.5) can declare a dependency on a Data block instance backed
+by an existing graph-layer entity type (e.g. 设备 from 1.6's acceptance case) and that
+dependency is visible in the Feature's stored composition.
+
+---
+
+## 2.7 — View block v1 · `todo`
+
+A named, stored projection over entities and calculation outputs — table only, no charts
+yet (`plan/plan.md` puts 图表与看板 in Stage 5 as a feature pack built on this).
+
+- A View is catalog-registered data: which fields/calculations, from which entity types,
+  with what filter/sort — not a hardcoded query
+- Executing a View returns rows through the same no-raw-SQL path as 1.8's generated tools
+  (rule 4)
+
+**Acceptance:** define a View over dishes joined with their 2.4 cost, execute it, and get
+back rows with no hand-written SQL anywhere in the call path.
+
+---
+
+## 2.8 — Trigger block v1 · `todo`
+
+Conditional alerts and scheduled jobs. The first item that needs a background job runner
+— pg-boss is already in the stack table for exactly this, unused until now; confirm and
+justify it in this PR rather than assuming it's still the right call unexamined.
+
+- A Trigger is catalog data: a condition (reads through calculation/view blocks) or a
+  schedule, plus what it fires (initially: nothing more than recording that it fired —
+  2.9/Output wiring is its own item, don't pull it in here)
+- Scheduled triggers run via pg-boss against the same Postgres instance (no second
+  datastore, per the stack rules)
+
+**Acceptance:** a scheduled Trigger fires at its configured time without a human kicking
+it off, and a condition-based Trigger (e.g. 牛腩's cost crossing a threshold) correctly
+fires once the underlying value crosses it and does not re-fire on every check while it
+stays crossed.
+
+---
+
+## 2.9 — Output block v1 · `todo`
+
+Generate a document or message from computed values. Stops at generation — sending to a
+channel, a person, or a delivery platform is Stage 6 (rule 12 also lives there: no
+platform credentials here regardless).
+
+- A stored template that renders fields/calculation outputs into text (e.g. a purchase
+  order line, a daily summary line)
+- Rendering is deterministic and testable — given the same inputs, the same output
+
+**Acceptance:** rendering a 招牌江西炒年糕 purchase-order-line Output against its current
+cost (2.4) produces the expected text, byte for byte, from a unit test with fixed inputs.
 
 ---
 
