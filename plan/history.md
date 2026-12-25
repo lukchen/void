@@ -11,8 +11,42 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1、3.2（raw_file/provenance 接回 Writer；batch_create 批量录入工具）都做完合并——用户指示不用逐条确认，直接把 Stage 3 剩下几条做完 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1、3.2（raw_file/provenance 接回 Writer；batch_create 批量录入工具）都做完合并，同日 3.3（resolve_entity/index_entity 把 1.7 暴露成工具）进入 in review——用户指示不用逐条确认，直接把 Stage 3 剩下几条做完 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 3.3：把 1.7 的实体归一暴露成工具（resolve_entity / index_entity）
+
+**问题**：1.7 做的 `resolveEntity`/`indexEntity` 是 `src/vector/service.ts`
+里两个普通 TypeScript 函数——只有这个代码库自己的代码能调用。rule 4 说
+"AI 永远不直接对核心表写 SQL——它调用从目录生成的工具"，在这两个函数被
+暴露成工具之前，驱动录入的外置 AI（Stage 7 之前，用户自己那个 Claude
+session）根本没有办法用上实体归一这件事——这正是 3.3 要补的那一块。
+
+**做了什么**：新增两个固定工具（和 3.2 的 `batch_create`一样，不是按实体
+类型生成的——归一这件事对所有实体类型都是同一套机制，不是每种类型一个）：
+
+- `resolve_entity`：`{entity_type_key, text, limit?}` → 直接透传给
+  `resolveEntity`，返回带相似度分数的候选行。本身不写任何东西——"低置信
+  度候选不会自动合并/自动创建"这条验收（1.7 已经靠 `resolveEntity` 本身
+  只读来满足）在这里不需要额外代码，只是把同一个只读函数开放出来。
+- `index_entity`：`{entity_type_key, entity_id, field_key, text}` → 透传给
+  `indexEntity`，让某一行的某个字段变得可以被 `resolve_entity` 找到。刻意
+  没有挂到 `create_<entity_type>`/`batch_create` 上自动触发——维持 1.7 自己
+  的决定（"不要耦合到 Writer 的写操作"，类比 2.8 不自动把 Trigger 挂上
+  pg-boss 调度）；调用方自己决定哪个字段的内容值得被索引。
+- "合并后两个原始字符串都保留，且可撤销"——这条也不需要新代码：1.7 已经
+  把 `entity_alias` 接进了 Writer（`createRiskTier: 'confirm'`），已经是
+  可撤销的。3.3 要做的只是让 AI 能先看到候选，决定权仍在 AI/人。
+
+**验收**：`tests/resolve.test.ts`——创建"牛腩"并索引后，用"beef brisket"
+去 `resolve_entity` 能找到同一个 ingredient，相似度 > 0.9（用 stub 的
+embedding，不是真调 OpenAI——和 1.7 自己的 mock 测试一个道理，真实跨语言
+匹配能力已经在 1.7 的真 API 测试里验证过）；明显无关的向量相似度 < 0.1；
+两个工具本身都不会往核心表写任何东西；未知实体类型会被两个工具一致拒绝。
+
+**提交**：（提交后补上）
 
 ---
 
