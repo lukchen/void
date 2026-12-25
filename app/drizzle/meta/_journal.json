@@ -50,6 +50,13 @@
       "when": 1798154354024,
       "tag": "0006_create_graph_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798216824024,
+      "tag": "0007_catalog_unit_conversions",
+      "breakpoints": true
     }
   ]
 }

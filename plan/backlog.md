@@ -201,7 +201,7 @@ that *could* be composed into those, not the composed feature itself.
 
 ---
 
-## 2.1 — Domain block: unit conversion · `in progress`
+## 2.1 — Domain block: unit conversion · `in review`
 
 Weight/volume/count conversion, including density and pack sizes — the first thing cost
 calculation needs and the first real test of "logic too easy to get wrong for simple
@@ -214,10 +214,12 @@ composition" (`plan/plan.md` §二.2).
   not need a migration
 - Every conversion is exact (rule 1) — no float in the path
 
-**Acceptance:** convert 牛腩's quoted price from `$3.46/lb` to a per-`g` cost and back
-losslessly; convert a recipe line specified in `ml` for an ingredient whose quote is
-priced per `kg` using a registered density, and get the same answer a hand calculation
-gives to the cent/gram.
+**Acceptance:** convert 五花肉's 2000 g recipe-line quantity into `lb` (its quote's unit)
+and get the same answer a hand calculation gives to several decimal places, both directly
+and chained through an intermediate unit (`g`→`kg`→`lb`); convert a quantity in `ml` for
+an ingredient whose registered density differs from another ingredient's, using only that
+ingredient's own density. This block converts *quantities* — converting a price-per-unit
+(a rate, not a quantity) is item 2.4's job, built on top of this one, not this item's.
 
 ---
 

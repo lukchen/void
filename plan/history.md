@@ -11,8 +11,47 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1 进入 in review |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 2.1：单位换算领域积木
+
+**做了什么**：`src/blocks/unit-conversion.ts`——Stage 2 的第一个领域积木。核心是一个纯函数
+`convertUnit`：把已注册的换算关系（重量、体积、按原料区分的密度、按原料区分的包装规格）当成一张
+图，用图上的边做多跳换算（比如只注册了 lb→g 和 g→kg，lb→kg 照样能算），每条边自动带一条倒数边
+（注册 lb→g 后 g→lb 不用再注册一遍）。换算关系本身存成 `catalog_unit_conversions` 表的行（rule
+3）——`ingredient_id` 为空代表全局换算，非空代表只对那一个原料成立的密度/包装规格换算，不会串到
+别的原料上。
+
+数值运算第一次不能只靠字符串直传了（之前所有 `numeric` 字段都是存字符串、原样读回，没有真正做过
+加减乘除）——新增 `decimal.js` 依赖做精确十进制运算，取代什么都不做或者偷偷转 float。
+
+**一个故意记录在代码注释里的坑**：`convertUnit` 换算的是"数量"，不是"单价"。把"$3.46/lb"换成
+"每克多少钱"是倒过来的运算（除以换算系数，不是乘），属于 2.4（成本汇总）的事，不是这个积木的事——
+写代码时一度想把两种都塞进同一个函数（因为把参数顺序换一下，数字算出来恰好是对的），但这种"恰好
+算对"正是以后最容易被人改错参数顺序而不自知的那种坑，所以明确拆开、写了注释说明，没有图省事合并。
+
+**数据库层的一个坑**：`catalog_unit_conversions` 的唯一约束一开始只有一条普通 UNIQUE
+(tenant_id, from_unit, to_unit, ingredient_id)，结果两条 `ingredient_id` 都是 NULL 的全局换算
+没有被拦住——标准 SQL 里 UNIQUE 约束认为每个 NULL 互不相同，不会冲突。加了一条带
+`WHERE ingredient_id IS NULL` 的 partial unique index 补上这个洞；这张表还没发布过，所以直接改写
+同一条未发布的迁移，没有另开一条新迁移。
+
+`ingredient_id` 外键和之前 `quotes.provenance_id` 一样手工加在生成的迁移文件里——
+drizzle-kit 的 loader 跟不过 `catalog-schema.ts` 到 `core-schema.ts` 的跨文件引用。
+
+**为什么现在做这个顺序**：`plan/backlog.md` Stage 2 的条目本身就写了——先做四个领域积木再做
+Block/Feature 模型，避免"积木抽象过度"（`plan/plan.md` §五点名的失败模式）。2.1 是这四个里的第
+一个。
+
+**推翻 / 取代**：无。
+**影响**：`app/src/blocks/unit-conversion.ts`（新）、`app/src/db/catalog-schema.ts`（新表）、
+`app/drizzle/0007_catalog_unit_conversions.sql`（新迁移）、`app/package.json`（新依赖
+`decimal.js`）、`app/tests/unit-conversion.test.ts`（新）、`plan/backlog.md`（2.1 验收标准改写
+成换算"数量"而不是"单价"，状态改到 in review）。
+**提交**：（提交后补上）
 
 ---
 
