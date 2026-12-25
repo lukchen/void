@@ -50,6 +50,20 @@ function mockEmbeddingResponses(...vectors: number[][]) {
 }
 
 describe('Vector index and entity resolution (item 1.7)', () => {
+  // embedText checks for a key before ever calling fetch (a real safety
+  // check, not test scaffolding) — so even with fetch mocked, these tests
+  // need *some* value present. A fixed placeholder, restored after, keeps
+  // them from silently depending on whatever real key happens to be in
+  // the environment they run in (CI has none at all).
+  let originalKey: string | undefined
+  beforeAll(() => {
+    originalKey = env.OPENAI_API_KEY
+    ;(env as { OPENAI_API_KEY?: string }).OPENAI_API_KEY = 'test-key'
+  })
+  afterAll(() => {
+    ;(env as { OPENAI_API_KEY?: string }).OPENAI_API_KEY = originalKey
+  })
+
   test('resolveEntity ranks the closer stored vector first', async () => {
     const tenantId = randomUUID()
     const beefBrisketId = randomUUID()
