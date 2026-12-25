@@ -11,8 +11,39 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.5 合并，2.6 待开始 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.5 合并，2.6 进入 in review |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 2.6：数据积木 v1（把图层登记成可引用的积木类型）
+
+**做了什么**：`features` 表加一列 `dependencies`（jsonb，默认 `[]`）——跟 2.5 已有的那个
+"主 block"（`block_type`/`block_key`/`params`）并列、是附加的，不是取代。一个 Feature 现在
+能声明"我依赖哪些别的 block 实例"，形如
+`[{ block_type: 'data', block_key: 'equipment' }]`，和主 block 一样整体读写、整体存进目录
+（新增 `dependencies` 目录字段，类型同样是 2.5 刚加的 'json'）。
+
+**新代码只有一处，而且刻意很薄**：`src/features/data-block.ts` 的
+`validateDataBlockDependency(catalog, blockKey)`——确认 `blockKey` 真的是目录里登记过的、
+图层（1.6）支撑的实体类型（不是核心表，核心表走的是另一条路，`writer/registry.ts` 里那九个
+已有条目），不是拍脑袋写的字符串。没有新的存储或查询机制：这个函数只读目录和已有的
+`writeRegistry`，不碰 `graph_nodes`/`graph_edges`，也不重新实现 1.6 已经做过的任何事——backlog
+原文说得很清楚，"如果这里需要migration之外的新代码，说明 1.6 本身缺了什么，不是再建一层数据层
+的理由"，这次确实只加了存在性 + 种类的校验，没碰存储。
+
+**v1 范围里明确没做的**：声明的 dependency 目前只是"存下来、能读回来"——`evaluateFeature`
+完全没变，不会自动去解析或读取 `dependencies` 指向的图实体数据。验收标准本身只要求"依赖在
+Feature 的存储组合里可见"，没要求"菜品成本这个计算现在真的会用到设备数据"——没有任何真实例子
+需要后者，所以没有超前实现。等哪个真实 Feature 需要在计算里真正读某个 Data block 实例的数据
+时，再把 `validateDataBlockDependency`（或类似的解析函数）接进 `evaluateFeature` 的执行路径。
+
+**推翻 / 取代**：无。
+**影响**：`app/src/db/features-schema.ts`（新增 `dependencies` 列）、
+`app/drizzle/0010_feature_dependencies.sql`（新）、`app/src/catalog/feature-entities.ts`
+（新增 `dependencies` 目录字段）、`app/src/features/data-block.ts`（新）、
+`app/tests/data-block.test.ts`（新）、`plan/backlog.md`（2.6 状态改到 in review）。
+**提交**：（提交后补上）
 
 ---
 
