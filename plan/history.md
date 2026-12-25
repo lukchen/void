@@ -11,7 +11,7 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1（raw_file/provenance 接回 Writer）做完合并；同日 3.2（batch_create 批量录入工具）进入 in review——用户指示不用逐条确认，直接把 Stage 3 剩下几条做完 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1、3.2（raw_file/provenance 接回 Writer；batch_create 批量录入工具）都做完合并——用户指示不用逐条确认，直接把 Stage 3 剩下几条做完 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
 
 ---
@@ -51,7 +51,7 @@ change_records；3 行里 1 行字段名写错，其余 2 行照样成功且各�
 生效；给 `raw_file_id` 的一批 quote，每一行的 provenance 都能精确追回同
 一个 raw_file；对 graph 层实体类型的调用直接报错。
 
-**提交**：（提交后补上）
+**提交**：5daeaad
 
 ---
 
