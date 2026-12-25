@@ -75,4 +75,14 @@ export async function registerFeatureEntityType(catalog: Catalog): Promise<void>
     required: true,
     name: { zh: '参数', en: 'parameters' },
   })
+  await catalog.addField({
+    entityTypeKey: 'feature',
+    // Item 2.6: other block instances this Feature's composition
+    // references (so far, Data-block ones — see src/features/data-block.ts)
+    // besides its one primary block above. An array, e.g.
+    // [{ block_type: 'data', block_key: 'equipment' }].
+    key: 'dependencies',
+    type: 'json',
+    name: { zh: '依赖', en: 'dependencies' },
+  })
 }

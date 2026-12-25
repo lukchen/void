@@ -1,0 +1,1 @@
+ALTER TABLE "features" ADD COLUMN "dependencies" jsonb DEFAULT '[]'::jsonb NOT NULL;
