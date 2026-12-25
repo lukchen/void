@@ -45,8 +45,8 @@
 **推翻 / 取代**：无。
 **影响**：`app/src/blocks/yield-loss.ts`（新）、`app/src/db/catalog-schema.ts`（新表
 `catalog_yield_ratios`）、`app/drizzle/0008_catalog_yield_ratios.sql`（新迁移）、
-`app/tests/yield-loss.test.ts`（新）、`plan/backlog.md`（2.3 状态改到 in review）。
-**提交**：（提交后补上）
+`app/tests/yield-loss.test.ts`（新）、`plan/backlog.md`（2.3 状态改到 done）。
+**提交**：12fc3b4
 
 ---
 
