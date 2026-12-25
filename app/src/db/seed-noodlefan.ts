@@ -3,12 +3,14 @@ import { registerCoreEntityTypes } from '../catalog/core-entities.js'
 import { registerFeatureEntityType } from '../catalog/feature-entities.js'
 import { registerGraphEntityTypes } from '../catalog/graph-entities.js'
 import { registerProvenanceEntityTypes } from '../catalog/provenance-entities.js'
+import { registerViewEntityType } from '../catalog/view-entities.js'
 import { Catalog } from '../catalog/service.js'
 import { catalogEntityTypes, catalogFields } from './catalog-schema.js'
 import { db, pool } from './client.js'
 import { channels, dishes, expenses, ingredients, orders, quotes, recipeLines, recipes, suppliers } from './core-schema.js'
 import { features } from './features-schema.js'
 import { provenance, rawFiles } from './provenance-schema.js'
+import { views } from './views-schema.js'
 import { changeRecords } from './writer-schema.js'
 
 // A fixed, well-known tenant so the seed is idempotent (re-running it wipes
@@ -23,6 +25,7 @@ export const NOODLEFAN_TENANT_ID = '11111111-1111-1111-1111-111111111111'
 // paper records -- invoice/report ingestion is Stage 2+ (plan/backlog.md's
 // "Stage 1 is explicitly NOT" list), so there's nothing to ingest from yet.
 async function wipeTenant(tenantId: string) {
+  await db.delete(views).where(eq(views.tenantId, tenantId))
   await db.delete(features).where(eq(features.tenantId, tenantId))
   await db.delete(changeRecords).where(eq(changeRecords.tenantId, tenantId))
   await db.delete(orders).where(eq(orders.tenantId, tenantId))
@@ -49,6 +52,7 @@ async function seed() {
   await registerProvenanceEntityTypes(catalog)
   await registerGraphEntityTypes(catalog)
   await registerFeatureEntityType(catalog)
+  await registerViewEntityType(catalog)
 
   const [beefBrisket, daikon, water, rockSugar, salt, vinegar, porkBelly, soySauce, riceCake] = await db
     .insert(ingredients)

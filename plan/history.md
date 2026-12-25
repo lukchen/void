@@ -11,8 +11,59 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.6 合并，2.7 待开始 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.6 合并，2.7 进入 in review |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-25 — 2.7：视图积木 v1（菜品 + 2.4 成本，不写一行 SQL）
+
+**做了什么**：`View` 跟 2.5 的 `Feature`同一套模式——新建 `views` 表
+（`src/db/views-schema.ts`：entity_type_key/fields/calculations/filter/sort），登记成目录里
+的 `view` 实体类型（`src/catalog/view-entities.ts`），登记进 `writer/registry.ts` 的
+`writeRegistry`。创建/编辑一个 View 同样走 Writer 的 pending/风险分级/撤销路径，
+create/read/update/search 四个 AI 工具同样是免费拿到的。
+
+**执行一个 View（`src/views/service.ts` 的 `executeView`）怎么做到"调用链路上一行手写 SQL
+都没有"**：读哪些行，用的是 Drizzle 的类型化查询构建器，查哪张表（`resolveTable`）、查哪一列
+（新加的 `resolveColumn`，从 `writer/registry.ts` 已有的 `toColumnValues`/`toPatch` 那套
+列名映射逻辑里提炼出来的通用版本，避免第三次手写同样的映射）——跟 Writer 用的是同一份注册表。
+每一行附加的"计算"（比如"这道菜的成本"）走的是 2.5 的 Calculation block 注册表
+（`runCalculationBlock`），而不是 SQL JOIN——因为成本根本不是一列，是算出来的，SQL 没法
+"JOIN" 一个不存在的列。
+
+**calculation 条目的形状，刻意设计成只处理一个场景**：`{ block_key, output_key,
+result_field, row_field, row_param, static_params }`——"每行只有一个会变的、从本行读出来的
+id"（比如 dish 的 `recipe_id`），其余参数（比如 `targetQuantity: '1', targetUnit:
+'serving'`）在整个 View 里是固定的。`result_field` 让 executor 自己不需要知道
+`cost_aggregation` 返回的是 `{ totalCost, lines }`——它只认 View 定义里写的那个字段名，换成
+任何未来的计算 block 都一样能用。没有做成"任意多个行字段 -> 任意多个参数"的通用映射，因为现在
+只有一个真实例子（菜品成本），没有第二个例子能验证更通用的设计该长什么样。
+
+**验收场景选的是"每份的成本"，不是"整锅的成本"**：`static_params` 对所有行统一是
+`targetQuantity: '1', targetUnit: 'serving'`——这样"炒年糕"（1 份满配方）和"卤肉饭"（20 份一锅
+缩成 1 份）在同一张表里比较才有意义，不会出现"一行是整锅成本、另一行是单份成本"这种没法比的
+数字。种子数据里两道菜的配方 `yield_unit` 碰巧都是 `serving`，这不是巧合挑出来的，是真实数据
+本来就这样记的。
+
+**filter/sort 只做了精确匹配和单字段排序**，不是通用 WHERE DSL（没有 AND/OR/范围/运算符）——
+backlog 原文确实把 filter/sort 列成 View 定义的一部分，但验收标准没要求比这更复杂的东西，加一套
+通用查询语言只服务一个用不上它的例子就是提前抽象。
+
+**v1 范围里明确没做的**：
+- View 的来源 `entity_type_key` 这次只认 `writeRegistry` 里的核心表（跟 Writer 解析实体类型
+  走的是同一个 `resolveTable`），不支持图层（1.6/2.6）实体类型——虽然 2.6 刚把图层注册成"像
+  其他 block 一样可用"，但没有任何真实 View 需要读图层数据，提前把 View 也通用到图层上同样是
+  没有验证过的抽象。等有真实需求再扩展 `resolveTable` 之外的第二条读取路径。
+- 一个 View 可以声明任意多个 `calculations`，但每一条仍然只支持一个行派生参数（见上）。
+
+**推翻 / 取代**：无。
+**影响**：`app/src/db/views-schema.ts`（新）、`app/drizzle/0011_views.sql`（新）、
+`app/src/catalog/view-entities.ts`（新）、`app/src/views/service.ts`（新）、
+`app/tests/view.test.ts`（新）、`app/src/writer/registry.ts`（新增 `view` 注册、新增
+`resolveColumn` 辅助函数）、`app/src/db/schema.ts`、`app/drizzle.config.ts`、
+`app/src/db/seed-noodlefan.ts`、`plan/backlog.md`（2.7 状态改到 in review）。
+**提交**：（提交后补上）
 
 ---
 
