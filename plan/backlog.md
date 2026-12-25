@@ -470,7 +470,7 @@ doesn't lose the other 49.
 
 ---
 
-## 3.3 — Entity resolution for ingestion · `in review`
+## 3.3 — Entity resolution for ingestion · `done`
 
 So an extracted name ("牛腩", "beef brisket", or a supplier's product code) resolves to the
 existing ingredient it means, instead of creating a duplicate every time a human or an AI
