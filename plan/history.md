@@ -11,7 +11,7 @@
 | `plan/plan.md` v1.3 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.6 合并，2.7 进入 in review |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；1.7 因需要跨语言 embedding 供应商决策而暂时跳过；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.7 合并，2.8 待开始 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
 
 ---
@@ -62,8 +62,8 @@ backlog 原文确实把 filter/sort 列成 View 定义的一部分，但验收�
 `app/src/catalog/view-entities.ts`（新）、`app/src/views/service.ts`（新）、
 `app/tests/view.test.ts`（新）、`app/src/writer/registry.ts`（新增 `view` 注册、新增
 `resolveColumn` 辅助函数）、`app/src/db/schema.ts`、`app/drizzle.config.ts`、
-`app/src/db/seed-noodlefan.ts`、`plan/backlog.md`（2.7 状态改到 in review）。
-**提交**：（提交后补上）
+`app/src/db/seed-noodlefan.ts`、`plan/backlog.md`（2.7 状态改到 done）。
+**提交**：9fc12d9
 
 ---
 

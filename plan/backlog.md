@@ -321,7 +321,7 @@ dependency is visible in the Feature's stored composition.
 
 ---
 
-## 2.7 — View block v1 · `in review`
+## 2.7 — View block v1 · `done`
 
 A named, stored projection over entities and calculation outputs — table only, no charts
 yet (`plan/plan.md` puts 图表与看板 in Stage 5 as a feature pack built on this).
