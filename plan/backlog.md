@@ -355,7 +355,7 @@ stays crossed.
 
 ---
 
-## 2.9 — Output block v1 · `in progress`
+## 2.9 — Output block v1 · `in review`
 
 Generate a document or message from computed values. Stops at generation — sending to a
 channel, a person, or a delivery platform is Stage 6 (rule 12 also lives there: no
@@ -401,3 +401,11 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   constrained collections, high — fixed in 4.6.6+), `@hono/node-server` (`serveStatic`
   path-decoding bypass, moderate). All three fixes are breaking-change version bumps
   (`npm audit fix --force`); not bundled into an unrelated item's PR.
+- `src/db/seed-noodlefan.ts`'s quote sheet only prices 5 of 招牌江西炒年糕's 6 raw ingredients
+  (牛腩/五花肉/年糕/白萝卜/酱油 are quoted; 水/冰糖/盐/白醋 — all four of 江西腌萝卜's other
+  lines — are not). Calling 2.4's cost block against the real seeded tenant's
+  招牌江西炒年糕 recipe currently throws `CostAggregationError` for whichever of those four it
+  reaches first. Found while building item 2.9's Output test (which uses its own
+  independent, fully-quoted fixture instead, like every cost-related test already does, so
+  this didn't block that item). Not fixed here: picking real-looking prices for
+  water/rock sugar/salt/vinegar is a data decision, not a code change.
