@@ -11,8 +11,71 @@
 | `plan/plan.md` v1.5 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完合并（`96e038d`），3.9（登录与权限）做完合并（`ed867e3`），3.17（AI 接入：接自己的 AI）做完合并（`f4aef2d`），3.10（Web 界面骨架）做完合并（`d72fbee`），3.11（商户/门店/成员管理）做完合并（`b16ed99`），3.12（实时更新）做完合并（`bf094b9`） |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完合并（`96e038d`），3.9（登录与权限）做完合并（`ed867e3`），3.17（AI 接入：接自己的 AI）做完合并（`f4aef2d`），3.10（Web 界面骨架）做完合并（`d72fbee`），3.11（商户/门店/成员管理）做完合并（`b16ed99`），3.12（实时更新）做完合并（`bf094b9`），3.13（待处理队列、历史与撤销）做完合并（提交哈希待 PR 合并后补） |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-26 — 3.13：待处理队列、历史与撤销
+
+**改了什么**：
+
+- `writer/service.ts` 的 `propose`/`approve`/`reject`/`undo` 全部重写成 `db.transaction` 包住，
+  `approve`/`reject`/`undo` 一开始就对那条 `change_records` 行 `SELECT ... FOR UPDATE` 上锁
+  （drizzle 的 `.for('update')`）——"同一条待处理变更被同时点两次批准"时，第二个事务会卡在
+  这把锁上，等第一个事务提交后再读到的 `status` 已经不是 `pending`，于是干净地报错，而不是
+  把同一个 `apply` 跑两遍。`propose` 的"自动批准"分支和"写进 pending"分支也都包进了同一个
+  事务，连带 3.12 的 `notifyChange`（见下）。
+- 冲突检测（新 `WriterConflictError`，继承 `WriterError`，HTTP 层映射成 409 而不是普通
+  `WriterError` 的 400）：`approve` 在真正 `apply` 之前，把这条变更自己涉及的字段在数据库里
+  的当前值跟 `previousValues`（propose 时拍的快照）逐字段比较，对不上就说明"这条变更等待确认
+  期间，同一行的同一个字段被别的东西改过"，拒绝覆盖，报冲突而不是静默覆盖。`undo` 同理，拿
+  当前值跟这条变更自己的 `patch`（它当初写进去的值）比较——如果对不上，说明"撤销这条变更之后
+  又有更新的变更改过这一行"，同样报冲突。`create` 操作的撤销也走同一套比较（当前值 vs
+  `patch`），不需要另开一条路径。
+- 新增 `writer/individual-confirmation.ts`：把 rule 8 的"改价格、改过敏原、推送到外卖平台，
+  永远要求单独确认"单独抽成一个不依赖 drizzle/pg 的纯函数 `requiresIndividualConfirmation`
+  ——范围定为 `dish_price`（任何操作，因为这张表是 append-only，一次 create 就是一次改价）、
+  `dish.price`（另一个会动到售价的地方）、`ingredient.allergens`；供应商报价
+  （`quote.price_per_unit`）虽然也是 confirm 档，但报价本来就常改，不算 rule 8 点名的这三类
+  "护栏"，仍可批量批准。"推送到外卖平台"目前代码里没有对应的实体类型（rule 12 的范围还停在
+  只读导出），所以这条暂时没有可挂的检查点——写了注释说明，不是漏掉。这个判断之所以单独成
+  一个零依赖文件，是因为前端 `PendingPage.tsx` 要原样引用同一个函数（不能引用
+  `writer/service.ts` 本身，那会把 drizzle/pg 一起打进浏览器包）。
+- HTTP 层（`src/index.ts`）新增 `POST /change-records/:id/undo`（店主专属，跟已有的
+  approve/reject 同一个模式）、`POST /change-records/bulk-approve`、
+  `POST /change-records/bulk-reject`（各带 `{ids: string[]}`，逐个独立处理、逐个汇报成功或
+  失败，一个冲突不连累其它——bulk-approve 额外对每个 id 先查 `requiresIndividualConfirmation`，
+  命中就直接报错跳过，不调用 `approve`）、`GET /change-records/history`（任何登录成员都能看，
+  不像批准/拒绝/撤销那样限店主）。新增 `writer/schemas.ts` 的 `bulkIdsInput`。
+- 3.12 的 notify 机制接进了变更本身：`propose` 写入 pending、`approve`、`reject`、`undo` 都在
+  同一事务里 `notifyChange(tx, {entityTypeKey: 'change_record', ...})`——"AI 提的改价申请实时
+  出现在待处理队列里"就是靠这个；前端 `useLiveUpdates.ts` 的映射表加了
+  `change_record: ['pending-changes']`。
+- 前端新增 `web/src/pages/PendingPage.tsx`：按状态（待处理/已批准/已拒绝/已撤销）筛选列表
+  （复用已有的 `list_changes` 工具，没有新开只读端点），每行展示旧值→新值、提出者、时间、
+  `risk_reasons`；待处理的行除非命中 `requiresIndividualConfirmation` 否则带勾选框，批量批准/
+  拒绝；已批准的行给"撤销"按钮；每行可展开"历史记录"（调 `GET /change-records/history`）。
+  `NavShell.tsx` 的"待处理"导航项加了一个实时数字角标（跟 `PendingPage` 共用同一个
+  react-query key，一条 `change_record` 的 `changed` 事件两边一起刷新）。`api/client.ts` 新增
+  对应的请求函数，批量请求的输入复用后端的 `bulkIdsInput`（rule 2）。
+- **范围内留白，写在这里而不是猜测实现**：backlog 原文要求"链接到它的源文件和行"
+  （provenance）。读了 `db/writer-schema.ts` 确认 `change_records` 目前没有任何字段关联到
+  `provenance` 表——要做这件事需要加列和迁移，是比这一项本身更大的改动，这次先不做，已经
+  记到 `plan/backlog.md` 的 Unsorted 里。
+- 测试：新增 `tests/pending-queue.test.ts`（10 个用例，覆盖 backlog 验收原文的每一句）——两个
+  并发 `approve` 只有一个成功，行值最终只被改一次；`approve` 在无关字段被动过时不报冲突，
+  在变更自己涉及的字段被动过时报 `WriterConflictError`；`undo` 在这一行被更新的变更碰过之后
+  报冲突；`undo` 正确恢复旧值，`history()` 里能同时看到原始变更和撤销；
+  `requiresIndividualConfirmation` 的分支全覆盖；一条新的 pending 变更确实广播到
+  `change_record` 这个 3.12 的实时频道；四个 HTTP 端点测试（bulk-approve 正确跳过
+  个别确认项、bulk-reject、undo 端点的 200/409、history 端点）。手动起了开发服务器，用
+  "接入自己的 AI"页面现发的真实 API token 当 AI 的身份，对 NoodleFan 的真实数据调
+  `update_ingredient`/`update_quote` 工具制造 pending 变更，在浏览器里全程不刷新页面确认：
+  变更实时出现在待处理队列、导航角标跟着变、批准后数据库里的值确实改了、撤销后确实改回去了、
+  批量批准正确放过普通变更而跳过标了"须单独确认"的那条。
+
+**提交**：（PR 合并后补）
 
 ---
 

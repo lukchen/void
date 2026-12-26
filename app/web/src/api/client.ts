@@ -14,6 +14,7 @@ import {
   type CreateBusinessInput,
   type UpdateBusinessInput,
 } from '../../../src/business/schemas.js'
+import { bulkIdsInput } from '../../../src/writer/schemas.js'
 
 export class ApiError extends Error {
   constructor(
@@ -220,4 +221,99 @@ export async function hasAnyRows(tenantId: string, entityTypeKey: string): Promi
     body: JSON.stringify({}),
   })
   return result.length > 0
+}
+
+// Item 3.13: the pending queue. `patch`/`previousValues` are untyped —
+// the shape varies per entity type, same reasoning as `search_<entity>`
+// row shapes elsewhere in this file.
+export interface ChangeRecordRow {
+  id: string
+  tenantId: string
+  entityTypeKey: string
+  rowId: string
+  operation: 'create' | 'update' | 'undo'
+  patch: Record<string, unknown>
+  previousValues: Record<string, unknown> | null
+  riskTier: 'auto' | 'confirm'
+  riskReasons: string[] | null
+  status: 'pending' | 'approved' | 'rejected' | 'undone'
+  proposedBy: string
+  proposedAt: string
+  decidedBy: string | null
+  decidedAt: string | null
+  appliedAt: string | null
+  undoneAt: string | null
+  undoes: string | null
+  createdAt: string
+}
+
+export async function listChanges(
+  tenantId: string,
+  filters: { status?: ChangeRecordRow['status']; entityTypeKey?: string } = {},
+): Promise<ChangeRecordRow[]> {
+  const { result } = await request<{ result: ChangeRecordRow[] }>('/tools/list_changes', {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+    body: JSON.stringify({ status: filters.status, entity_type_key: filters.entityTypeKey, limit: 200 }),
+  })
+  return result
+}
+
+export async function approveChange(tenantId: string, id: string): Promise<ChangeRecordRow> {
+  const { result } = await request<{ result: ChangeRecordRow }>(`/change-records/${id}/approve`, {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
+export async function rejectChange(tenantId: string, id: string): Promise<ChangeRecordRow> {
+  const { result } = await request<{ result: ChangeRecordRow }>(`/change-records/${id}/reject`, {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
+export async function undoChange(tenantId: string, id: string): Promise<ChangeRecordRow> {
+  const { result } = await request<{ result: ChangeRecordRow }>(`/change-records/${id}/undo`, {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
+export interface BulkDecisionResult {
+  id: string
+  status: 'ok' | 'error'
+  record?: ChangeRecordRow
+  error?: string
+}
+
+export async function bulkApproveChanges(tenantId: string, ids: string[]): Promise<BulkDecisionResult[]> {
+  const parsed = bulkIdsInput.parse({ ids })
+  const { results } = await request<{ results: BulkDecisionResult[] }>('/change-records/bulk-approve', {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+    body: JSON.stringify(parsed),
+  })
+  return results
+}
+
+export async function bulkRejectChanges(tenantId: string, ids: string[]): Promise<BulkDecisionResult[]> {
+  const parsed = bulkIdsInput.parse({ ids })
+  const { results } = await request<{ results: BulkDecisionResult[] }>('/change-records/bulk-reject', {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+    body: JSON.stringify(parsed),
+  })
+  return results
+}
+
+export async function getChangeHistory(tenantId: string, entityTypeKey: string, rowId: string): Promise<ChangeRecordRow[]> {
+  const { result } = await request<{ result: ChangeRecordRow[] }>(
+    `/change-records/history?entity_type_key=${encodeURIComponent(entityTypeKey)}&row_id=${encodeURIComponent(rowId)}`,
+    { headers: { 'x-tenant-id': tenantId } },
+  )
+  return result
 }

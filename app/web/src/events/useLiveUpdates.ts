@@ -8,6 +8,9 @@ import { useEffect, useRef, useState } from 'react'
 // and cheap given how little is cached before those pages exist.
 const QUERY_KEY_PREFIXES: Record<string, string[]> = {
   store: ['stores'],
+  // Item 3.13: the pending queue page and the nav badge both key their
+  // queries off this prefix.
+  change_record: ['pending-changes'],
 }
 
 function invalidateForEntityType(queryClient: ReturnType<typeof useQueryClient>, entityTypeKey: string): void {

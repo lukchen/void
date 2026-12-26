@@ -727,7 +727,7 @@ recovers with nothing missed. A user of another business receives no event.
 
 ---
 
-## 3.13 — Pending queue, history and undo · `in progress`
+## 3.13 — Pending queue, history and undo · `in review`
 
 The Writer can approve, reject and undo, but nothing exposes it, so a pending change can never
 take effect today.
@@ -888,3 +888,11 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   160/160, then 170/170 green). Noticed while working item 3.10; not fixed here since it's
   pre-existing flakiness, not a correctness bug — if it keeps recurring, either raise that
   test's own timeout or make the rate-limit check itself faster.
+- `change_records` has no column linking it back to a `provenance` row, so item 3.13's own
+  acceptance text ("a link to its source file and row") couldn't be built against real data
+  — there's nothing on the change record itself to join through. Needs either a new
+  `provenance_id` column (another forward-compatible add-column/backfill/drop-column
+  migration, per CLAUDE.md's migration rule) or a documented decision that a change's
+  provenance is only ever the provenance of the *row* it touches, not the change event
+  itself. Found while implementing 3.13; not fixed there since it's a schema decision, not
+  a one-line addition to that item.
