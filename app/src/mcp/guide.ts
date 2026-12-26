@@ -1,0 +1,80 @@
+import type { Catalog } from '../catalog/service.js'
+
+// Item 3.17: "a guide the AI can read on connecting, generated from the
+// catalog where possible". The entity/field listing below is generated —
+// a new entity type (1.2) shows up here with no code change, same as the
+// generated tools themselves. The workflow guidance around it (entry
+// order, resolve_entity first, never invent a value) isn't catalog data;
+// it's written once here, in both languages the backlog asks for.
+export async function generateConnectionGuide(catalog: Catalog): Promise<string> {
+  const entityTypeKeys = await catalog.listEntityTypes()
+  const lines: string[] = []
+  for (const key of entityTypeKeys) {
+    const entityType = await catalog.getEntityType(key)
+    if (!entityType) continue
+    const fieldList = entityType.fields.map((f) => `${f.key} (${f.type}${f.required ? ', required' : ''})`).join(', ')
+    lines.push(`- **${key}** — ${entityType.name.en} / ${entityType.name.zh}: ${fieldList || '(no fields)'}`)
+  }
+
+  return `# Void — connection guide / 连接指南
+
+## Entities / 实体（generated from the live catalog — this list reflects what this
+business actually has registered right now, item 3.17）
+
+${lines.join('\n')}
+
+## How to enter data / 录入顺序
+
+Enter in this order so every reference resolves: suppliers and ingredients first, then
+quotes (which need both), then recipes (which can reference ingredients and other
+recipes as sub-recipes), then dishes (which need a recipe).
+
+按这个顺序录入，才能让每个引用都解析得到：先供应商和原料，再报价（两者都要），再配方
+（可以引用原料，也可以把其他配方当子配方），最后菜品（需要配方）。
+
+## Before creating anything / 创建前
+
+Call \`search_<entity_type>\` or \`resolve_entity\` first to check whether it already
+exists — matching an existing row, even a near-miss in spelling or language, beats
+creating a duplicate. 创建前先用 \`search_<entity_type>\` 或 \`resolve_entity\` 查一遍，
+名字相近或语言不同也可能是同一个实体，复用比建重复的好。
+
+Call \`batch_create\` with a \`raw_file_id\` whenever the data came from one source
+document (an invoice photo, a platform report) — store the source first
+(\`create_raw_file\`), then pass its id so every row traces back to it (rule 9).
+如果这批数据来自同一份原始文件（发票照片、平台报表），先存源文件
+(\`create_raw_file\`)，再把它的 id 传给 \`batch_create\`，这样每一行都能追溯回去。
+
+## Uncertain values / 不确定的值
+
+Never invent a missing value. If something is unreadable or you're unsure, set
+\`__low_confidence__: true\` (and a \`__confidence_note__\` saying why) rather than
+guessing — this pushes the write to a human's review queue instead of silently landing
+wrong. If you truly cannot tell, leave the field out and ask the user instead of
+filling in a placeholder.
+
+永远不要编造缺失的值。读不清楚或拿不准时，设置 \`__low_confidence__: true\`（并在
+\`__confidence_note__\` 里写清楚原因），而不是猜一个——这会把这条写入推进人工复核队列，
+而不是悄悄录错。真的判断不了，就别填那个字段，去问用户，而不是随便填一个占位值。
+
+## Checking on your own work / 查自己做过的事
+
+\`list_changes\` reports what happened to anything you proposed — still \`pending\`,
+already \`approved\`, or \`rejected\`. You can never approve, reject or undo anything
+yourself (only a logged-in owner can) — after a batch of work, call \`list_changes\`
+with \`status: "pending"\` and tell the user what's waiting on them.
+
+\`list_changes\` 能查到你提交过的东西现在是什么状态——还在 \`pending\`、已经
+\`approved\`，还是被 \`rejected\`。你自己永远不能批准、拒绝或撤销任何东西（只有登录的
+owner 能）——做完一批工作后，用 \`status: "pending"\` 调一下 \`list_changes\`，把等待
+处理的内容告诉用户。
+
+## Retrying safely / 安全重试
+
+If a call times out or the connection drops, it's safe to retry it with the exact same
+\`__idempotency_key__\` — you'll get back the original result, not a duplicate.
+
+如果某次调用超时或连接断开，可以用同一个 \`__idempotency_key__\` 原样重试——拿到的是
+第一次的结果，不会变成重复的一条。
+`
+}

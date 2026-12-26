@@ -79,3 +79,10 @@ export function requireOwner(actor: Actor): asserts actor is Extract<Actor, { ki
     throw new AuthError('this action requires a logged-in owner', 403)
   }
 }
+
+// Item 3.17: a stable identifier for "who/what proposed this" (tools/
+// execute.ts's ToolContext.actorId) — so a caller can later filter
+// list_changes by their own identifier, not just a blanket 'ai'.
+export function actorId(actor: Actor): string {
+  return actor.kind === 'token' ? `token:${actor.tokenId}` : `user:${actor.userId}`
+}

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { check, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 
 // The one path every writer (kernel, AI, and later, user-composed blocks)
 // goes through (rule 8, rule 9). A row here is created for every write —
@@ -38,6 +38,16 @@ export const changeRecords = pgTable(
     // Set only on the change record an undo itself creates, pointing back
     // at the change record it undid — so history shows both events linked.
     undoes: uuid('undoes'),
+    // Item 3.17: "creating the same record twice after a timeout must be
+    // safe" — an AI client that got no response (a dropped connection,
+    // not a rejected call) needs to be able to retry the exact same
+    // propose() call and get back the record it already created, not a
+    // second row. Nullable: most calls don't supply one, and standard SQL
+    // treats every NULL as distinct from every other NULL, so a plain
+    // UNIQUE would never fire for the common case — the partial index
+    // below is what actually enforces "same tenant + entity type + key
+    // happens once", same technique as catalog_unit_conversions.
+    idempotencyKey: text('idempotency_key'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -50,5 +60,8 @@ export const changeRecords = pgTable(
       'change_records_status_valid',
       sql`${table.status} IN ('pending', 'approved', 'rejected', 'undone')`,
     ),
+    uniqueIndex('change_records_idempotency_key_unique')
+      .on(table.tenantId, table.entityTypeKey, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} is not null`),
   ],
 )

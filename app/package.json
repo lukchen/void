@@ -18,11 +18,13 @@
     "business:create": "tsx src/db/create-business.ts",
     "preuser:reset-password": "npm run migrate",
     "user:reset-password": "tsx src/db/reset-password.ts",
+    "mcp": "tsx src/mcp/stdio.ts",
     "up": "node scripts/ensure-db.mjs",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.7",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "decimal.js": "^10.6.0",
     "dotenv": "^16.4.7",
     "drizzle-orm": "^0.38.2",

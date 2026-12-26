@@ -141,6 +141,13 @@
       "when": 1798297390290,
       "tag": "0019_rapid_microchip",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798298372319,
+      "tag": "0020_equal_morlun",
+      "breakpoints": true
     }
   ]
 }

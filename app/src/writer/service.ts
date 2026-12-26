@@ -54,6 +54,26 @@ export class Writer {
         `"${parsed.entityTypeKey}" rows are never mutated (rule 4/9) — store a new row with "supersedes_id" pointing at this one instead`,
       )
     }
+
+    // Item 3.17: a retried call with the same key returns the change
+    // record the first call already made, rather than creating a second
+    // one — the partial unique index (writer-schema.ts) is what actually
+    // prevents a race between two concurrent retries; this check is just
+    // what makes a normal (non-racing) retry idempotent without erroring.
+    if (parsed.idempotencyKey) {
+      const [existing] = await this.db
+        .select()
+        .from(changeRecords)
+        .where(
+          and(
+            eq(changeRecords.tenantId, this.tenantId),
+            eq(changeRecords.entityTypeKey, parsed.entityTypeKey),
+            eq(changeRecords.idempotencyKey, parsed.idempotencyKey),
+          ),
+        )
+        .limit(1)
+      if (existing) return existing
+    }
     const { riskTier, reasons } = await this.resolveRiskTier(
       parsed.entityTypeKey,
       parsed.operation,
@@ -71,25 +91,49 @@ export class Writer {
     const autoApprove = riskTier === 'auto'
     const now = new Date()
 
-    const [record] = await this.db
-      .insert(changeRecords)
-      .values({
-        tenantId: this.tenantId,
-        entityTypeKey: parsed.entityTypeKey,
-        rowId,
-        operation: parsed.operation,
-        patch: parsed.patch,
-        previousValues,
-        riskTier,
-        riskReasons: reasons.length > 0 ? reasons : null,
-        status: autoApprove ? 'approved' : 'pending',
-        proposedBy: parsed.proposedBy,
-        proposedAt: now,
-        decidedBy: autoApprove ? 'system:auto-approve' : null,
-        decidedAt: autoApprove ? now : null,
-        appliedAt: autoApprove ? now : null,
-      })
-      .returning()
+    let record: ChangeRecord | undefined
+    try {
+      ;[record] = await this.db
+        .insert(changeRecords)
+        .values({
+          tenantId: this.tenantId,
+          entityTypeKey: parsed.entityTypeKey,
+          rowId,
+          operation: parsed.operation,
+          patch: parsed.patch,
+          previousValues,
+          riskTier,
+          riskReasons: reasons.length > 0 ? reasons : null,
+          status: autoApprove ? 'approved' : 'pending',
+          proposedBy: parsed.proposedBy,
+          proposedAt: now,
+          decidedBy: autoApprove ? 'system:auto-approve' : null,
+          decidedAt: autoApprove ? now : null,
+          appliedAt: autoApprove ? now : null,
+          idempotencyKey: parsed.idempotencyKey,
+        })
+        .returning()
+    } catch (error) {
+      // Item 3.17: two concurrent retries can both pass the check above —
+      // the partial unique index is what actually makes this safe; losing
+      // that race means the other retry already has the row, so return
+      // it instead of surfacing a raw constraint-violation error.
+      if (parsed.idempotencyKey && (error as { code?: string }).code === '23505') {
+        const [existing] = await this.db
+          .select()
+          .from(changeRecords)
+          .where(
+            and(
+              eq(changeRecords.tenantId, this.tenantId),
+              eq(changeRecords.entityTypeKey, parsed.entityTypeKey),
+              eq(changeRecords.idempotencyKey, parsed.idempotencyKey),
+            ),
+          )
+          .limit(1)
+        if (existing) return existing
+      }
+      throw error
+    }
     const inserted = assertInserted(record)
 
     if (autoApprove) {

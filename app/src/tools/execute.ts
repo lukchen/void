@@ -22,6 +22,12 @@ export interface ToolContext {
   pool: Pool
   tenantId: string
   catalog: Catalog
+  // Item 3.17: who/what is actually calling — a token's id, or a logged-
+  // in user's identifier — so `change_records.proposed_by` says who to
+  // credit (or blame) instead of a blanket 'ai' for every caller. Falls
+  // back to 'ai' when absent (e.g. the existing service-layer tests that
+  // build a ToolContext directly, with no HTTP actor behind them).
+  actorId?: string
 }
 
 const OPERATIONS: ToolOperation[] = ['create', 'read', 'update', 'search']
@@ -75,6 +81,16 @@ export function extractProvenanceSignal(input: Record<string, unknown>): {
 } {
   const { __entered_by__, ...rest } = input
   return { rest, enteredBy: typeof __entered_by__ === 'string' ? __entered_by__ : undefined }
+}
+
+// Item 3.17: '__idempotency_key__' is a meta field (tools/generate.ts),
+// same double-underscore convention as the signals above.
+export function extractIdempotencySignal(input: Record<string, unknown>): {
+  rest: Record<string, unknown>
+  idempotencyKey?: string
+} {
+  const { __idempotency_key__, ...rest } = input
+  return { rest, idempotencyKey: typeof __idempotency_key__ === 'string' ? __idempotency_key__ : undefined }
 }
 
 // Shared by a single create/update call here and by batch_create
@@ -139,6 +155,10 @@ export async function executeTool(ctx: ToolContext, toolName: string, input: Rec
     const { executeIndexEntity } = await import('./resolve.js')
     return executeIndexEntity(ctx, input)
   }
+  if (toolName === 'list_changes') {
+    const { executeListChanges } = await import('./changes.js')
+    return executeListChanges(ctx, input)
+  }
 
   const { operation, entityTypeKey } = parseToolName(toolName)
 
@@ -160,15 +180,17 @@ async function executeCoreTool(
     case 'create': {
       const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
       const { rest: afterConfidence, lowConfidence, confidenceNote } = extractConfidenceSignal(input)
-      const { rest, enteredBy } = extractProvenanceSignal(afterConfidence)
+      const { rest: afterProvenance, enteredBy } = extractProvenanceSignal(afterConfidence)
+      const { rest, idempotencyKey } = extractIdempotencySignal(afterProvenance)
       const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), { enteredBy })
       return writer.propose({
         entityTypeKey,
         operation: 'create',
         patch,
-        proposedBy: enteredBy ?? 'ai',
+        proposedBy: enteredBy ?? ctx.actorId ?? 'ai',
         lowConfidence,
         confidenceNote,
+        idempotencyKey,
       })
     }
     case 'update': {
@@ -176,16 +198,18 @@ async function executeCoreTool(
       if (typeof id !== 'string') throw new ToolError('"update" requires an "id"')
       const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
       const signal = extractConfidenceSignal(rest0)
-      const { rest, enteredBy } = extractProvenanceSignal(signal.rest)
+      const { rest: afterProvenance, enteredBy } = extractProvenanceSignal(signal.rest)
+      const { rest, idempotencyKey } = extractIdempotencySignal(afterProvenance)
       const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), { enteredBy })
       return writer.propose({
         entityTypeKey,
         operation: 'update',
         rowId: id,
         patch,
-        proposedBy: enteredBy ?? 'ai',
+        proposedBy: enteredBy ?? ctx.actorId ?? 'ai',
         lowConfidence: signal.lowConfidence,
         confidenceNote: signal.confidenceNote,
+        idempotencyKey,
       })
     }
     case 'read': {

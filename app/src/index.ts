@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
-import { AuthError, resolveActor, requireOwner, SESSION_COOKIE_NAME, type Actor } from './auth/actor.js'
+import { actorId, AuthError, resolveActor, requireOwner, SESSION_COOKIE_NAME, type Actor } from './auth/actor.js'
 import { clearLoginAttempts, isLoginRateLimited, recordFailedLogin } from './auth/rate-limit.js'
 import { createApiTokenInput, loginInput } from './auth/schemas.js'
 import { createSession, destroySession, SESSION_LIFETIME_MS, verifyLogin } from './auth/session-service.js'
@@ -15,6 +15,7 @@ import { env } from './env.js'
 import { executeTool, ToolError } from './tools/execute.js'
 import { generateToolDefinitions } from './tools/generate.js'
 import { BATCH_CREATE_TOOL_DEFINITION } from './tools/batch.js'
+import { LIST_CHANGES_TOOL_DEFINITION } from './tools/changes.js'
 import { INDEX_ENTITY_TOOL_DEFINITION, RESOLVE_ENTITY_TOOL_DEFINITION } from './tools/resolve.js'
 import { Writer, WriterError } from './writer/service.js'
 import { startBoss } from './jobs/boss.js'
@@ -186,7 +187,13 @@ app.get('/tools', async (c) => {
   // Items 3.2/3.3: fixed tools, not generated per entity type — listed
   // alongside the generated ones so they're discoverable the same way.
   return c.json({
-    tools: [...tools, BATCH_CREATE_TOOL_DEFINITION, RESOLVE_ENTITY_TOOL_DEFINITION, INDEX_ENTITY_TOOL_DEFINITION],
+    tools: [
+      ...tools,
+      BATCH_CREATE_TOOL_DEFINITION,
+      RESOLVE_ENTITY_TOOL_DEFINITION,
+      INDEX_ENTITY_TOOL_DEFINITION,
+      LIST_CHANGES_TOOL_DEFINITION,
+    ],
   })
 })
 
@@ -202,7 +209,7 @@ app.post('/tools/:name', async (c) => {
 
   try {
     const result = await executeTool(
-      { db, pool, tenantId: actor.tenantId, catalog },
+      { db, pool, tenantId: actor.tenantId, catalog, actorId: actorId(actor) },
       c.req.param('name'),
       (input ?? {}) as Record<string, unknown>,
     )
