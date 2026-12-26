@@ -727,7 +727,7 @@ recovers with nothing missed. A user of another business receives no event.
 
 ---
 
-## 3.13 — Pending queue, history and undo · `todo`
+## 3.13 — Pending queue, history and undo · `in progress`
 
 The Writer can approve, reject and undo, but nothing exposes it, so a pending change can never
 take effect today.
