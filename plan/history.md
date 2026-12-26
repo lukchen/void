@@ -11,8 +11,25 @@
 | `plan/plan.md` v1.5 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完合并（`96e038d`） |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完合并（`96e038d`），3.9（登录与权限）进入 review |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-26 — 3.9：登录与权限
+
+**改了什么**：
+
+- 新表 `sessions`（登录会话，cookie 值只存哈希，不存明文——和密码一样"一次性拿到、此后只存哈希"的处理）和 `api_tokens`（按商户发放的 AI 访问令牌，`name`/创建者/`revoked_at`，同样只存哈希，明文只在创建那一刻返回一次）。两张表都和 `users`/`businesses` 同在 `business-schema.ts`，拿到了真正的 Drizzle FK，不用像 `quotes.provenance_id` 那样手工加。
+- `src/auth/actor.ts` 的 `resolveActor`：先看 `Authorization: Bearer <token>`，有就按 token 解析（`tenantId` 由 token 自己决定，忽略 `x-tenant-id`）；没有才看 session cookie，解出 `userId` 后拿请求头的 `x-tenant-id` 去查 `memberships`——查不到就 403，不是"表头说了算"。`requireOwner` 把"只有登录的 owner 能批准/管理 token"这条规则做成一个断言函数：`kind: 'token'` 的 actor 没有 `role` 字段，结构上就过不了这个检查，不是靠一个 if 记得去挡。
+- `src/index.ts` 的 `/tools`、`/tools/:name` 从"读 `x-tenant-id` 头就信"改成都走 `resolveActor`；新增 `POST /auth/login`（邮箱+密码，失败和"没这个用户"返回同一句话，防止探测邮箱是否注册；按邮箱做了登录失败限流，`src/auth/rate-limit.ts`，15 分钟内 10 次）、`POST /auth/logout`、`GET/POST /tokens`、`POST /tokens/:id/revoke`（三个都要求 owner session）。
+- 新增 `POST /change-records/:id/approve` / `.../reject`，只是 `Writer.approve`/`reject` 套一层 owner-only 的壳——完整的待确认队列（列表、批量、历史、undo）是 3.13 的工作；这里只做到让 3.9 自己的验收条款（"token 批准价格变更会被拒"）能对着一个真实存在的端点测试。
+- `env.ts` 加 `HOST`，默认 `127.0.0.1`；`index.ts` 的 `serve()` 带上它。新增 `npm run user:reset-password`（`src/db/reset-password.ts`）：没有找回密码邮件，"3.6 的命令也能重置密码"就是指这个。
+- `README.md` 的 curl 示例改成先 `POST /auth/login` 拿 cookie，再用 `-b`/`-c` 带着它调用其余接口。
+
+**验收**：见 `plan/backlog.md` 3.9 的验收条款；新增 `tests/auth.test.ts`（9 个用例，走真实 HTTP：没有 session/token 一律 401；登录成功设 cookie 并列出所属商户；密码错和邮箱不存在返回同一句话；连续登录失败触发限流；A 商户的 session 带 B 商户的 id 返回 403；owner 能访问自己商户的数据；staff 能 propose 但批准返回 403；owner 能批准一个 pending 的价格变更，批准后生效；token 能 propose 一次价格变更但批准返回 403——即使同时带着 owner 的 session cookie；撤销 token 后立即失效）。142/142 测试通过，typecheck 通过。
+
+**提交**：`<待填 — 合并后回填>`
 
 ---
 

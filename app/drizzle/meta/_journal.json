@@ -134,6 +134,13 @@
       "when": 1798238993532,
       "tag": "0018_youthful_anthem",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798297390290,
+      "tag": "0019_rapid_microchip",
+      "breakpoints": true
     }
   ]
 }

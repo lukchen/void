@@ -16,6 +16,8 @@
     "seed": "tsx src/db/seed-noodlefan.ts",
     "prebusiness:create": "npm run migrate",
     "business:create": "tsx src/db/create-business.ts",
+    "preuser:reset-password": "npm run migrate",
+    "user:reset-password": "tsx src/db/reset-password.ts",
     "up": "node scripts/ensure-db.mjs",
     "db:generate": "drizzle-kit generate"
   },

@@ -46,43 +46,60 @@ npm run dev    # in one terminal -- starts the server on :3000
 npm run seed   # in another -- loads the fixture data
 ```
 
-Every request needs an `x-tenant-id` header set to the tenant above. List the generated
-tools, then call a few:
+Item 3.9: every request needs either a logged-in session or an API token, and an
+`x-tenant-id` header naming which business (checked against a real membership, not
+trusted on its own). Log in first -- `-c`/`-b` make curl keep the session cookie across
+calls:
 
 ```bash
 TENANT=11111111-1111-1111-1111-111111111111
 
+curl -s -c /tmp/void-cookies -X POST localhost:3000/auth/login \
+  -H 'content-type: application/json' \
+  -d '{"email": "owner@noodlefan.local", "password": "change-me-noodlefan"}' | jq
+
 # What tools exist right now -- one create/read/update/search per catalog entity type.
-curl -s localhost:3000/tools -H "x-tenant-id: $TENANT" | jq '.tools[].name'
+curl -s -b /tmp/void-cookies localhost:3000/tools -H "x-tenant-id: $TENANT" | jq '.tools[].name'
 
 # Find 牛腩's id, then add a sixth supplier quote for it (auto-approved: creating a
 # quote is low-risk even though price_per_unit itself is a risk-tiered field).
-curl -s -X POST localhost:3000/tools/search_ingredient -H "x-tenant-id: $TENANT" \
+curl -s -b /tmp/void-cookies -X POST localhost:3000/tools/search_ingredient -H "x-tenant-id: $TENANT" \
   -H 'content-type: application/json' -d '{"name_zh": "牛腩"}' | jq
 
-curl -s -X POST localhost:3000/tools/create_quote -H "x-tenant-id: $TENANT" \
+curl -s -b /tmp/void-cookies -X POST localhost:3000/tools/create_quote -H "x-tenant-id: $TENANT" \
   -H 'content-type: application/json' \
   -d '{"ingredient_id": "<beef brisket id>", "supplier_id": "<any supplier id>", "price_per_unit": "3.50", "unit": "lb", "preferred": false, "quoted_at": "2026-12-23T00:00:00Z"}' | jq
 
 # Which dishes use 江西腌萝卜: search recipe_lines for it, then search dishes for the
 # parent recipe -- composing two generated tools, not a hand-written query.
-curl -s -X POST localhost:3000/tools/search_recipe -H "x-tenant-id: $TENANT" \
+curl -s -b /tmp/void-cookies -X POST localhost:3000/tools/search_recipe -H "x-tenant-id: $TENANT" \
   -H 'content-type: application/json' -d '{"name_zh": "江西腌萝卜"}' | jq
 
-curl -s -X POST localhost:3000/tools/search_recipe_line -H "x-tenant-id: $TENANT" \
+curl -s -b /tmp/void-cookies -X POST localhost:3000/tools/search_recipe_line -H "x-tenant-id: $TENANT" \
   -H 'content-type: application/json' -d '{"sub_recipe_id": "<pickled radish recipe id>"}' | jq
 
-curl -s -X POST localhost:3000/tools/search_dish -H "x-tenant-id: $TENANT" \
+curl -s -b /tmp/void-cookies -X POST localhost:3000/tools/search_dish -H "x-tenant-id: $TENANT" \
   -H 'content-type: application/json' -d '{"recipe_id": "<the recipe id from the line above>"}' | jq
 
 # A price change lands in pending (dish.price is risk-tiered "confirm"), not applied
 # immediately -- the response's "status" is "pending", and read_dish still shows the
 # old price until it's approved.
-curl -s -X POST localhost:3000/tools/update_dish -H "x-tenant-id: $TENANT" \
+curl -s -b /tmp/void-cookies -X POST localhost:3000/tools/update_dish -H "x-tenant-id: $TENANT" \
   -H 'content-type: application/json' -d '{"id": "<a dish id>", "price": "15.00"}' | jq
+
+# Only a logged-in owner can approve or reject -- an API token (3.17: how an AI
+# connects) never can, even sent alongside a valid owner session.
+curl -s -b /tmp/void-cookies -X POST "localhost:3000/change-records/<change id>/approve" \
+  -H "x-tenant-id: $TENANT" | jq
 ```
 
-There's no identity/UI layer yet to approve a pending write by hand -- that's the rest
-of Stage 1/2. For now, approve or reject directly against `change_records` with
-`Writer.approve`/`Writer.reject`, or inspect it with SQL (`select * from change_records
-where tenant_id = '...' order by proposed_at desc`).
+`npm run business:create` creates a new business with its first owner; `npm run
+user:reset-password -- --email=<email> --password=<new password>` resets one (no
+public sign-up or password-reset email in v1 -- see `plan/backlog.md` 3.9). An owner
+creates and revokes their business's API tokens with `POST /tokens` / `POST
+/tokens/:id/revoke` (session-only, never by token) -- the token value is only ever
+returned once, at creation.
+
+The full pending-changes queue (list, bulk approve, history, undo) is Stage 3's own
+item 3.13, not built yet -- `/change-records/:id/approve` and `.../reject` above are
+only enough to gate access correctly ahead of it.
