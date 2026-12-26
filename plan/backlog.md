@@ -869,7 +869,7 @@ loopback, the login page appears and unauthenticated requests get 401.
 
 ---
 
-## 3.19 — Connect a local AI without a token · `todo`
+## 3.19 — Connect a local AI without a token · `in review`
 
 Decided by the owner 2026-12-26: tokens get in the way during development. Supersedes the
 token requirement of 3.9 and 3.17 **for the local MCP connection only**.

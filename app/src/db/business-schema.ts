@@ -16,6 +16,13 @@ export const businesses = pgTable('businesses', {
   currency: text('currency').notNull().default('USD'),
   timezone: text('timezone').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  // Item 3.19: "shows 'connected' once the AI has called in" — set by
+  // src/mcp/stdio.ts itself the moment it resolves this business and
+  // connects, the same "set when it actually happens, not when it's
+  // configured" reasoning as apiTokens.lastUsedAt below. Cleared when the
+  // owner uses Settings' remove button, so reconnecting shows the same
+  // "not yet connected" state rather than a stale one.
+  localAiLastConnectedAt: timestamp('local_ai_last_connected_at', { withTimezone: true }),
 })
 
 // Belongs to one business; orders and expenses happen at a store, and a
@@ -72,9 +79,25 @@ export const users = pgTable(
     // (3.6); this is the signed-in person's own choice, which can differ
     // from it.
     locale: text('locale').notNull().default('zh'),
+    // Item 3.19: "with several [real businesses], use the one chosen in
+    // Settings" — only meaningful for whichever user local mode resolves
+    // to (src/auth/local-owner.ts), but it's a column here rather than a
+    // dedicated single-row table because it's exactly that: one person's
+    // own choice of which business their local AI connection uses, the
+    // same shape as `locale` just above. Nullable: unset until there's
+    // more than one real business to choose between.
+    localAiTenantId: uuid('local_ai_tenant_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [unique('users_email_unique').on(table.email), check('users_locale_valid', sql`${table.locale} IN ('zh', 'en')`)],
+  (table) => [
+    unique('users_email_unique').on(table.email),
+    check('users_locale_valid', sql`${table.locale} IN ('zh', 'en')`),
+    foreignKey({
+      columns: [table.localAiTenantId],
+      foreignColumns: [businesses.id],
+      name: 'users_local_ai_tenant_id_fkey',
+    }).onDelete('set null'),
+  ],
 )
 
 // The bridge between a business-less user and a business-scoped business:

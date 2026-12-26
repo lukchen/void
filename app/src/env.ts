@@ -1,5 +1,15 @@
-import 'dotenv/config'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import { config } from 'dotenv'
 import { z } from 'zod'
+
+// Item 3.19: `dotenv/config`'s default behaviour loads `.env` relative to
+// `process.cwd()` — fine for every script in this repo, which is always
+// run from `app/`, but not for `src/mcp/stdio.ts`, which a desktop AI app
+// spawns with its own cwd (its own app directory, not this one). Resolved
+// from this file's own location instead, so it finds the same `.env`
+// regardless of who started the process or from where.
+config({ path: join(dirname(fileURLToPath(import.meta.url)), '../.env') })
 
 const envSchema = z.object({
   DATABASE_URL: z.string().url(),
