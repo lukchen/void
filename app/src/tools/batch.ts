@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { Writer, WriterError } from '../writer/service.js'
 import { writeRegistry } from '../writer/registry.js'
-import { coerceFieldTypes, extractConfidenceSignal } from './execute.js'
+import { attachProvenance, coerceFieldTypes, extractConfidenceSignal, extractProvenanceSignal } from './execute.js'
 import type { ToolContext } from './execute.js'
 import type { ToolDefinition } from './generate.js'
 import { ToolError } from './execute.js'
@@ -31,7 +31,7 @@ export const BATCH_CREATE_TOOL_DEFINITION: ToolDefinition = {
   entityTypeKey: '*',
   operation: 'create',
   description:
-    'Create many rows of one entity type in a single call, each proposed through the Writer exactly as a single create_<entity_type> call would. Optionally attributes every row to one raw_file_id (item 3.1) — a row that does not already set its own provenance_id gets one created automatically, if that entity type has a provenance_id field.',
+    'Create many rows of one entity type in a single call, each proposed through the Writer exactly as a single create_<entity_type> call would. Optionally attributes every row to one raw_file_id (item 3.1), or a row can set its own __entered_by__ (item 3.8) — either way, a row that does not already set its own provenance_id gets one created automatically, if that entity type has a provenance_id field.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -40,7 +40,7 @@ export const BATCH_CREATE_TOOL_DEFINITION: ToolDefinition = {
       rows: {
         type: 'array',
         description:
-          'One object per row, keyed the same way create_<entity_type> expects. May also set __low_confidence__/__confidence_note__ (item 3.4) to push that row toward pending.',
+          'One object per row, keyed the same way create_<entity_type> expects. May also set __low_confidence__/__confidence_note__ (item 3.4) or __entered_by__ (item 3.8).',
       },
     },
     required: ['entity_type_key', 'rows'],
@@ -60,7 +60,6 @@ export async function executeBatchCreate(ctx: ToolContext, input: Record<string,
   const entityType = await ctx.catalog.getEntityType(entityTypeKey)
   if (!entityType) throw new ToolError(`no entity type "${entityTypeKey}" in the catalog`)
 
-  const hasProvenanceField = entityType.fields.some((f) => f.key === 'provenance_id' && f.type === 'ref')
   const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
 
   const results: BatchRowResult[] = []
@@ -71,23 +70,23 @@ export async function executeBatchCreate(ctx: ToolContext, input: Record<string,
       // as a single create_<entity_type> call — one OCR'd row out of 50
       // being uncertain shouldn't force the whole batch to pending, nor
       // should it quietly auto-approve.
-      const { rest, lowConfidence, confidenceNote } = extractConfidenceSignal(row)
-      const patch = { ...rest }
-      if (parsed.raw_file_id && hasProvenanceField && !('provenance_id' in patch)) {
-        const provenanceRecord = await writer.propose({
-          entityTypeKey: 'provenance',
-          operation: 'create',
-          patch: { source: 'raw_file', raw_file_id: parsed.raw_file_id, locator: `row ${index + 1}` },
-          proposedBy: 'ai',
-        })
-        patch.provenance_id = provenanceRecord.rowId
-      }
+      const { rest: afterConfidence, lowConfidence, confidenceNote } = extractConfidenceSignal(row)
+      // Item 3.8: a row can also carry its own __entered_by__ — a batch
+      // doesn't have to be entirely raw-file-sourced or entirely manual.
+      // attachProvenance prefers raw_file_id (the whole batch's source)
+      // over a row's own enteredBy, same precedence as a single call.
+      const { rest, enteredBy } = extractProvenanceSignal(afterConfidence)
+      const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), {
+        rawFileId: parsed.raw_file_id,
+        locator: `row ${index + 1}`,
+        enteredBy,
+      })
 
       const record = await writer.propose({
         entityTypeKey,
         operation: 'create',
-        patch: coerceFieldTypes(entityType.fields, patch),
-        proposedBy: 'ai',
+        patch,
+        proposedBy: parsed.raw_file_id ? 'ai' : (enteredBy ?? 'ai'),
         lowConfidence,
         confidenceNote,
       })

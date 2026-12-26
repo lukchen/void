@@ -23,6 +23,12 @@ import {
 // once cost computation exists in Stage 4). Quotes and recipe quantities
 // are stored as entered, not converted.
 
+// Item 3.8: `provenanceId` below on every core table follows the exact
+// pattern `quotes.provenanceId` set in item 1.4 — nullable for now, no
+// `.references()` (provenance lives in provenance-schema.ts, a different
+// file drizzle-kit's loader can't follow cross-file imports between), FK
+// hand-added in the generated migration instead.
+
 export const ingredients = pgTable('ingredients', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),
@@ -30,6 +36,7 @@ export const ingredients = pgTable('ingredients', {
   nameEn: text('name_en'),
   baseUnit: text('base_unit').notNull(),
   allergens: text('allergens').array().notNull().default(sql`'{}'::text[]`),
+  provenanceId: uuid('provenance_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
@@ -37,6 +44,7 @@ export const suppliers = pgTable('suppliers', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),
   name: text('name').notNull(),
+  provenanceId: uuid('provenance_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
@@ -87,6 +95,7 @@ export const recipes = pgTable('recipes', {
   nameEn: text('name_en'),
   yieldQty: numeric('yield_qty').notNull(),
   yieldUnit: text('yield_unit').notNull(),
+  provenanceId: uuid('provenance_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
@@ -104,6 +113,7 @@ export const recipeLines = pgTable(
     subRecipeId: uuid('sub_recipe_id'),
     quantity: numeric('quantity').notNull(),
     unit: text('unit').notNull(),
+    provenanceId: uuid('provenance_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -147,6 +157,7 @@ export const dishes = pgTable(
     // case is a price change on a dish; nullable since not every dish has
     // a price set yet.
     price: numeric('price'),
+    provenanceId: uuid('provenance_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -166,6 +177,7 @@ export const channels = pgTable(
     key: text('key').notNull(),
     nameZh: text('name_zh'),
     nameEn: text('name_en'),
+    provenanceId: uuid('provenance_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [unique('channels_tenant_key').on(table.tenantId, table.key)],
@@ -190,6 +202,7 @@ export const dishPrices = pgTable(
     storeId: uuid('store_id'),
     price: numeric('price').notNull(),
     effectiveAt: timestamp('effective_at', { withTimezone: true }).notNull(),
+    provenanceId: uuid('provenance_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -240,6 +253,7 @@ export const orders = pgTable(
     platformFees: numeric('platform_fees'),
     netPayout: numeric('net_payout'),
     orderedAt: timestamp('ordered_at', { withTimezone: true }).notNull(),
+    provenanceId: uuid('provenance_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -271,6 +285,7 @@ export const orderLines = pgTable(
     quantity: numeric('quantity').notNull(),
     unitPrice: numeric('unit_price').notNull(),
     lineTotal: numeric('line_total').notNull(),
+    provenanceId: uuid('provenance_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -294,5 +309,6 @@ export const expenses = pgTable('expenses', {
   category: text('category').notNull(),
   amount: numeric('amount').notNull(),
   incurredAt: timestamp('incurred_at', { withTimezone: true }).notNull(),
+  provenanceId: uuid('provenance_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })

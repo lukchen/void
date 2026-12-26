@@ -4,15 +4,30 @@
 >
 > 给 AI 的用法：开始任何工作前先读这份记录的前几条，弄清楚当前生效的是什么、哪些旧文档已经过时。
 
-## 当前状态（2026-12-25）
+## 当前状态（2026-12-26）
 
 | 文档 | 状态 |
 |---|---|
 | `plan/plan.md` v1.5 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`） |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完，进入 review |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-26 — 3.8：每张核心表都有 provenance
+
+**改了什么**：
+
+- `provenance_id`（可空，FK 手工加在迁移里，原因同 `quotes.provenance_id` 的跨文件限制）补到 `ingredients`、`suppliers`、`recipes`、`recipe_lines`、`dishes`、`channels`、`orders`、`expenses`，以及 3.6–3.7 新加的业务表 `stores`、`order_lines`、`dish_prices`——共 11 张表，各自在 catalog 里登记对应的 `provenance_id` 字段（`type: 'ref'` 指向 `provenance`）。至此除 `businesses`/`users`/`memberships`（没接 catalog/Writer，没有可挂的机制）以外，每张核心表都有 provenance。
+- `batch_create`（3.2）原本就按实体类型通用地判断"这张表有没有 `provenance_id` 字段"，所以给 11 张表补字段后它不用改代码就直接对每张表生效——这正是 3.8 自己那条"verify that per table"，验证的是既有机制，不是新功能。
+- 新增"手工录入"的 provenance 信号：`__entered_by__`，和 3.4 的 `__low_confidence__`/`__confidence_note__` 一样是双下划线的元字段，加在每个 `create_<entity>`/`update_<entity>` 工具的 schema 上。`tools/execute.ts` 新增 `extractProvenanceSignal`（剥离该字段）和 `attachProvenance`（字段存在、patch 里还没有 `provenance_id` 时才生效；`raw_file_id` 优先于 `__entered_by__`——批量导入里一行同时传两者按前者算）。给出 `__entered_by__` 时，该次写入的 `change_records.proposed_by` 也改用这个人的标识，不再写死 `'ai'`。`batch.ts` 的每行逻辑改为调用同一个 `attachProvenance`，不再自己重复一份 raw_file 专用代码。
+- UPDATE 也接入同一机制：人工改一个值、带上 `__entered_by__`，这个字段的新 provenance 会覆盖旧的（旧 provenance 指向的是错误值的来源，新值理应有自己的来源）；不带 `__entered_by__` 的更新则完全不动 `provenance_id` 列（Writer 的 `update` 本来就是按 patch 里出现的列做部分更新，不是整行覆盖）。
+
+**验收**：见 `plan/backlog.md` 3.8 的验收条款；新增 `tests/provenance-every-table.test.ts`（3 个用例：11 张表各批量建一行、都挂到同一个 raw_file 并能通过 `provenance.resolve` 解回该文件和行号；手工录入一个供应商，`__entered_by__` 解回这个人和时间；已经自带 `provenance_id` 的行，`__entered_by__` 不生效）。133/133 测试通过，typecheck 通过。
+
+**提交**：`<待填 — 合并后回填>`
 
 ---
 
