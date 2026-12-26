@@ -169,6 +169,13 @@
       "when": 1798310872678,
       "tag": "0023_lethal_fenris",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798326410286,
+      "tag": "0024_aberrant_living_lightning",
+      "breakpoints": true
     }
   ]
 }

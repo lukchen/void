@@ -11,8 +11,55 @@
 | `plan/plan.md` v1.5 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完合并（`96e038d`），3.9（登录与权限）做完合并（`ed867e3`），3.17（AI 接入：接自己的 AI）做完合并（`f4aef2d`），3.10（Web 界面骨架）做完合并（`d72fbee`），3.11（商户/门店/成员管理）做完合并（`b16ed99`），3.12（实时更新）做完合并（`bf094b9`），3.13（待处理队列、历史与撤销）做完合并（`7e31c74`），3.14（浏览与编辑数据）做完合并（`690aa7e`），3.15（总览页）做完合并（`3c54f0f`），3.16（导入页）做完合并（`fa0af3c`），3.18（本机建店与启动脚本）合并待补 |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完合并（`96e038d`），3.9（登录与权限）做完合并（`ed867e3`），3.17（AI 接入：接自己的 AI）做完合并（`f4aef2d`），3.10（Web 界面骨架）做完合并（`d72fbee`），3.11（商户/门店/成员管理）做完合并（`b16ed99`），3.12（实时更新）做完合并（`bf094b9`），3.13（待处理队列、历史与撤销）做完合并（`7e31c74`），3.14（浏览与编辑数据）做完合并（`690aa7e`），3.15（总览页）做完合并（`3c54f0f`），3.16（导入页）做完合并（`fa0af3c`），3.18（本机建店与启动脚本）做完合并（`bf59fde`），3.19（本机接入 AI 免令牌）合并待补 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-26 — 3.19：本机接入 AI 免令牌
+
+**改了什么**：`src/mcp/stdio.ts` 的 token 判定抽成 `src/mcp/session.ts` 的
+`resolveMcpSession`：有 token 就照旧用 token（本机模式也一样，token 优先级不变）；没有 token
+且处于本机模式（复用 3.18 的 `isLocalMode`），改走 `src/mcp/local-ai.ts` 的
+`resolveLocalAiTenant`——先解出本机身份（复用 3.18 的 `resolveLocalModeUser`），查它拥有的
+非演示商户：恰好一个就直接用；多个就看 `users.local_ai_tenant_id`（新增的可空列，新建的迁移
+`0024`，Settings 里选的）；一个都没有，或者选的那个已经不是它拥有的，就拒绝启动并打印清楚的
+错误。业务判断拆成纯函数 `pickLocalAiTenant`（0/1/多个三种分支）单独测试，不依赖哪个身份会被
+解出来——整个测试套件并行跑的时候，哪个「本机老板」被解出来是不确定的，纯函数测试才能稳定。
+这个连接的 actorId 固定是字面量 `'local-ai'`，永远不是 token 或登录用户——MCP 上本来就没有
+approve/reject/undo 工具（`src/mcp/server.ts`/`guide.ts` 本来就没暴露），所以免 token 本身
+不会削弱 rule 8。`businesses` 新增 `local_ai_last_connected_at`（本机 AI 真正握手成功后由
+stdio.ts 自己写入，同一次迁移里加的列），Settings 的「Connect your AI」区块在本机模式下轮询
+显示「已接入 / 尚未接入」。
+
+新增 `src/mcp/claude-desktop-config.ts`：定位 Claude Desktop 自己的配置文件（Windows
+`%APPDATA%\Claude\claude_desktop_config.json`，macOS 对应路径，其它平台不支持，提示走
+README 手动配置），读不出来的 JSON 一律拒绝改动（不猜、不覆盖），改之前先备份，只合并/删除
+`mcpServers.void` 这一个条目，其它条目原样保留。写入的 entry 直接用 `process.execPath` 调
+`node`，带上 `--require`/`--import` 两个绝对路径指向 `node_modules/tsx/dist` 下的文件，和
+`tsx` 自己命令行工具底层的调用方式完全一样——不经过 `npm`/`npx`，因为手测发现过 `npm run mcp`
+会往 stdout 打印非协议文本，污染 MCP 的 stdio 流。同时把 `src/env.ts` 改成相对它自己文件的
+位置加载 `.env`，而不是相对当前工作目录——手测发现 Claude Desktop 启动这个子进程时工作目录
+不是这个代码库，`.env`（进而 `DATABASE_URL`）加载不到。Settings 新增三个 owner-only 接口：
+`/settings/local-ai/connect`、`/disconnect`、`/status`，本机模式之外一律 403（非本机模式下
+还是得带 token，走原来「高级」里手动创建令牌那条路）。`ConnectAiSection.tsx` 按
+`useAuth().localMode` 分流：本机模式只显示"接入/取消接入 Claude Desktop"按钮和连接状态，不出现
+任何令牌相关的 UI；非本机模式下原来创建令牌的表单和配置片段原样保留，挪进一个折叠的`<details>`
+"高级"区块里。`README.md`「接入你自己的 AI」一节重写：本机模式的一键流程作为主要说明，手动建
+token 那条路降级成"高级"小节，并更新了里面的示例 JSON（絶对路径、不经过 npm）。
+
+**为什么**：3.19 验收要求「点一下按钮、重启 Claude Desktop 就能用，不碰文件、不要 token」，
+同时 rule 8（AI 永远不能自己批准）不能因为免了 token 就被削弱；backlog 原文还点名了两个手测时
+发现的真实 bug（`.env` 按工作目录加载、`npm run mcp` 污染 stdout），这次直接从根上改掉，而不是
+绕过去。
+
+**推翻 / 取代**：无——3.17/3.9 的 token 流程在非本机模式下完全不变；README 里原来
+`npm run mcp --prefix ...` 的示例配置被替换为直接调 `node` 的版本（原来的写法仍然能跑，只是
+有 3.19 描述的那两个隐患，不再作为首选写法）。
+
+**影响**：`plan/backlog.md` 3.19 → `in review`；3.20（单位换算与出成率）接下来要做。
+
+**提交**：（合并后补上）
 
 ---
 
