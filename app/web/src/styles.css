@@ -91,6 +91,14 @@ select {
   flex-direction: column;
 }
 
+.shell-not-live {
+  padding: 0.4rem 1rem;
+  background: #fff3cd;
+  color: #7a5b00;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
 .shell-header {
   display: flex;
   flex-wrap: wrap;

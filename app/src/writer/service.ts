@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { Catalog } from '../catalog/service.js'
 import { changeRecords } from '../db/schema.js'
+import { notifyChange } from '../events/notify.js'
 import { idColumn, resolveTable, tenantIdColumn, toColumnValues, toPatch } from './registry.js'
 import { type ProposeInput, proposeInput } from './schemas.js'
 
@@ -281,23 +282,33 @@ export class Writer {
     return toPatch(table, row, keys)
   }
 
+  // Item 3.12: the core-table write and the pg_notify both happen inside
+  // one `db.transaction` — if either fails, neither is announced, so a
+  // connected browser never refetches on the strength of a write that
+  // didn't actually commit.
   private async apply(entityTypeKey: string, operation: Operation, rowId: string, patch: Record<string, unknown>) {
     const table = resolveTable(entityTypeKey)
     const values = toColumnValues(table, patch)
 
-    if (operation === 'create') {
-      await (this.db as any).insert(table).values({ id: rowId, tenantId: this.tenantId, ...values })
-    } else {
-      await (this.db as any)
-        .update(table)
-        .set(values)
-        .where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
-    }
+    await this.db.transaction(async (tx) => {
+      if (operation === 'create') {
+        await (tx as any).insert(table).values({ id: rowId, tenantId: this.tenantId, ...values })
+      } else {
+        await (tx as any)
+          .update(table)
+          .set(values)
+          .where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
+      }
+      await notifyChange(tx as Database, { tenantId: this.tenantId, entityTypeKey, operation })
+    })
   }
 
   private async remove(entityTypeKey: string, rowId: string) {
     const table = resolveTable(entityTypeKey)
-    await (this.db as any).delete(table).where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
+    await this.db.transaction(async (tx) => {
+      await (tx as any).delete(table).where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
+      await notifyChange(tx as Database, { tenantId: this.tenantId, entityTypeKey, operation: 'delete' })
+    })
   }
 
   private async requireChangeRecord(id: string): Promise<ChangeRecord> {
