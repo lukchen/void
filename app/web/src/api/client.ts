@@ -5,6 +5,7 @@
 // zero runtime code from the backend.
 import { loginInput, setLocaleInput } from '../../../src/auth/schemas.js'
 import type { SessionInfo } from '../../../src/auth/session-service.js'
+import { setupInput, type SetupInput } from '../../../src/setup/schemas.js'
 import {
   addMemberInput,
   createBusinessInput,
@@ -46,6 +47,21 @@ export async function login(email: string, password: string): Promise<SessionInf
 
 export async function fetchMe(): Promise<SessionInfo> {
   return request<SessionInfo>('/auth/me')
+}
+
+// Item 3.18: the first thing the shell asks, before it knows whether to
+// show SetupPage (local mode, nothing set up yet) or LoginPage (not local
+// mode).
+export async function fetchSetupStatus(): Promise<{ localMode: boolean; needsSetup: boolean }> {
+  return request('/setup/status')
+}
+
+// No session to return — local mode has no cookie to set at all. The
+// caller re-fetches /auth/me afterward, which now resolves the owner
+// this just created.
+export async function setup(input: SetupInput): Promise<void> {
+  const parsed = setupInput.parse(input)
+  await request('/setup', { method: 'POST', body: JSON.stringify(parsed) })
 }
 
 export async function logout(): Promise<void> {

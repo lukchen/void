@@ -14,8 +14,8 @@ import { registerViewEntityType } from '../catalog/view-entities.js'
 import { businesses, memberships, stores, users } from '../db/business-schema.js'
 import type { CreateBusinessInput, UpdateBusinessInput } from './schemas.js'
 
-type Database = NodePgDatabase<Record<string, unknown>>
-type Executor = Database | Parameters<Parameters<Database['transaction']>[0]>[0]
+export type Database = NodePgDatabase<Record<string, unknown>>
+export type Executor = Database | Parameters<Parameters<Database['transaction']>[0]>[0]
 
 export class BusinessError extends Error {}
 
@@ -41,14 +41,16 @@ interface NewBusinessAndStore {
   storeId: string
 }
 
-// Shared by both ways a business comes into existence: bootstrapping the
-// very first one with a brand-new owner account (initialiseBusiness,
-// used by `npm run business:create` and the seed script), and an
-// already-logged-in user adding a second business of their own entirely
-// from the UI (createBusinessForOwner, item 3.11) — either way, a
-// business always gets its first store and every catalog entity type
-// registered in the same transaction, never one without the other.
-async function createBusinessWithFirstStore(
+// Shared by every way a business comes into existence: bootstrapping the
+// very first one with a brand-new owner account (initialiseBusiness, used
+// by `npm run business:create` and the seed script), an already-logged-in
+// user adding a second business of their own entirely from the UI
+// (createBusinessForOwner, item 3.11), and item 3.18's local-mode setup
+// (src/setup/service.ts, which supplies its own sentinel owner rather
+// than a brand-new one) — a business always gets its first store and
+// every catalog entity type registered in the same transaction, never one
+// without the other.
+export async function createBusinessWithFirstStore(
   tx: Executor,
   input: CreateBusinessInput & { businessId?: string },
 ): Promise<NewBusinessAndStore> {
@@ -98,6 +100,31 @@ export interface InitialiseBusinessResult {
   ownerId: string
 }
 
+// The actual work, factored out so item 3.18's setup flow can run it
+// inside a transaction it already opened itself (to hold its own
+// "zero users yet" guard and the create in one atomic unit — see
+// src/setup/service.ts) rather than nesting a second `db.transaction`.
+export async function initialiseBusinessTx(
+  tx: Executor,
+  input: InitialiseBusinessInput,
+): Promise<InitialiseBusinessResult> {
+  const { businessId, storeId } = await createBusinessWithFirstStore(tx, input)
+
+  const [owner] = await tx
+    .insert(users)
+    .values({
+      email: input.ownerEmail,
+      passwordHash: hashPassword(input.ownerPassword),
+      name: input.ownerName,
+    })
+    .returning()
+  if (!owner) throw new Error('user insert returned no row')
+
+  await tx.insert(memberships).values({ tenantId: businessId, userId: owner.id, role: 'owner' })
+
+  return { businessId, storeId, ownerId: owner.id }
+}
+
 // Creates the business, its first store and owner, and registers every
 // catalog entity type for it — in one transaction, so a failure partway
 // through (a duplicate owner email, say) never leaves a business with no
@@ -107,23 +134,7 @@ export async function initialiseBusiness(
   db: Database,
   input: InitialiseBusinessInput,
 ): Promise<InitialiseBusinessResult> {
-  return db.transaction(async (tx) => {
-    const { businessId, storeId } = await createBusinessWithFirstStore(tx, input)
-
-    const [owner] = await tx
-      .insert(users)
-      .values({
-        email: input.ownerEmail,
-        passwordHash: hashPassword(input.ownerPassword),
-        name: input.ownerName,
-      })
-      .returning()
-    if (!owner) throw new Error('user insert returned no row')
-
-    await tx.insert(memberships).values({ tenantId: businessId, userId: owner.id, role: 'owner' })
-
-    return { businessId, storeId, ownerId: owner.id }
-  })
+  return db.transaction((tx) => initialiseBusinessTx(tx, input))
 }
 
 // Item 3.11: "an owner creates a second business... entirely in the UI"

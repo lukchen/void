@@ -205,8 +205,13 @@ describe('item 3.12 — live updates', () => {
     const owner = await setUpOwner()
     const cookie = await login(owner.email, owner.password)
 
+    // Item 3.18: this test's own environment is local mode, so "no
+    // cookie" resolves to the local actor rather than failing outright —
+    // but that actor still isn't a member of this other, freshly created
+    // owner's business, so the request still fails, just on the
+    // membership check (403) rather than having no actor at all (401).
     const noSession = await app.request(`/events?tenantId=${owner.businessId}`)
-    expect(noSession.status).toBe(401)
+    expect(noSession.status).toBe(403)
 
     const noTenant = await app.request('/events', { headers: { cookie } })
     expect(noTenant.status).toBe(400)

@@ -1,8 +1,10 @@
 import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { isLocalMode } from '../local-mode.js'
 import { memberships } from '../db/business-schema.js'
 import { resolveApiToken } from './token-service.js'
-import { resolveSession } from './session-service.js'
+import { resolveLocalModeUser } from './local-owner.js'
+import { resolveSession, type LoggedInUser } from './session-service.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
 
@@ -32,6 +34,21 @@ function parseBearerToken(header: string): string | null {
   return match ? match[1]!.trim() : null
 }
 
+// Item 3.18: "no login in local mode" — the one place this fallback is
+// defined, used by resolveActor below and by index.ts's own handful of
+// cookie-only routes (/auth/me, /me/locale, /businesses) that never went
+// through resolveActor at all (item 3.10/3.11's own reasoning: those
+// three are "who you are", not "which business", so they have no
+// `x-tenant-id` to check a membership against). A session cookie still
+// wins when one resolves; its absence falls through to the one local
+// owner, but only in local mode — outside it, no cookie simply means no
+// user, exactly as before.
+export async function resolveSessionOrLocalUser(db: Database, sessionToken: string | undefined): Promise<LoggedInUser | null> {
+  const user = sessionToken ? await resolveSession(db, sessionToken) : null
+  if (user) return user
+  return isLocalMode ? resolveLocalModeUser(db) : null
+}
+
 // Item 3.9: "when both a token and a session cookie are present the
 // token wins, so an AI working from the owner's logged-in browser is
 // still recorded, and restricted, as the AI" — hence the Authorization
@@ -50,9 +67,8 @@ export async function resolveActor(
     return { kind: 'token', tenantId: resolved.tenantId, tokenId: resolved.tokenId }
   }
 
-  if (!sessionToken) throw new AuthError('no session or token', 401)
-  const user = await resolveSession(db, sessionToken)
-  if (!user) throw new AuthError('session expired or invalid', 401)
+  const user = await resolveSessionOrLocalUser(db, sessionToken)
+  if (!user) throw new AuthError('no session or token', 401)
 
   // Item 3.9: "the business comes from the session and a membership
   // check, never from a client-supplied header alone" — the header picks

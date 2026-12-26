@@ -838,7 +838,7 @@ is listed with its reason. The original opens beside its records.
 
 ---
 
-## 3.18 — Start and set up entirely in the UI · `todo`
+## 3.18 — Start and set up entirely in the UI · `in review`
 
 - A file in the repo root the owner can double-click on Windows (`Start Void.cmd`): installs
   dependencies if needed, starts the database and app, and opens the browser at the right
