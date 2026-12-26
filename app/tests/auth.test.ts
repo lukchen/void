@@ -7,6 +7,7 @@ import { hashPassword } from '../src/auth/password.js'
 import { memberships, users } from '../src/db/business-schema.js'
 import { db, pool } from '../src/db/client.js'
 import { clearLoginAttempts } from '../src/auth/rate-limit.js'
+import { ensureLocalOwnerUser } from '../src/auth/local-owner.js'
 
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: './drizzle' })
@@ -68,8 +69,14 @@ describe('item 3.9 — login and access control', () => {
   // though, so the request still fails, just one check later (403, not
   // 401) — "every data endpoint still requires membership" is the part of
   // this guarantee that survives local mode; 3.18's own tests cover the
-  // "outside local mode, no actor at all" 401 case directly.
+  // "outside local mode, no actor at all" 401 case directly. Ensuring the
+  // sentinel exists first makes this deterministic under full-suite
+  // parallelism — resolveLocalModeUser falls back to it regardless of how
+  // many "real" owners other, concurrently running test files create
+  // (ambiguous real-owner resolution also falls back to the sentinel, so
+  // this isn't a race against them either way).
   test('every data endpoint still requires membership in the tenant, even for the local actor', async () => {
+    await ensureLocalOwnerUser(db)
     const response = await app.request('/tools', { headers: { 'x-tenant-id': randomUUID() } })
     expect(response.status).toBe(403)
   })
@@ -280,6 +287,7 @@ describe('item 3.10 — web app shell: session restore and locale', () => {
   // owner here (this test's own environment is local mode), rather than
   // 401ing the way it did before item 3.18.
   test('GET /auth/me needs no x-tenant-id — it is how a reload re-derives who is signed in, and in local mode resolves even with no cookie', async () => {
+    await ensureLocalOwnerUser(db)
     const response = await app.request('/auth/me')
     expect(response.status).toBe(200)
   })
@@ -330,6 +338,7 @@ describe('item 3.10 — web app shell: session restore and locale', () => {
   // same resolveSessionOrLocalUser fallback as /auth/me — rather than
   // 401ing the way it did before item 3.18.
   test('/me/locale resolves to the local actor with no session, in local mode', async () => {
+    await ensureLocalOwnerUser(db)
     const response = await app.request('/me/locale', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
