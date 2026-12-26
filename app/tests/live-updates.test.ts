@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
+import { ensureLocalOwnerUser } from '../src/auth/local-owner.js'
 import { initialiseBusiness } from '../src/business/service.js'
 import { registerCoreEntityTypes } from '../src/catalog/core-entities.js'
 import { registerGraphEntityTypes } from '../src/catalog/graph-entities.js'
@@ -205,8 +206,17 @@ describe('item 3.12 — live updates', () => {
     const owner = await setUpOwner()
     const cookie = await login(owner.email, owner.password)
 
+    // Item 3.18: this test's own environment is local mode, so "no
+    // cookie" resolves to the local actor rather than failing outright —
+    // but that actor still isn't a member of this other, freshly created
+    // owner's business, so the request still fails, just on the
+    // membership check (403) rather than having no actor at all (401).
+    // Ensuring the sentinel exists first makes this deterministic under
+    // full-suite parallelism (see tests/auth.test.ts's own comment on the
+    // same pattern).
+    await ensureLocalOwnerUser(db)
     const noSession = await app.request(`/events?tenantId=${owner.businessId}`)
-    expect(noSession.status).toBe(401)
+    expect(noSession.status).toBe(403)
 
     const noTenant = await app.request('/events', { headers: { cookie } })
     expect(noTenant.status).toBe(400)

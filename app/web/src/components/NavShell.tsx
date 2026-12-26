@@ -20,7 +20,7 @@ const NAV_ITEMS: { page: Page; labelKey: TranslationKey }[] = [
 export function NavShell({ children }: { children: ReactNode }) {
   const { page, navigate } = useRouter()
   const { t } = useLocale()
-  const { logout } = useAuth()
+  const { logout, localMode } = useAuth()
   const { tenantId } = useBusinessStore()
   const { live } = useLiveUpdates(tenantId)
   // Item 3.13: a live-updating pending count — shares its query key with
@@ -54,9 +54,14 @@ export function NavShell({ children }: { children: ReactNode }) {
           <BusinessSwitcher />
           <StoreSwitcher />
           <LanguageSwitch />
-          <button type="button" className="nav-link" onClick={() => void logout()}>
-            {t('switcher.logout')}
-          </button>
+          {/* Item 3.18: "no...sign-out button" in local mode — there's no
+              login to sign out of, and logging out would just re-resolve
+              straight back to the same local owner on the next request. */}
+          {!localMode && (
+            <button type="button" className="nav-link" onClick={() => void logout()}>
+              {t('switcher.logout')}
+            </button>
+          )}
         </div>
       </header>
       <main className="shell-main">{children}</main>

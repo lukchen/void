@@ -18,6 +18,8 @@ const API_PATHS = [
   '/business',
   '/members',
   '/events',
+  // Item 3.18
+  '/setup',
   // Item 3.14
   '/catalog',
   '/entities',

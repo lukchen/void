@@ -1,3 +1,9 @@
 * text=auto eol=lf
 *.png binary
 *.jpg binary
+# Item 3.18: Windows batch files need CRLF line endings — LF-only, combined
+# with non-ASCII (Chinese) text and chcp 65001, corrupts cmd.exe's own
+# parser (confirmed: fragments of REM/echo lines get misread as commands).
+# `-text` stops Git from touching line endings or re-encoding this file at
+# all, on checkout or commit, on any platform.
+*.cmd -text

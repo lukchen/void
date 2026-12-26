@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { initialiseBusiness } from '../business/service.js'
 import { businesses, memberships, stores, users } from './business-schema.js'
+import { NOODLEFAN_OWNER_EMAIL, NOODLEFAN_TENANT_ID } from './seed-constants.js'
 import { catalogEntityTypes, catalogFields } from './catalog-schema.js'
 import { db, pool } from './client.js'
 import { channels, dishes, expenses, ingredients, orders, quotes, recipeLines, recipes, suppliers } from './core-schema.js'
@@ -13,14 +14,7 @@ import { entityAliases, entityEmbeddings } from './vector-schema.js'
 import { views } from './views-schema.js'
 import { changeRecords } from './writer-schema.js'
 
-// A fixed, well-known tenant so the seed is idempotent (re-running it wipes
-// and rebuilds the same tenant) and so the testing instructions don't need
-// a freshly generated id every time.
-export const NOODLEFAN_TENANT_ID = '11111111-1111-1111-1111-111111111111'
-
-// Fixed too (item 3.6), so re-running the seed can find and replace the
-// same owner row rather than hitting users_email_unique on the second run.
-export const NOODLEFAN_OWNER_EMAIL = 'owner@noodlefan.local'
+export { NOODLEFAN_OWNER_EMAIL, NOODLEFAN_TENANT_ID }
 const NOODLEFAN_OWNER_PASSWORD = 'change-me-noodlefan'
 
 // Mirrors the canonical NoodleFan fixtures already used throughout Stage 1

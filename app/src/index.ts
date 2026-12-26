@@ -8,14 +8,21 @@ import { Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { actorId, AuthError, resolveActor, requireOwner, SESSION_COOKIE_NAME, type Actor } from './auth/actor.js'
+import {
+  actorId,
+  AuthError,
+  resolveActor,
+  resolveSessionOrLocalUser,
+  requireOwner,
+  SESSION_COOKIE_NAME,
+  type Actor,
+} from './auth/actor.js'
 import { clearLoginAttempts, isLoginRateLimited, recordFailedLogin } from './auth/rate-limit.js'
 import { createApiTokenInput, loginInput, setLocaleInput } from './auth/schemas.js'
 import {
   createSession,
   destroySession,
   listMembershipsFor,
-  resolveSession,
   SESSION_LIFETIME_MS,
   setUserLocale,
   verifyLogin,
@@ -64,10 +71,54 @@ import { startBoss } from './jobs/boss.js'
 import { registerTriggerWorker } from './jobs/triggers.js'
 import { getEventHub } from './events/hub.js'
 import { startEventListener } from './events/listener.js'
+import { isAllowedLocalRequest, isLocalMode } from './local-mode.js'
+import { setupInput } from './setup/schemas.js'
+import { needsSetup, performSetup, SetupError } from './setup/service.js'
 
 export const app = new Hono()
 
+// Item 3.18: "without a login, any website open in the browser could call
+// the local app... reject requests whose Host is not localhost/127.0.0.1
+// or whose Origin is a different site." Registered before every route
+// (including /health) so nothing in local mode is reachable from outside
+// this one guard — local mode's whole point is that every other route
+// below no longer requires a login to act on business data.
+if (isLocalMode) {
+  app.use('*', async (c, next) => {
+    if (!isAllowedLocalRequest(c.req.header('host'), c.req.header('origin'))) {
+      return c.json({ error: 'this request is not allowed in local mode' }, 403)
+    }
+    await next()
+  })
+}
+
 app.get('/health', (c) => c.json({ ok: true }))
+
+// Item 3.18: the frontend's first thing to ask, before it knows whether
+// to render SetupPage (local mode, no business yet) or LoginPage (not
+// local mode — unchanged from item 3.9/3.10).
+app.get('/setup/status', async (c) => {
+  return c.json({ localMode: isLocalMode, needsSetup: await needsSetup(db) })
+})
+
+// Item 3.18: "first run asks one question: the restaurant's name...
+// two submissions at once must not create two businesses" — no session
+// cookie to set here; local mode's whole point is that nothing in this
+// app ever depends on one. `GET /auth/me` resolves the owner this just
+// created automatically, the very next time the frontend asks.
+app.post('/setup', async (c) => {
+  const parsed = setupInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
+
+  try {
+    await performSetup(db, parsed.data)
+  } catch (error) {
+    if (error instanceof SetupError) return c.json({ error: error.message }, error.status)
+    throw error
+  }
+
+  return c.json({ ok: true })
+})
 
 // Item 3.9: every data endpoint goes through here now. A Bearer token
 // wins outright when present (resolveActor checks it first, unconditio-
@@ -128,12 +179,15 @@ app.post('/auth/logout', async (c) => {
 // in and what can they see" from the cookie alone, without asking for a
 // business first — unlike every tool/data route, this one deliberately
 // does not go through requireActor/resolveActor, since memberships are
-// exactly what it's answering, not something it can already assume.
+// exactly what it's answering, not something it can already assume. Item
+// 3.18: in local mode, a request with no cookie at all still resolves —
+// to the one local owner — rather than 401ing; a 401 here now means
+// "nothing to act as yet" (not local mode and no login, or local mode and
+// no business has been set up yet).
 app.get('/auth/me', async (c) => {
   const sessionToken = getCookie(c, SESSION_COOKIE_NAME)
-  if (!sessionToken) return c.json({ error: 'no session' }, 401)
-  const user = await resolveSession(db, sessionToken)
-  if (!user) return c.json({ error: 'session expired or invalid' }, 401)
+  const user = await resolveSessionOrLocalUser(db, sessionToken)
+  if (!user) return c.json({ error: 'no session' }, 401)
 
   const rows = await listMembershipsFor(db, user.userId)
   return c.json({ user: { email: user.email, name: user.name, locale: user.locale }, memberships: rows })
@@ -146,9 +200,8 @@ app.get('/auth/me', async (c) => {
 // locale change has no use for.
 app.post('/me/locale', async (c) => {
   const sessionToken = getCookie(c, SESSION_COOKIE_NAME)
-  if (!sessionToken) return c.json({ error: 'no session' }, 401)
-  const user = await resolveSession(db, sessionToken)
-  if (!user) return c.json({ error: 'session expired or invalid' }, 401)
+  const user = await resolveSessionOrLocalUser(db, sessionToken)
+  if (!user) return c.json({ error: 'no session' }, 401)
 
   const parsed = setLocaleInput.safeParse(await c.req.json().catch(() => ({})))
   if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
@@ -164,9 +217,8 @@ app.post('/me/locale', async (c) => {
 // the new business to check yet, and creating one requires none.
 app.post('/businesses', async (c) => {
   const sessionToken = getCookie(c, SESSION_COOKIE_NAME)
-  if (!sessionToken) return c.json({ error: 'no session' }, 401)
-  const user = await resolveSession(db, sessionToken)
-  if (!user) return c.json({ error: 'session expired or invalid' }, 401)
+  const user = await resolveSessionOrLocalUser(db, sessionToken)
+  if (!user) return c.json({ error: 'no session' }, 401)
 
   const parsed = createBusinessInput.safeParse(await c.req.json().catch(() => ({})))
   if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
@@ -961,9 +1013,8 @@ function ensureEventListener() {
 // checked against the same `memberships` table requireActor would check.
 app.get('/events', async (c) => {
   const sessionToken = getCookie(c, SESSION_COOKIE_NAME)
-  if (!sessionToken) return c.json({ error: 'no session' }, 401)
-  const user = await resolveSession(db, sessionToken)
-  if (!user) return c.json({ error: 'session expired or invalid' }, 401)
+  const user = await resolveSessionOrLocalUser(db, sessionToken)
+  if (!user) return c.json({ error: 'no session' }, 401)
 
   const tenantId = c.req.query('tenantId')
   if (!tenantId) return c.json({ error: '"tenantId" query param is required' }, 400)
