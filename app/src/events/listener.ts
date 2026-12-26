@@ -43,6 +43,11 @@ export class ChangeListener extends EventEmitter {
     return this.client ? (this.client as unknown as { processID: number }).processID : null
   }
 
+  // Item 3.15's Overview page "system status" ("live connection").
+  get isConnected(): boolean {
+    return this.client !== null
+  }
+
   private async connect(): Promise<void> {
     const client = new Client({ connectionString: this.connectionString })
     client.on('notification', (message) => {
@@ -99,4 +104,12 @@ export async function stopEventListener(): Promise<void> {
   if (!listener) return
   await listener.stop()
   listener = null
+}
+
+// Reads current state only — unlike `ensureEventListener` (src/index.ts),
+// never lazily starts one. A `GET /overview` call before any browser has
+// opened `/events` should honestly report "not connected", not force a
+// LISTEN connection into existence as a side effect of a status check.
+export function isEventListenerConnected(): boolean {
+  return listener !== null && listener.isConnected
 }

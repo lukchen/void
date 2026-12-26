@@ -495,3 +495,87 @@ export async function fetchProvenanceFile(tenantId: string, provenanceId: string
   const blob = await response.blob()
   return { blob, mimeType: response.headers.get('content-type') ?? blob.type }
 }
+
+// Item 3.15's Overview page.
+export interface NeededAttention {
+  pendingChanges: number
+  dishesWithUncomputableCost: Array<{ id: string; nameZh: string | null; nameEn: string | null; error: string }>
+  ingredientsWithoutPreferredQuote: Array<{ id: string; nameZh: string | null; nameEn: string | null }>
+  unmatchedOrderLines: number
+}
+
+export async function getNeededAttention(tenantId: string, storeId?: string): Promise<NeededAttention> {
+  const query = storeId ? `?store=${encodeURIComponent(storeId)}` : ''
+  const { result } = await request<{ result: NeededAttention }>(`/overview/needed-attention${query}`, {
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
+export interface DataSummaryRow {
+  entityTypeKey: string
+  count: number
+  lastUpdated: string | null
+}
+
+export async function getDataSummary(tenantId: string): Promise<DataSummaryRow[]> {
+  const { result } = await request<{ result: DataSummaryRow[] }>('/overview/data-summary', {
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
+export interface SystemStatus {
+  database: boolean
+  jobWorker: boolean
+  liveConnection: boolean
+  lastFileReceivedAt: string | null
+}
+
+export async function getSystemStatus(tenantId: string): Promise<SystemStatus> {
+  const { result } = await request<{ result: SystemStatus }>('/overview/system-status', {
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
+export interface SalesTotals {
+  orders: number
+  itemsSold: string
+  grossSales: string
+}
+
+export interface SalesByStore extends SalesTotals {
+  storeId: string
+  storeName: string
+  timezone: string
+  rangeFrom: string
+  rangeTo: string
+}
+
+export interface SalesByChannel extends SalesTotals {
+  channelId: string
+  channelKey: string
+}
+
+export interface SalesSummary {
+  byStore: SalesByStore[]
+  byChannel: SalesByChannel[]
+  total: SalesTotals
+}
+
+export type SalesRangeOption = 'today' | '7d' | '30d' | 'custom'
+
+export async function getSalesSummary(
+  tenantId: string,
+  options: { storeId?: string; range: SalesRangeOption; start?: string; end?: string },
+): Promise<SalesSummary> {
+  const params = new URLSearchParams({ range: options.range })
+  if (options.storeId) params.set('store', options.storeId)
+  if (options.start) params.set('start', options.start)
+  if (options.end) params.set('end', options.end)
+  const { result } = await request<{ result: SalesSummary }>(`/overview/sales?${params.toString()}`, {
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}

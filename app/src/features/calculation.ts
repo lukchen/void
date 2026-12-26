@@ -1,6 +1,8 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { z } from 'zod'
 import { calculateCost, loadPreferredQuote } from '../blocks/cost.js'
+import { salesSummary } from '../blocks/sales.js'
+import type { SalesRange } from '../blocks/timezone.js'
 import { decimalString } from '../blocks/unit-conversion.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
@@ -21,6 +23,15 @@ const costAggregationParams = z.object({
 const preferredQuotePriceParams = z.object({
   ingredientId: z.string().uuid(),
 })
+
+const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD')
+
+const salesSummaryParams = z.discriminatedUnion('range', [
+  z.object({ range: z.literal('today'), storeId: z.string().uuid().optional() }),
+  z.object({ range: z.literal('7d'), storeId: z.string().uuid().optional() }),
+  z.object({ range: z.literal('30d'), storeId: z.string().uuid().optional() }),
+  z.object({ range: z.literal('custom'), storeId: z.string().uuid().optional(), start: dateOnly, end: dateOnly }),
+])
 
 // The Calculation block type (item 2.5): a fixed, named registry of
 // executable formulas, each validating its own `params` shape — not a
@@ -44,6 +55,16 @@ const calculationBlocks: Record<string, (db: Database, tenantId: string, params:
   preferred_quote_price: async (db, tenantId, params) => {
     const parsed = preferredQuotePriceParams.parse(params)
     return loadPreferredQuote(db, tenantId, parsed.ingredientId)
+  },
+  // Item 3.15's Overview page: orders, items sold and gross sales by
+  // channel and by store, for today/7d/30d/a custom range, in each
+  // store's own timezone — see `blocks/sales.ts` for why this is a block
+  // rather than a query inside the page (rule 10).
+  sales_summary: async (db, tenantId, params) => {
+    const parsed = salesSummaryParams.parse(params)
+    const range: SalesRange =
+      parsed.range === 'custom' ? { kind: 'custom', start: parsed.start, end: parsed.end } : { kind: parsed.range }
+    return salesSummary(db, tenantId, { storeId: parsed.storeId, range })
   },
 }
 

@@ -30,3 +30,12 @@ export async function stopBoss(): Promise<void> {
   await boss.stop()
   boss = null
 }
+
+// Item 3.15's Overview page "system status": whether the trigger worker
+// is started in this process — a cheap, honest proxy, since this and
+// `startBoss` always run in the same long-running process (CLAUDE.md's
+// "long-running container... scheduled triggers need a resident
+// process").
+export function isBossRunning(): boolean {
+  return boss !== null
+}

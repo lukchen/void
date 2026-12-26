@@ -24,6 +24,8 @@ const API_PATHS = [
   '/recipes',
   '/dishes',
   '/provenance',
+  // Item 3.15
+  '/overview',
 ]
 
 export default defineConfig({

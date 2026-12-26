@@ -9,8 +9,13 @@ import { useEffect, useRef, useState } from 'react'
 const QUERY_KEY_PREFIXES: Record<string, string[]> = {
   store: ['stores'],
   // Item 3.13: the pending queue page and the nav badge both key their
-  // queries off this prefix.
-  change_record: ['pending-changes'],
+  // queries off this prefix. Also feeds item 3.15's Overview page
+  // (needed attention's pending-changes count, recent activity).
+  change_record: ['pending-changes', 'overview'],
+  // Item 3.15: a new order updates the Overview page's sales/needed-
+  // attention sections within the 2s the acceptance text asks for.
+  order: ['overview'],
+  order_line: ['overview'],
 }
 
 function invalidateForEntityType(queryClient: ReturnType<typeof useQueryClient>, entityTypeKey: string): void {

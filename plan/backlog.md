@@ -774,7 +774,7 @@ An entity type registered at runtime can be listed and edited.
 
 ---
 
-## 3.15 — Overview page · `in progress`
+## 3.15 — Overview page · `in review`
 
 The first page after login. It answers "is my data complete, and is anything waiting for me?"
 
@@ -919,3 +919,24 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   doesn't hide the other — just not the "missing quote" case the acceptance text describes).
   Not fixed here: picking which conversions to seed is a data decision, and this sits next to
   the already-logged missing-quote-lines gap above, not a replacement for it.
+- `raw_files` (provenance-schema.ts) has no status/outcome column at all — no way to tell
+  "imported cleanly" from "received but never processed" from "processing failed". Item
+  3.15's needed-attention design wanted an "imports with failed rows" check; with no real
+  signal to back it, that check was left out of `getNeededAttention` entirely (not faked),
+  and System Status reports an honest `lastFileReceivedAt` ("last file received") instead of
+  a claimed "last successful import". Revisit once item 3.16 (Import page) defines what
+  success/failure actually means for a raw file.
+- `src/overview/service.ts`'s `getNeededAttention` can't deep-link "unmatched order lines" to
+  just the unmatched ones — the generic entity list (`GET /entities/:entityTypeKey`, used by
+  `DataPage.tsx`) only supports exact-match filters (`listEntityRows`), and "unmatched" means
+  `dish_id IS NULL`, which that mechanism has no way to express. The Overview page links to
+  the full `order_line` list instead. Needs either an `IS NULL` filter convention in
+  `listEntityRows` or a dedicated endpoint — a schema/API decision, not a one-line fix for
+  3.15.
+- `src/db/seed-noodlefan.ts` creates `orders` rows but never any `order_lines` for them — every
+  seeded order has zero line items. Found while manually verifying item 3.15's Sales section
+  (the real sales numbers, and the "unmatched order lines" needed-attention check, read
+  entirely from `order_lines`, so both show as empty/zero against the as-shipped seed data;
+  verified instead with order lines inserted by hand, then removed). Sits next to the
+  already-logged missing-unit-conversions gap above — picking realistic line items for the
+  two fixture dishes is a data decision, not fixed here.
