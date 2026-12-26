@@ -822,12 +822,127 @@ is listed with its reason. The original opens beside its records.
 
 ---
 
+## Make it usable by a person — read before 3.18–3.22
+
+> Added 2026-12-26 after the owner tried to start using the app and could not without a
+> terminal, a token and a hand-edited config file. **The owner must be able to do everything
+> through the UI.** Requiring a command, a copied id or a config edit in normal use is a bug.
+
+---
+
+## 3.18 — Start and set up entirely in the UI · `todo`
+
+- A file in the repo root the owner can double-click on Windows (`Start Void.cmd`): installs
+  dependencies if needed, starts the database and app, and opens the browser at the right
+  address. Running it again while the app is up just opens the browser. If it fails, the
+  window stays open and says in Chinese and English what to do
+- **First run:** when no user exists yet, the app opens a setup page instead of a login page:
+  business name, first store, email, password. Timezone defaults to the browser's, currency to
+  USD. Submitting it creates everything via `initialiseBusiness` and logs the owner in
+- The setup endpoint works only while there are zero users, and only from this computer. Check
+  and create in one transaction, so two submissions cannot create two owners
+- Stay logged in across browser and app restarts (30 days)
+- An existing seed-only database must not block setup: offer "create my own business" there too
+- After setup, land on 3.11's checklist. `business:create` stays for scripts, not for owners
+
+**Acceptance:** on a Windows machine with an empty database, a person double-clicks one file,
+fills in one page and is looking at 粉面王's overview. No terminal typing, no ids. Restarting
+the computer and double-clicking again brings them back, still logged in.
+
+---
+
+## 3.19 — Connect a local AI without a token · `todo`
+
+Decided by the owner 2026-12-26: tokens get in the way during development. Supersedes the
+token requirement of 3.9 and 3.17 **for the local MCP connection only**.
+
+- `src/mcp/stdio.ts` works without `VOID_API_TOKEN` while the app is in local mode: `HOST` is
+  loopback and the database is on this machine. Otherwise a token is still required, and it
+  refuses to start without one. The HTTP API keeps requiring a session or token
+- With one real business, use it. With several, use the one chosen in Settings; show which one
+  the AI is connected to. The seed demo business is never chosen automatically
+- Writes are recorded as coming from the local AI, and **it still can never approve, reject or
+  undo** (rule 8). Skipping the token must not weaken that
+- **A "Connect Claude Desktop" button** in Settings replaces copying JSON. It adds only the
+  `void` entry to Claude Desktop's config, keeps everything already there, makes a backup, and
+  changes nothing if the existing file cannot be parsed. Then it says to restart Claude, and
+  shows "connected" once the AI has called in. A remove button undoes it
+- The written entry must not depend on the working directory. Found by testing 2026-12-26: the
+  current snippet fails because `.env`, and so `DATABASE_URL`, is loaded from the working
+  directory; and `npm run mcp` prints non-protocol text to stdout. Launch `node` with absolute
+  paths to `tsx` and `stdio.ts`, and load `app/.env` relative to the source file
+- Move token creation under "Advanced". Correct the README
+
+**Acceptance:** on Windows, click the button, restart Claude Desktop, and it lists Void's
+tools: no token, no file editing, and other MCP servers in the config still work. The AI
+creates an ingredient, and an attempt to approve its own price change is refused. With `HOST`
+set to a non-loopback address, connecting without a token fails.
+
+---
+
+## 3.20 — Unit conversions and yield loss: usable by people and AI · `todo`
+
+`registerUnitConversion` and `registerYieldRatio` are called by nothing but tests, so no real
+business can have either. Confirmed 2026-12-26: a recipe in g with a quote in lb returns "no
+conversion path"; adding lb → g by hand gave the hand-calculated cost.
+
+- Every business gets the standard conversions (g, kg, lb, oz; ml, l, fl oz, cup, qt, gal;
+  each, dozen) on creation. Existing businesses are backfilled by migration. Exact factors, as
+  strings (rule 1)
+- Ingredient-specific conversions (1 case = 30 lb, 1 ml of oil = 0.92 g) and yield ratios
+  become readable and writable through generated tools and on the ingredient page. They go
+  through the Writer with provenance: creating is auto, changing an existing one is confirm
+- Ask for yield in plain words: "10 lb bought → 8 lb usable", and show the resulting ratio
+- When a cost cannot be computed, say exactly what is missing and link to where to add it
+- The AI guide (3.17) explains when to add each
+
+**Acceptance:** in a new business, a recipe using 80 g of an ingredient quoted at $3.00/lb
+costs the hand-calculated amount with no setup. With an 80% yield the cost rises accordingly.
+An ingredient quoted per case shows what is missing, and computes once the case size is added,
+by hand or by the AI.
+
+---
+
+## 3.21 — Hand photos and files to the AI · `todo`
+
+- `list_files_to_import` exists but appears in neither `GET /tools` nor the MCP tool list, so
+  no AI can discover it. Keep one shared list of fixed tools for both surfaces
+- Over MCP, reading an uploaded image returns an MCP **image** the AI can look at, scaled down
+  if needed, not a base64 string. PDFs and spreadsheets come back in a form an AI can read
+- `search_raw_file` and list results never include file content, only details
+- Import page: drop several files at once. The page tells the owner what to say to their AI
+  next, in one copyable sentence
+
+**Acceptance:** the owner drops a phone photo of an invoice (over 3 MB) on the Import page and
+says "read the new file in Void" to Claude Desktop. It finds the file, sees the picture, and
+enters the lines, all traceable to that photo.
+
+---
+
+## 3.22 — Errors an AI and a person can act on · `todo`
+
+Seen 2026-12-26 over MCP: `"source" is not a column of this entity type`, `value.map is not a
+function` (allergens sent as text, which is what the tool schema asks for), and raw database
+constraint names.
+
+- Validate input against the catalog before writing. Name the field, what was wrong and what is
+  accepted; for an unknown field, list the valid ones
+- Add an array field type, so `allergens` is described and accepted as a list
+- Translate constraint failures: "this order was already imported", "a recipe line needs either
+  an ingredient or a sub-recipe"
+- Expected mistakes are tool errors, never internal errors, over both HTTP and MCP
+
+**Acceptance:** each case above returns a message that names the fix, tested over both
+surfaces. No constraint name or JavaScript error text reaches the caller.
+
+---
+
 ## Stage 3 acceptance — done by the user with their own AI, not a task for Claude Code
 
 > Replaces item 3.5 (removed 2026-12-25 at the user's request). There is deliberately no
 > status here: "next" must never pick this up.
 
-Once 3.6–3.17 are done, **the owner feeds NoodleFan's real kitchen data in through their own
+Once 3.6–3.22 are done, **the owner feeds NoodleFan's real kitchen data in through their own
 AI**, connected as in 3.17: suppliers, ingredients, quotes, recipes, dishes
 and prices, channels, orders and expenses. They watch it arrive, correct it and approve it in
 the UI. The session implementing this backlog does not enter, invent or seed real data.
