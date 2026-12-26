@@ -689,7 +689,7 @@ Switching business, store and language works on desktop and at 375 px, and survi
 
 ---
 
-## 3.11 — Business, store and member management · `in review`
+## 3.11 — Business, store and member management · `done`
 
 - Create and edit a business: name, currency, timezone, default language
 - Add, edit and deactivate stores
