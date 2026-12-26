@@ -106,19 +106,41 @@ only enough to gate access correctly ahead of it.
 
 ## Connecting your own AI (MCP) / 接入你自己的 AI
 
-Item 3.17. Void doesn't ship its own AI -- you point an AI desktop app (Claude Desktop,
-or anything else that speaks MCP) at this running Void instead, and it gets the exact
-same tools as the HTTP surface above: every tool, risk tier and error message is
-identical, because the MCP adapter (`src/mcp/server.ts`) calls the same code the HTTP
-routes do. This only works for an AI app running **on the same computer** as Void --
-`npm run mcp` talks over stdio, which a web-hosted AI can't reach; that waits for a
-real deployment.
+Items 3.17/3.19. Void doesn't ship its own AI -- you point an AI desktop app (Claude
+Desktop, or anything else that speaks MCP) at this running Void instead, and it gets
+the exact same tools as the HTTP surface above: every tool, risk tier and error message
+is identical, because the MCP adapter (`src/mcp/server.ts`) calls the same code the
+HTTP routes do. This only works for an AI app running **on the same computer** as Void
+-- `src/mcp/stdio.ts` talks over stdio, which a web-hosted AI can't reach; that waits
+for a real deployment.
 
 Void 自己不提供内置 AI —— 而是让你自己电脑上的 AI 桌面应用（Claude Desktop，或任何支持
 MCP 的应用）连到正在运行的这个 Void 实例，拿到和上面 HTTP 接口完全一样的工具：每个
 工具、风险等级、错误信息都一样，因为 MCP 适配层（`src/mcp/server.ts`）调用的就是 HTTP
-路由背后那同一套代码。这只对**同一台电脑上**运行的 AI 应用有效 —— `npm run mcp` 走的
-是 stdio，网页版 AI 连不到；要支持网页版得等到真正的生产部署。
+路由背后那同一套代码。这只对**同一台电脑上**运行的 AI 应用有效 —— `src/mcp/stdio.ts`
+走的是 stdio，网页版 AI 连不到；要支持网页版得等到真正的生产部署。
+
+**In local mode** (the default for `Start Void.cmd`/a loopback `HOST` and database --
+no login, no accounts, no passwords, item 3.18), open Settings and click
+**Connect Claude Desktop**. It adds a `void` entry to Claude
+Desktop's own config file, keeping every other server already configured there, and
+makes a backup first (it changes nothing if the existing file can't be parsed). No
+token, no editing JSON by hand. Restart Claude Desktop and Settings shows "connected"
+once it has actually called in. A **Disconnect** button undoes it. With one real
+business set up, the AI connects to it automatically; with several, pick which one in
+that same Settings section first.
+
+**本机模式下**（`Start Void.cmd` 默认走这个模式，即 `HOST` 和数据库都在本机 —— 不需要
+登录、账号或密码，见 3.18），打开 Settings，点**接入 Claude Desktop** 按钮。它会往 Claude Desktop 自己的配置文件里加一个 `void`
+条目，保留里面已有的其他配置，并且先做一份备份（如果现有文件解析不了，就什么都不改）。
+不需要 token，也不用手动编辑 JSON。重启 Claude Desktop，Settings 里会在 AI 真正连上后
+显示"已接入"。点**取消接入**可以撤销。只有一个真实商户时，AI 会自动连到它；有多个时，
+先在同一个 Settings 区块里选一个。
+
+**Outside local mode** (or to script this by hand), create an API token under
+Settings' "Advanced" section instead:
+
+**不在本机模式下**（或者想手动配置），在 Settings 的"高级"部分创建一个 API token：
 
 1. Log in as the business's owner and create an API token (shown once -- copy it
    immediately): `POST /tokens` with the session cookie from `/auth/login` (see the
@@ -129,25 +151,43 @@ MCP 的应用）连到正在运行的这个 Void 实例，拿到和上面 HTTP �
    `/auth/login` 拿到的 session cookie 调 `POST /tokens`（见上面的 curl 示例）。这个
    token 固定了 AI 能看到哪个商户，AI 自己不能选也不能切换。
 
-2. Add Void to the AI app's MCP config. For Claude Desktop, edit its config file (on
-   macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`; on
-   Windows: `%APPDATA%\Claude\claude_desktop_config.json`) and add:
+2. Add Void to the AI app's MCP config by hand. For Claude Desktop, edit its config
+   file (on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`;
+   on Windows: `%APPDATA%\Claude\claude_desktop_config.json`) and add:
 
-   把 Void 加进 AI 应用的 MCP 配置。以 Claude Desktop 为例，编辑它的配置文件（macOS：
-   `~/Library/Application Support/Claude/claude_desktop_config.json`；Windows：
-   `%APPDATA%\Claude\claude_desktop_config.json`），加上：
+   手动把 Void 加进 AI 应用的 MCP 配置。以 Claude Desktop 为例，编辑它的配置文件
+   （macOS：`~/Library/Application Support/Claude/claude_desktop_config.json`；
+   Windows：`%APPDATA%\Claude\claude_desktop_config.json`），加上：
 
    ```json
    {
      "mcpServers": {
        "void": {
-         "command": "npm",
-         "args": ["run", "mcp", "--prefix", "/absolute/path/to/void/app"],
+         "command": "node",
+         "args": [
+           "--require", "/absolute/path/to/void/app/node_modules/tsx/dist/preflight.cjs",
+           "--import", "file:///absolute/path/to/void/app/node_modules/tsx/dist/loader.mjs",
+           "/absolute/path/to/void/app/src/mcp/stdio.ts"
+         ],
          "env": { "VOID_API_TOKEN": "<the token from step 1>" }
        }
      }
    }
    ```
+
+   Absolute paths throughout, and `node` invoked directly rather than through
+   `npm`/`npx` -- found by testing 2026-12-26: `.env` (and so `DATABASE_URL`) used to
+   load relative to the working directory, which isn't this checkout when an AI app
+   spawns the process; and `npm run mcp` prints non-protocol text to stdout, which
+   corrupts the MCP stdio stream. `src/env.ts` now resolves `.env` relative to its own
+   file instead, and this invocation is the same one `tsx`'s own CLI uses under the
+   hood, so nothing but this process's own JSON-RPC output reaches stdout.
+
+   全程用绝对路径，直接调 `node` 而不是经过 `npm`/`npx` —— 这是 2026-12-26 测试时发现的：
+   以前 `.env`（进而 `DATABASE_URL`）是相对当前工作目录加载的，而 AI 应用启动这个进程时
+   工作目录并不是这个代码库；而且 `npm run mcp` 会往 stdout 打印非协议文本，污染 MCP 的
+   stdio 流。现在 `src/env.ts` 改成相对它自己的文件加载 `.env`，而且这里的调用方式和
+   `tsx` 自己命令行工具底层用的完全一样，所以 stdout 上只有这个进程自己的 JSON-RPC 输出。
 
 3. Restart the AI app. It should see Void's tools (`create_ingredient`,
    `batch_create`, `list_changes`, ...) and a `void://guide` resource -- read that
@@ -155,15 +195,17 @@ MCP 的应用）连到正在运行的这个 Void 实例，拿到和上面 HTTP �
    order, how to flag an uncertain value, and how to check on what it already
    proposed. It can create and propose changes but can never approve, reject or undo
    one (only a logged-in owner, over HTTP, can) -- that's enforced by the Writer
-   itself (rule 8), not by anything MCP-specific.
+   itself (rule 8), not by anything MCP-specific, and local mode's own tokenless
+   connection has exactly the same restriction.
 
    重启 AI 应用。应该能看到 Void 的工具（`create_ingredient`、`batch_create`、
    `list_changes` 等）和一个 `void://guide` 资源 —— 先读这个，它是从这个商户当前的
    catalog 实时生成的，说明了录入顺序、怎么标记不确定的值、怎么查自己提交过的东西的
    状态。它能创建和提交变更，但永远不能批准、拒绝或撤销（只有登录的 owner 通过 HTTP
-   才行）—— 这是 Writer 自己强制的（rule 8），不是 MCP 这一层特意加的限制。
+   才行）—— 这是 Writer 自己强制的（rule 8），不是 MCP 这一层特意加的限制，本机模式下
+   免 token 的连接也有完全一样的限制。
 
 A script that doesn't need a full AI app can talk to the same server the same way,
 using `@modelcontextprotocol/sdk`'s own `Client` (see `tests/mcp.test.ts` for a worked
-example over an in-process transport; swap in `StdioClientTransport` spawning `npm run
-mcp` for a real subprocess).
+example over an in-process transport; swap in `StdioClientTransport` spawning
+`src/mcp/stdio.ts` for a real subprocess).

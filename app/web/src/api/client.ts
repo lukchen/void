@@ -225,6 +225,23 @@ export async function revokeToken(tenantId: string, id: string): Promise<void> {
   await request(`/tokens/${id}/revoke`, { method: 'POST', headers: { 'x-tenant-id': tenantId } })
 }
 
+export interface LocalAiStatus {
+  connected: boolean
+  lastConnectedAt: string | null
+}
+
+export async function getLocalAiStatus(tenantId: string): Promise<LocalAiStatus> {
+  return request<LocalAiStatus>('/settings/local-ai/status', { headers: { 'x-tenant-id': tenantId } })
+}
+
+export async function connectClaudeDesktop(tenantId: string): Promise<{ configPath: string }> {
+  return request<{ configPath: string }>('/settings/local-ai/connect', { method: 'POST', headers: { 'x-tenant-id': tenantId } })
+}
+
+export async function disconnectClaudeDesktop(tenantId: string): Promise<void> {
+  await request('/settings/local-ai/disconnect', { method: 'POST', headers: { 'x-tenant-id': tenantId } })
+}
+
 // Item 3.11's first-run checklist: ">0 rows" for each step, via the same
 // generic search_<entity> tools everything else here uses — no new
 // endpoint, and good enough for a yes/no check even though search's

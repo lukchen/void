@@ -39,6 +39,8 @@ import {
   updateMemberRole,
 } from './business/service.js'
 import { addMemberInput, createBusinessInput, updateBusinessInput, updateMemberRoleInput } from './business/schemas.js'
+import { businesses } from './db/business-schema.js'
+import { ClaudeDesktopConfigError, connectClaudeDesktop, disconnectClaudeDesktop } from './mcp/claude-desktop-config.js'
 import { CostAggregationError, calculateCost } from './blocks/cost.js'
 import { SalesSummaryError } from './blocks/sales.js'
 import { scaleToYield } from './blocks/yield-loss.js'
@@ -384,6 +386,67 @@ app.post('/tokens/:id/revoke', async (c) => {
   const revoked = await revokeApiToken(db, actor.tenantId, c.req.param('id'))
   if (!revoked) return c.json({ error: 'no such token' }, 404)
   return c.json({ ok: true })
+})
+
+// Item 3.19: the one-click replacement for copying the mcpServers JSON by
+// hand — owner-only and local-mode-only, since outside local mode a
+// token still has to go in the entry (the existing copy/paste flow,
+// moved under "Advanced"). "no-op if the existing file cannot be parsed"
+// surfaces as a 400 here, not a 500 — an expected, recoverable outcome.
+app.post('/settings/local-ai/connect', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  if (!isLocalMode) return c.json({ error: 'Connect Claude Desktop is only available in local mode.' }, 403)
+  try {
+    const result = await connectClaudeDesktop()
+    return c.json({ ok: true, configPath: result.configPath })
+  } catch (error) {
+    if (error instanceof ClaudeDesktopConfigError) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
+
+app.post('/settings/local-ai/disconnect', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  if (!isLocalMode) return c.json({ error: 'Connect Claude Desktop is only available in local mode.' }, 403)
+  try {
+    const result = await disconnectClaudeDesktop()
+    return c.json({ ok: true, configPath: result.configPath })
+  } catch (error) {
+    if (error instanceof ClaudeDesktopConfigError) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
+
+// "show which one the AI is connected to" (there is exactly one business
+// per local-mode connection, this business) and "shows 'connected' once
+// the AI has called in" — stdio.ts itself sets localAiLastConnectedAt
+// once a real MCP client completes the handshake.
+app.get('/settings/local-ai/status', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const [business] = await db
+    .select({ localAiLastConnectedAt: businesses.localAiLastConnectedAt })
+    .from(businesses)
+    .where(eq(businesses.id, actor.tenantId))
+    .limit(1)
+  return c.json({ connected: Boolean(business?.localAiLastConnectedAt), lastConnectedAt: business?.localAiLastConnectedAt ?? null })
 })
 
 // Item 3.9/3.13: approve/reject/undo, each gated to a logged-in owner —

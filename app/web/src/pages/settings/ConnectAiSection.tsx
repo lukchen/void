@@ -1,6 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { createToken, listTokens, revokeToken } from '../../api/client.js'
+import {
+  connectClaudeDesktop,
+  createToken,
+  disconnectClaudeDesktop,
+  getLocalAiStatus,
+  listTokens,
+  revokeToken,
+} from '../../api/client.js'
+import { useAuth } from '../../auth/AuthContext.js'
 import { useBusinessStore } from '../../business/BusinessStoreContext.js'
 import { useLocale } from '../../i18n/LocaleContext.js'
 
@@ -9,13 +17,59 @@ function formatDate(value: string | null): string {
   return new Date(value).toLocaleString()
 }
 
-// Item 3.11's "Connect your AI" page: token lifecycle from 3.9
-// (create/revoke), "when each AI last connected" (the new
-// apiTokens.lastUsedAt column), and the same mcpServers config snippet
-// from the README (item 3.17) — a template, not a value this page can
-// know: the absolute path to this machine's void/app checkout is the
-// user's to fill in, same as the README already says.
-export function ConnectAiSection() {
+// Item 3.19: "A 'Connect Claude Desktop' button... replaces copying
+// JSON" — local mode's own primary flow, no token involved at all
+// ("No accounts, passwords or tokens in local mode"). Outside local mode
+// a token still has to go in the config by hand, so that flow (3.11/3.17)
+// stays, just moved under "Advanced" ("stay out of sight until local
+// mode is off").
+function LocalAiConnect() {
+  const { t } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const queryClient = useQueryClient()
+  const statusQuery = useQuery({
+    queryKey: ['local-ai-status', tenantId],
+    queryFn: () => getLocalAiStatus(tenantId),
+    // The AI calls in on its own time, after a restart this page has no
+    // other way to observe — poll gently rather than require a manual
+    // refresh to see "connected" appear.
+    refetchInterval: 5000,
+  })
+
+  const connectMutation = useMutation({
+    mutationFn: () => connectClaudeDesktop(tenantId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['local-ai-status', tenantId] }),
+  })
+  const disconnectMutation = useMutation({
+    mutationFn: () => disconnectClaudeDesktop(tenantId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['local-ai-status', tenantId] }),
+  })
+
+  const connected = statusQuery.data?.connected ?? false
+
+  return (
+    <section className="settings-section">
+      <h2>{t('settings.ai.title')}</h2>
+      <p>{connected ? t('settings.localAi.connected') : t('settings.localAi.notConnected')}</p>
+
+      {!connected && (
+        <button type="button" onClick={() => connectMutation.mutate()} disabled={connectMutation.isPending}>
+          {t('settings.localAi.connectButton')}
+        </button>
+      )}
+      {connected && (
+        <button type="button" onClick={() => disconnectMutation.mutate()} disabled={disconnectMutation.isPending}>
+          {t('settings.localAi.disconnectButton')}
+        </button>
+      )}
+
+      {connectMutation.isSuccess && !connected && <p>{t('settings.localAi.afterConnect')}</p>}
+      {connectMutation.isError && <p role="alert">{t('settings.localAi.error')}</p>}
+    </section>
+  )
+}
+
+function TokenSection() {
   const { t } = useLocale()
   const { tenantId } = useBusinessStore()
   const queryClient = useQueryClient()
@@ -75,8 +129,8 @@ export function ConnectAiSection() {
   }
 
   return (
-    <section className="settings-section">
-      <h2>{t('settings.ai.title')}</h2>
+    <details className="settings-section">
+      <summary>{t('settings.ai.advanced')}</summary>
       <table className="settings-table">
         <thead>
           <tr>
@@ -125,6 +179,11 @@ export function ConnectAiSection() {
           </button>
         </div>
       )}
-    </section>
+    </details>
   )
+}
+
+export function ConnectAiSection() {
+  const { localMode } = useAuth()
+  return localMode ? <LocalAiConnect /> : <TokenSection />
 }
