@@ -705,7 +705,7 @@ or call their endpoints.
 
 ---
 
-## 3.12 — Live updates · `in review`
+## 3.12 — Live updates · `done`
 
 Whoever makes a change — the AI, another person, a trigger — open pages reflect it by
 themselves.
