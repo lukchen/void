@@ -616,7 +616,7 @@ all resolve back to that file and row. A hand-typed supplier resolves to the per
 
 ---
 
-## 3.9 — Login and access control · `in progress`
+## 3.9 — Login and access control · `in review`
 
 Today anyone who can reach the port and knows a tenant id can read and write everything.
 

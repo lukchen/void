@@ -101,3 +101,61 @@ export const memberships = pgTable(
     check('memberships_role_valid', sql`${table.role} IN ('owner', 'staff')`),
   ],
 )
+
+// Item 3.9: the cookie's value is a high-entropy opaque secret the client
+// holds — only its hash is ever stored here, the same "shown once, kept
+// hashed" treatment as a password or an API token below. A session has no
+// `tenant_id` of its own: a user can belong to multiple businesses (see
+// `users` above), so which business a session acts in is resolved per
+// request from `x-tenant-id` plus a `memberships` check, never fixed at
+// login.
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.userId],
+      foreignColumns: [users.id],
+      name: 'sessions_user_id_fkey',
+    }),
+    unique('sessions_token_hash_unique').on(table.tokenHash),
+  ],
+)
+
+// Item 3.9: one row per token, scoped to exactly one business for its
+// whole life — "the business is fixed by the token and never chosen by
+// the AI" (3.17). The plaintext value is returned once, at creation, and
+// never stored; `tokenHash` is all this table ever holds, same reasoning
+// as `sessions.tokenHash` above. `revokedAt` instead of deleting the row:
+// a revoked token's past writes still need to resolve back to it.
+export const apiTokens = pgTable(
+  'api_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    name: text('name'),
+    createdByUserId: uuid('created_by_user_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenantId],
+      foreignColumns: [businesses.id],
+      name: 'api_tokens_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.createdByUserId],
+      foreignColumns: [users.id],
+      name: 'api_tokens_created_by_user_id_fkey',
+    }),
+    unique('api_tokens_token_hash_unique').on(table.tokenHash),
+  ],
+)

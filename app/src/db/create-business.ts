@@ -49,7 +49,10 @@ async function main() {
   })
 
   console.log(`Created business ${result.businessId} with store ${result.storeId} and owner ${result.ownerId}`)
-  console.log(`Use this as the "x-tenant-id" header when calling the generated tools (GET /tools, POST /tools/:name).`)
+  // Item 3.9: calling the tools now needs a session too — POST
+  // /auth/login with the owner's email/password, then send the
+  // "x-tenant-id" header alongside the session cookie it sets.
+  console.log(`Log in as the owner (POST /auth/login) and send this as the "x-tenant-id" header alongside the session cookie (GET /tools, POST /tools/:name).`)
 }
 
 await main()
