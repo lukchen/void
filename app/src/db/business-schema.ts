@@ -150,6 +150,10 @@ export const apiTokens = pgTable(
     createdByUserId: uuid('created_by_user_id').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    // Item 3.11: "when each AI last connected" — set each time this token
+    // actually resolves (auth/token-service.ts's resolveApiToken), not
+    // just when it's created.
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   },
   (table) => [
     foreignKey({

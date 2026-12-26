@@ -20,6 +20,10 @@ interface AuthContextValue {
   logout: () => Promise<void>
   loginError: LoginErrorKind | null
   isLoggingIn: boolean
+  // Item 3.11: after creating a second business, the signed-in session's
+  // own membership list has to be re-fetched — there's no cookie change
+  // to react to, unlike login/logout.
+  refreshSession: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -65,8 +69,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       loginError: loginMutation.error ? describeLoginError(loginMutation.error) : null,
       isLoggingIn: loginMutation.isPending,
+      refreshSession: async () => {
+        await meQuery.refetch()
+      },
     }),
-    [meQuery.data, meQuery.isLoading, loginMutation, logoutMutation],
+    [meQuery.data, meQuery.isLoading, meQuery.refetch, loginMutation, logoutMutation],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

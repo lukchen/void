@@ -3,6 +3,8 @@ import { BusinessStoreProvider } from './business/BusinessStoreContext.js'
 import { NavShell } from './components/NavShell.js'
 import { useLocale } from './i18n/LocaleContext.js'
 import { LoginPage } from './pages/LoginPage.js'
+import { OverviewPage } from './pages/OverviewPage.js'
+import { SettingsPage } from './pages/SettingsPage.js'
 import { StubPage } from './pages/StubPage.js'
 import { useRouter } from './router/Router.js'
 
@@ -10,7 +12,7 @@ function PageContent() {
   const { page } = useRouter()
   switch (page) {
     case 'overview':
-      return <StubPage titleKey="nav.overview" />
+      return <OverviewPage />
     case 'pending':
       return <StubPage titleKey="nav.pending" />
     case 'data':
@@ -18,7 +20,7 @@ function PageContent() {
     case 'import':
       return <StubPage titleKey="nav.import" />
     case 'settings':
-      return <StubPage titleKey="nav.settings" />
+      return <SettingsPage />
   }
 }
 

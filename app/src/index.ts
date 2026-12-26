@@ -17,6 +17,17 @@ import {
   verifyLogin,
 } from './auth/session-service.js'
 import { createApiToken, listApiTokens, revokeApiToken } from './auth/token-service.js'
+import {
+  addMember,
+  BusinessError,
+  createBusinessForOwner,
+  getBusiness,
+  listMembers,
+  removeMember,
+  updateBusiness,
+  updateMemberRole,
+} from './business/service.js'
+import { addMemberInput, createBusinessInput, updateBusinessInput, updateMemberRoleInput } from './business/schemas.js'
 import { Catalog } from './catalog/service.js'
 import { db, pool } from './db/client.js'
 import { env } from './env.js'
@@ -121,9 +132,135 @@ app.post('/me/locale', async (c) => {
   return c.json({ locale: parsed.data.locale })
 })
 
+// Item 3.11: "create... a business" — any already-logged-in user may
+// create a new business and become its owner; this is who-you-are, not
+// which-business-you're-in, so like /auth/me it bypasses
+// requireActor/resolveActor entirely — there's no existing membership of
+// the new business to check yet, and creating one requires none.
+app.post('/businesses', async (c) => {
+  const sessionToken = getCookie(c, SESSION_COOKIE_NAME)
+  if (!sessionToken) return c.json({ error: 'no session' }, 401)
+  const user = await resolveSession(db, sessionToken)
+  if (!user) return c.json({ error: 'session expired or invalid' }, 401)
+
+  const parsed = createBusinessInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
+
+  const result = await createBusinessForOwner(db, user.userId, parsed.data)
+  return c.json({ result })
+})
+
+// Item 3.11: the edit form's current values — owner-only, same scoping
+// as the PATCH below.
+app.get('/business', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const business = await getBusiness(db, actor.tenantId)
+  return c.json({ result: business })
+})
+
+// Item 3.11: "edit a business: name, currency, timezone, default
+// language" — scoped to the caller's current business via x-tenant-id,
+// same as every other owner-only endpoint; there's no separate :id path
+// param to guess another business's by.
+app.patch('/business', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const parsed = updateBusinessInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
+  await updateBusiness(db, actor.tenantId, parsed.data)
+  return c.json({ ok: true })
+})
+
+// Item 3.11: owner-only — "add and remove members and set their role".
+// `business`, `user` and `membership` deliberately sit outside the
+// Writer/catalog mechanism (writer/registry.ts) — access control, not
+// business data the AI might propose — so these are hand-written
+// endpoints, same shape as /tokens.
+app.get('/members', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const rows = await listMembers(db, actor.tenantId)
+  return c.json({ members: rows })
+})
+
+app.post('/members', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const parsed = addMemberInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
+  try {
+    const member = await addMember(db, actor.tenantId, parsed.data)
+    return c.json({ result: member })
+  } catch (error) {
+    if (error instanceof BusinessError) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
+
+// "the last owner cannot be removed" — updateMemberRole/removeMember
+// both enforce this themselves (business/service.ts), so a 400 here is
+// the guard tripping, not a generic failure.
+app.patch('/members/:userId', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const parsed = updateMemberRoleInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
+  try {
+    await updateMemberRole(db, actor.tenantId, c.req.param('userId'), parsed.data.role)
+    return c.json({ ok: true })
+  } catch (error) {
+    if (error instanceof BusinessError) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
+
+app.delete('/members/:userId', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  try {
+    await removeMember(db, actor.tenantId, c.req.param('userId'))
+    return c.json({ ok: true })
+  } catch (error) {
+    if (error instanceof BusinessError) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
+
 // Item 3.9: owner-only — "created and revoked by an owner, shown once,
 // stored hashed". Listing never returns the token value itself, only
-// what resolveApiToken never shows a caller: id/name/created/revoked.
+// what resolveApiToken never shows a caller: id/name/created/revoked,
+// plus (item 3.11) when it was last actually used.
 app.get('/tokens', async (c) => {
   let actor: Actor
   try {
@@ -134,7 +271,13 @@ app.get('/tokens', async (c) => {
   }
   const rows = await listApiTokens(db, actor.tenantId)
   return c.json({
-    tokens: rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.createdAt, revokedAt: r.revokedAt })),
+    tokens: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      createdAt: r.createdAt,
+      revokedAt: r.revokedAt,
+      lastUsedAt: r.lastUsedAt,
+    })),
   })
 })
 

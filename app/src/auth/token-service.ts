@@ -40,7 +40,12 @@ export async function resolveApiToken(db: Database, token: string): Promise<Reso
     .from(apiTokens)
     .where(and(eq(apiTokens.tokenHash, hashOpaqueToken(token)), isNull(apiTokens.revokedAt)))
     .limit(1)
-  return row ?? null
+  if (!row) return null
+
+  // Item 3.11: "when each AI last connected" — stamped on every actual
+  // resolution (every tool call this token makes), not just at creation.
+  await db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, row.tokenId))
+  return row
 }
 
 export async function listApiTokens(db: Database, tenantId: string): Promise<ApiTokenRow[]> {
