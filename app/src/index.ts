@@ -32,12 +32,15 @@ import {
 } from './business/service.js'
 import { addMemberInput, createBusinessInput, updateBusinessInput, updateMemberRoleInput } from './business/schemas.js'
 import { CostAggregationError, calculateCost } from './blocks/cost.js'
+import { SalesSummaryError } from './blocks/sales.js'
 import { scaleToYield } from './blocks/yield-loss.js'
 import { Catalog } from './catalog/service.js'
 import { db, pool } from './db/client.js'
 import { dishes, recipes } from './db/schema.js'
 import { env } from './env.js'
 import { listEntityRows } from './entities/service.js'
+import { runCalculationBlock, CalculationBlockError } from './features/calculation.js'
+import { getDataSummary, getNeededAttention, getSystemStatus } from './overview/service.js'
 import { Provenance } from './provenance/service.js'
 import { coerceFieldTypes, executeTool, ToolError } from './tools/execute.js'
 import { generateToolDefinitions } from './tools/generate.js'
@@ -654,6 +657,82 @@ app.get('/provenance/:id/file', async (c) => {
   c.header('content-type', resolved.rawFile.mimeType)
   c.header('content-disposition', `inline; filename="${encodeURIComponent(resolved.rawFile.originalName)}"`)
   return c.body(new Uint8Array(resolved.rawFile.content))
+})
+
+// Item 3.15's Overview page. Several small endpoints rather than one
+// monolithic one (same shape as 3.14's catalog/entities/scale/cost
+// endpoints): each section has its own live-update triggers and its own
+// react-query cache key, so a change elsewhere on the page shouldn't
+// force every section to refetch.
+app.get('/overview/needed-attention', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const storeId = c.req.query('store') || undefined
+  const result = await getNeededAttention(db, actor.tenantId, storeId)
+  return c.json({ result })
+})
+
+app.get('/overview/data-summary', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const result = await getDataSummary(db, actor.tenantId)
+  return c.json({ result })
+})
+
+// "Recent activity" (plan/backlog.md 3.15) deliberately has no endpoint
+// of its own here — the existing `list_changes` tool (item 3.17,
+// `src/tools/changes.ts`) already returns change records newest-first
+// with no filters, which is exactly this section's data; the frontend
+// calls it via the existing `/tools/list_changes` route and the client's
+// `listChanges()` rather than a second near-identical query.
+
+app.get('/overview/system-status', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const result = await getSystemStatus(db, actor.tenantId)
+  return c.json({ result })
+})
+
+const overviewSalesQuery = z.object({
+  store: z.string().uuid().optional(),
+  range: z.enum(['today', '7d', '30d', 'custom']),
+  start: z.string().optional(),
+  end: z.string().optional(),
+})
+
+app.get('/overview/sales', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const parsed = overviewSalesQuery.safeParse(c.req.query())
+  if (!parsed.success) return c.json({ error: 'invalid query parameters' }, 400)
+  const { store, range, start, end } = parsed.data
+  if (range === 'custom' && (!start || !end)) {
+    return c.json({ error: '"start" and "end" are required when range is "custom"' }, 400)
+  }
+  try {
+    const result = await runCalculationBlock(db, actor.tenantId, 'sales_summary', { storeId: store, range, start, end })
+    return c.json({ result })
+  } catch (error) {
+    if (error instanceof SalesSummaryError || error instanceof CalculationBlockError) return c.json({ error: error.message }, 400)
+    if (error instanceof Error) return c.json({ error: error.message }, 400)
+    throw error
+  }
 })
 
 // Item 1.8: tool definitions generated from the catalog at request time,

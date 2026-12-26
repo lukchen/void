@@ -1,23 +1,29 @@
-import { useQueries } from '@tanstack/react-query'
-import { hasAnyRows } from '../api/client.js'
-import { useBusinessStore } from '../business/BusinessStoreContext.js'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import {
+  getDataSummary,
+  getNeededAttention,
+  getSalesSummary,
+  getSystemStatus,
+  hasAnyRows,
+  listChanges,
+  listEntityTypeDefs,
+  type SalesRangeOption,
+} from '../api/client.js'
+import { ALL_STORES, useBusinessStore } from '../business/BusinessStoreContext.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import { useRouter } from '../router/Router.js'
+import { localized } from './data/shared.js'
 import type { TranslationKey } from '../i18n/translations.js'
 
-// Item 3.11's first-run checklist. The real overview page is item 3.15
-// (not built yet), so this is only the checklist, shown above the same
-// "coming soon" placeholder the stub page uses for everything else.
-//
-// Each step's "done" state is a plain ">0 rows" check via the existing
-// generic search_<entity> tools (rule 10) — good enough for a checklist
-// even though search's 100-row cap (flagged in 3.14's backlog text)
-// would matter for anything needing an exact count. Steps link into the
-// Data page (`?entity=<key>`) even though that page is also still a stub
-// (item 3.14) — once it reads that param, these links start doing
-// something; until then they're an honest "go here next", not a dead
-// end claiming functionality that isn't built yet.
-const STEPS: { key: TranslationKey; entityTypeKey: string }[] = [
+// Item 3.11's first-run checklist, shown instead of the dashboard below
+// until a business has *something* in it (backlog: "a new business sees
+// 3.11's checklist, not a page of zeros"). A step is "done" as soon as
+// the first of its five checks has any rows — once one has, the
+// dashboard is more useful than the checklist even if the rest are
+// still empty, so the trigger for switching is "every step still
+// zero", not "every step done".
+const CHECKLIST_STEPS: { key: TranslationKey; entityTypeKey: string }[] = [
   { key: 'checklist.store', entityTypeKey: 'store' },
   { key: 'checklist.suppliersAndIngredients', entityTypeKey: 'supplier' },
   { key: 'checklist.quotes', entityTypeKey: 'quote' },
@@ -25,42 +31,384 @@ const STEPS: { key: TranslationKey; entityTypeKey: string }[] = [
   { key: 'checklist.dishesAndPrices', entityTypeKey: 'dish' },
 ]
 
-export function OverviewPage() {
+const RANGE_OPTIONS: SalesRangeOption[] = ['today', '7d', '30d', 'custom']
+const RANGE_LABEL_KEY: Record<SalesRangeOption, TranslationKey> = {
+  today: 'overview.sales.range.today',
+  '7d': 'overview.sales.range.7d',
+  '30d': 'overview.sales.range.30d',
+  custom: 'overview.sales.range.custom',
+}
+
+function formatTimestamp(value: string | null): string {
+  return value ? new Date(value).toLocaleString() : ''
+}
+
+function NeededAttentionSection({ storeId }: { storeId: string | undefined }) {
   const { t } = useLocale()
   const { tenantId } = useBusinessStore()
   const { navigate, setParams } = useRouter()
+  const query = useQuery({
+    queryKey: ['overview', 'needed-attention', tenantId, storeId ?? ALL_STORES],
+    queryFn: () => getNeededAttention(tenantId, storeId),
+  })
+  const data = query.data
+  if (!data) return null
 
-  const results = useQueries({
-    queries: STEPS.map((step) => ({
+  const goToRecord = (entityTypeKey: string, id: string) => {
+    setParams((p) => {
+      p.set('type', entityTypeKey)
+      p.set('id', id)
+    })
+    navigate('data')
+  }
+  const goToList = (entityTypeKey: string) => {
+    setParams((p) => p.set('type', entityTypeKey))
+    navigate('data')
+  }
+
+  const nothing =
+    data.pendingChanges === 0 &&
+    data.dishesWithUncomputableCost.length === 0 &&
+    data.ingredientsWithoutPreferredQuote.length === 0 &&
+    data.unmatchedOrderLines === 0
+
+  return (
+    <section className="overview-section">
+      <h2>{t('overview.needed.title')}</h2>
+      {nothing ? (
+        <p>{t('overview.needed.none')}</p>
+      ) : (
+        <ul className="overview-needed-list">
+          {data.pendingChanges > 0 && (
+            <li>
+              <button type="button" onClick={() => navigate('pending')}>
+                {t('overview.needed.pendingChanges')}: {data.pendingChanges}
+              </button>
+            </li>
+          )}
+          {data.dishesWithUncomputableCost.length > 0 && (
+            <li>
+              {t('overview.needed.dishesUncomputable')}: {data.dishesWithUncomputableCost.length}
+              <ul>
+                {data.dishesWithUncomputableCost.map((dish) => (
+                  <li key={dish.id}>
+                    <button type="button" onClick={() => goToRecord('dish', dish.id)}>
+                      {dish.nameZh || dish.nameEn || dish.id}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          )}
+          {data.ingredientsWithoutPreferredQuote.length > 0 && (
+            <li>
+              {t('overview.needed.ingredientsNoQuote')}: {data.ingredientsWithoutPreferredQuote.length}
+              <ul>
+                {data.ingredientsWithoutPreferredQuote.map((ingredient) => (
+                  <li key={ingredient.id}>
+                    <button type="button" onClick={() => goToRecord('ingredient', ingredient.id)}>
+                      {ingredient.nameZh || ingredient.nameEn || ingredient.id}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          )}
+          {data.unmatchedOrderLines > 0 && (
+            <li>
+              <button type="button" onClick={() => goToList('order_line')}>
+                {t('overview.needed.unmatchedOrderLines')}: {data.unmatchedOrderLines}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function DataSummarySection() {
+  const { t, locale } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const summaryQuery = useQuery({
+    queryKey: ['overview', 'data-summary', tenantId],
+    queryFn: () => getDataSummary(tenantId),
+  })
+  // Same query key DataPage.tsx uses for the same data — one shared
+  // cache entry, not a second fetch of the catalog's entity types.
+  const typesQuery = useQuery({
+    queryKey: ['catalog-entity-types', tenantId],
+    queryFn: () => listEntityTypeDefs(tenantId),
+  })
+
+  if (!summaryQuery.data) return null
+  const labelFor = (key: string) => {
+    const match = typesQuery.data?.find((entityType) => entityType.key === key)
+    return match ? localized(match.name, locale) : key
+  }
+
+  return (
+    <section className="overview-section">
+      <h2>{t('overview.summary.title')}</h2>
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>{t('overview.summary.count')}</th>
+            <th>{t('overview.summary.lastUpdated')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {summaryQuery.data.map((row) => (
+            <tr key={row.entityTypeKey}>
+              <td>{labelFor(row.entityTypeKey)}</td>
+              <td>{row.count}</td>
+              <td>{row.lastUpdated ? formatTimestamp(row.lastUpdated) : t('overview.summary.never')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
+function SalesSection({ storeId }: { storeId: string | undefined }) {
+  const { t } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const [range, setRange] = useState<SalesRangeOption>('today')
+  const [customStart, setCustomStart] = useState('')
+  const [customEnd, setCustomEnd] = useState('')
+  const [appliedCustom, setAppliedCustom] = useState<{ start: string; end: string } | null>(null)
+
+  const enabled = range !== 'custom' || appliedCustom !== null
+  const salesQuery = useQuery({
+    queryKey: ['overview', 'sales', tenantId, storeId ?? ALL_STORES, range, appliedCustom?.start, appliedCustom?.end],
+    queryFn: () => getSalesSummary(tenantId, { storeId, range, start: appliedCustom?.start, end: appliedCustom?.end }),
+    enabled,
+  })
+
+  return (
+    <section className="overview-section">
+      <h2>{t('overview.sales.title')}</h2>
+      <div className="overview-sales-range">
+        {RANGE_OPTIONS.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className={option === range ? 'overview-range-active' : ''}
+            onClick={() => setRange(option)}
+          >
+            {t(RANGE_LABEL_KEY[option])}
+          </button>
+        ))}
+      </div>
+      {range === 'custom' && (
+        <div className="overview-sales-custom">
+          <label>
+            {t('overview.sales.start')}
+            <input type="date" value={customStart} onChange={(e) => setCustomStart(e.target.value)} />
+          </label>
+          <label>
+            {t('overview.sales.end')}
+            <input type="date" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} />
+          </label>
+          <button
+            type="button"
+            disabled={!customStart || !customEnd}
+            onClick={() => setAppliedCustom({ start: customStart, end: customEnd })}
+          >
+            {t('overview.sales.apply')}
+          </button>
+        </div>
+      )}
+      {salesQuery.data && (
+        <>
+          <p className="overview-sales-hint">{t('overview.sales.grossSalesHint')}</p>
+          {salesQuery.data.total.orders === 0 ? (
+            <p>{t('overview.sales.empty')}</p>
+          ) : (
+            <>
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t('overview.sales.total')}</th>
+                    <th>{t('overview.sales.orders')}</th>
+                    <th>{t('overview.sales.itemsSold')}</th>
+                    <th>{t('overview.sales.grossSales')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td></td>
+                    <td>{salesQuery.data.total.orders}</td>
+                    <td>{salesQuery.data.total.itemsSold}</td>
+                    <td>{salesQuery.data.total.grossSales}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <h3>{t('overview.sales.byStore')}</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th></th>
+                    <th>{t('overview.sales.orders')}</th>
+                    <th>{t('overview.sales.itemsSold')}</th>
+                    <th>{t('overview.sales.grossSales')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {salesQuery.data.byStore.map((row) => (
+                    <tr key={row.storeId}>
+                      <td>{row.storeName}</td>
+                      <td>{row.orders}</td>
+                      <td>{row.itemsSold}</td>
+                      <td>{row.grossSales}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <h3>{t('overview.sales.byChannel')}</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th></th>
+                    <th>{t('overview.sales.orders')}</th>
+                    <th>{t('overview.sales.itemsSold')}</th>
+                    <th>{t('overview.sales.grossSales')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {salesQuery.data.byChannel.map((row) => (
+                    <tr key={row.channelId}>
+                      <td>{row.channelKey}</td>
+                      <td>{row.orders}</td>
+                      <td>{row.itemsSold}</td>
+                      <td>{row.grossSales}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
+function RecentActivitySection() {
+  const { t } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const query = useQuery({
+    queryKey: ['overview', 'recent-activity', tenantId],
+    // Reuses the existing list_changes tool (item 3.17) rather than a
+    // second near-identical endpoint — see src/index.ts's comment above
+    // the /overview routes.
+    queryFn: () => listChanges(tenantId, {}),
+  })
+  const rows = (query.data ?? []).slice(0, 20)
+
+  return (
+    <section className="overview-section">
+      <h2>{t('overview.activity.title')}</h2>
+      {rows.length === 0 ? (
+        <p>{t('overview.activity.empty')}</p>
+      ) : (
+        <ul className="overview-activity-list">
+          {rows.map((row) => (
+            <li key={row.id}>
+              {row.entityTypeKey} · {row.operation} · {t('overview.activity.by')} {row.proposedBy} ·{' '}
+              {formatTimestamp(row.proposedAt)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function SystemStatusSection() {
+  const { t } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const query = useQuery({
+    queryKey: ['overview', 'system-status', tenantId],
+    queryFn: () => getSystemStatus(tenantId),
+    refetchInterval: 30_000,
+  })
+  const data = query.data
+  if (!data) return null
+  const label = (ok: boolean) => (ok ? t('overview.status.ok') : t('overview.status.down'))
+
+  return (
+    <section className="overview-section">
+      <h2>{t('overview.status.title')}</h2>
+      <ul className="overview-status-list">
+        <li>
+          {t('overview.status.database')}: {label(data.database)}
+        </li>
+        <li>
+          {t('overview.status.jobWorker')}: {label(data.jobWorker)}
+        </li>
+        <li>
+          {t('overview.status.liveConnection')}: {label(data.liveConnection)}
+        </li>
+        <li>
+          {t('overview.status.lastFileReceived')}: {data.lastFileReceivedAt ? formatTimestamp(data.lastFileReceivedAt) : t('overview.summary.never')}
+        </li>
+      </ul>
+    </section>
+  )
+}
+
+export function OverviewPage() {
+  const { t } = useLocale()
+  const { tenantId, storeId } = useBusinessStore()
+  const { navigate, setParams } = useRouter()
+
+  const checklistResults = useQueries({
+    queries: CHECKLIST_STEPS.map((step) => ({
       queryKey: ['checklist', tenantId, step.entityTypeKey],
       queryFn: () => hasAnyRows(tenantId, step.entityTypeKey),
     })),
   })
+  const checklistLoaded = checklistResults.every((r) => r.data !== undefined)
+  const isBrandNew = checklistLoaded && checklistResults.every((r) => r.data === false)
 
   const goTo = (entityTypeKey: string) => {
-    setParams((p) => p.set('entity', entityTypeKey))
+    setParams((p) => p.set('type', entityTypeKey))
     navigate('data')
   }
 
+  const effectiveStoreId = storeId === ALL_STORES ? undefined : storeId
+
   return (
-    <section>
+    <section className="overview-page">
       <h1>{t('nav.overview')}</h1>
-      <div className="checklist">
-        <h2>{t('checklist.title')}</h2>
-        <ul>
-          {STEPS.map((step, i) => {
-            const done = results[i]?.data ?? false
-            return (
-              <li key={step.entityTypeKey} className={done ? 'checklist-item-done' : 'checklist-item-todo'}>
-                <button type="button" onClick={() => goTo(step.entityTypeKey)}>
-                  {done ? '✓' : '○'} {t(step.key)}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      </div>
-      <p>{t('page.comingSoon')}</p>
+      {!checklistLoaded ? null : isBrandNew ? (
+        <div className="checklist">
+          <h2>{t('checklist.title')}</h2>
+          <ul>
+            {CHECKLIST_STEPS.map((step, i) => {
+              const done = checklistResults[i]?.data ?? false
+              return (
+                <li key={step.entityTypeKey} className={done ? 'checklist-item-done' : 'checklist-item-todo'}>
+                  <button type="button" onClick={() => goTo(step.entityTypeKey)}>
+                    {done ? '✓' : '○'} {t(step.key)}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ) : (
+        <div className="overview-sections">
+          <NeededAttentionSection storeId={effectiveStoreId} />
+          <DataSummarySection />
+          <SalesSection storeId={effectiveStoreId} />
+          <RecentActivitySection />
+          <SystemStatusSection />
+        </div>
+      )}
     </section>
   )
 }

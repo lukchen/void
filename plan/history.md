@@ -16,6 +16,89 @@
 
 ---
 
+## 2026-12-26 — 3.15：总览页
+
+**改了什么**：
+
+- 新增 `src/blocks/timezone.ts`——不引入任何日期/时区库（新依赖要在 PR 里说明理由，
+  CLAUDE.md 有规定），用 `Intl.DateTimeFormat` 读两遍的"双重换算"技巧
+  （`zonedWallClockToUtc`）把某个门店自己时区下的墙钟时间换算成它对应的 UTC 时刻：先把
+  墙钟时间当成 UTC 猜一次，再看这个猜测的时刻在目标时区里读出来是几点，两者的差距就是
+  猜测偏了多少。`startOfDayInZone`/`dateOnlyToStartOfDayInZone`/`resolveRangeBounds`（`to`
+  永远是不含的右端点）在此基础上解出"今天"/"最近 7 天"/"最近 30 天"/自定义范围各自的
+  UTC 边界。刻意没有处理"回拨"那一小时的歧义——按天分桶的销售额场景可以接受这个缺口。
+- 新增 `src/blocks/sales.ts` 的 `salesSummary` 计算积木（挂进 `calculationBlocks`，
+  `src/features/calculation.ts` 加了 `sales_summary` 这个 block key）。"毛销售额"
+  （rule 5，一个指标一个定义）明确定义成 `order_lines.line_total` 之和，不是
+  `orders.subtotal`——后者可能是 `NULL`，而"售出数量"必须来自永远有值的
+  `order_lines.quantity`，两个指标从同一张表取数才不会互相矛盾，这个定义本身写成了
+  `sales.ts` 里的代码注释（"公式必须能展示给用户看"）。因为不同门店可能在不同时区，没有
+  一个所有门店共享的"今天"UTC 边界——"全部门店"是按门店各自分别查询、在 JS 里求和，不是
+  一条跨门店查询再在行内算时区边界；数据量假设（几家门店，不是几千家）让这个简单做法够用，
+  已在测试里验证"全部门店"确实等于"各门店分别查询"之和。
+- 新增 `src/overview/service.ts`：
+  - `getNeededAttention`——待确认变更数、逐个菜品调 `calculateCost` 收集的"成本无法计算"
+    列表（带 id/中英文名/错误信息）、`quotes.preferred` 全为否的原料列表、
+    `order_lines.dish_id IS NULL` 的计数。backlog 原文列的"导入失败的行"**没有**做——
+    `raw_files`（provenance-schema.ts）目前没有任何状态列，没有真实信号就不编一个假的，
+    已记入 Unsorted。
+  - `getDataSummary`——五张核心表各自的行数 + 最近更新时间（取该表自己的
+    `MAX(created_at)` 和 `change_records.applied_at` 按 `entity_type_key` 取最大值两者
+    中较晚的一个）。
+  - `getSystemStatus`——数据库（`select 1`）、任务队列（`src/jobs/boss.ts` 新增的
+    `isBossRunning()`）、实时连接（`src/events/listener.ts` 新增的
+    `isEventListenerConnected()`，只读当前状态、不会为了回答这个问题去主动建一个 LISTEN
+    连接）、`lastFileReceivedAt`（`raw_files.received_at` 的最大值，老老实实叫"最近接收
+    文件"，不冒充"最近一次成功导入"）。
+  - 店铺范围：ingredients/recipes/dishes/quotes 这些表根本没有 `store_id` 列，"按门店"
+    这个开关只对销售额和"未匹配订单明细"有意义，其余三个区块天然是全租户范围——这是刻意的
+    范围决定，不是漏做。
+  - 最初还写了一个独立的 `getRecentActivity`（配一个新端点、一份新的 query 校验）——写完才
+    意识到这跟已有的 `list_changes` 工具（3.17）完全重复（同样按 `proposed_at` 倒序、不带
+    过滤），于是整段撤回，总览页的"最近动态"直接复用现成的 `listChanges()` 客户端函数
+    （rule 10，不为同一件事再写一条积木）。
+- 新端点（`src/index.ts`）：`GET /overview/needed-attention`（可选 `?store=`）、
+  `GET /overview/data-summary`、`GET /overview/system-status`、
+  `GET /overview/sales`（`range=today|7d|30d|custom`，`custom` 必须带 `start`/`end`，否则
+  400）。`web/vite.config.ts` 的开发代理路径白名单照 3.11/3.12/3.14 的老毛病又漏了一次——
+  这次是漏加 `/overview`，手动验证时四个区块全部"悄悄查不到数据"（React Query 报
+  `data cannot be undefined`而不是网络错误）才发现，已经补上。
+- 前端重写 `web/src/pages/OverviewPage.tsx`：3.11 遗留的"检查清单"只在五项 `hasAnyRows`
+  检查**全部**为否时显示（只要有一项有数据就切到真实看板——这样更符合"全新商户看到清单，
+  不是一页全零"这句验收文字），同时顺手修掉它的 `goTo` 函数只设置 `entity` 查询参数、而
+  `DataPage.tsx`（3.14）实际读的是 `type` 这个死链接 bug。看板用全局
+  `useBusinessStore()`（导航栏自带的门店下拉）提供的 `storeId`/`stores`，没有再给总览页
+  单独做一套门店选择器。"未匹配订单明细"没有专门的"只看未匹配"列表可跳（`listEntityRows`
+  只支持精确匹配过滤，表达不了 `IS NULL`），退而链接到通用的 `order_line` 列表，已记入
+  Unsorted。`web/src/events/useLiveUpdates.ts` 补上 `order`/`order_line`→`['overview']`、
+  `change_record`→多追加 `'overview'` 的查询键映射，总览页所有查询都用
+  `['overview', <区块>, tenantId, ...]`前缀，一次失效全部命中。
+- 翻译：`web/src/i18n/translations.ts` 新增约 40 组 `overview.*` 键（中英文各一份）。
+
+**测试**：`tests/sales.test.ts`（6 个用例，含 America/New_York UTC-5 的午夜边界场景、
+"全部门店=各门店之和"的跨时区双门店场景、无 `store_id` 的订单正确被排除）、
+`tests/overview.test.ts`（4 个用例）、`tests/overview-endpoints.test.ts`（3 个用例）。
+`npm run typecheck`（根目录与 `web` 两份）、`npm run build`（抽查浏览器包没有混进
+`node-postgres`/`drizzle-orm/pg-core`）、全量 `npm test`（212/212）均过。
+
+**手动验证**（开发服务器 + 真实 NoodleFan 种子数据）：待关注事项的两类跳转
+（菜品/原料直接跳到对应详情页，未匹配订单明细跳到通用列表）；数据概览五行计数与更新时间；
+销售额的今天/最近 7 天/最近 30 天/自定义范围全部手算核对；门店选择器切换；系统状态三项
+`正常`、"最近接收文件"显示`从未`；通过真实 Writer 路径（而不是种子脚本那种绕过 Writer 的
+直接插入）新建一张订单+明细，总览页在数据概览的订单数和销售额的"今天"两处都在数秒内自动
+刷新，不需要手动刷新页面——验证了 3.12 的实时更新确实接到了这次新加的区块上。
+种子数据本身没有可用于手算核对的订单明细（见下方 Unsorted），验证时手工插入/又清理了一批
+测试用的 `order_lines`。
+
+**范围内留白，记到了 `plan/backlog.md` 的 Unsorted**（都不是这一项本身该解决的）：
+`raw_files` 没有状态列，"导入失败的行"这项需要关注没法做；"未匹配订单明细"没法深链到只看
+未匹配的那个子集；种子脚本给的订单一条明细都没有，导致销售额和未匹配检测没法直接对着种子
+数据手算验证。
+
+**提交**：（本次 PR 合并后补）
+
+---
+
 ## 2026-12-26 — 3.14：浏览与编辑数据
 
 **改了什么**：
