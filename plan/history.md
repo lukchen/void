@@ -11,8 +11,113 @@
 | `plan/plan.md` v1.5 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完合并（`96e038d`），3.9（登录与权限）做完合并（`ed867e3`），3.17（AI 接入：接自己的 AI）做完合并（`f4aef2d`），3.10（Web 界面骨架）做完合并（`d72fbee`），3.11（商户/门店/成员管理）做完合并（`b16ed99`），3.12（实时更新）做完合并（`bf094b9`），3.13（待处理队列、历史与撤销）做完合并（`7e31c74`），3.14（浏览与编辑数据）做完合并（`690aa7e`），3.15（总览页）做完合并（`3c54f0f`） |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完合并（`96e038d`），3.9（登录与权限）做完合并（`ed867e3`），3.17（AI 接入：接自己的 AI）做完合并（`f4aef2d`），3.10（Web 界面骨架）做完合并（`d72fbee`），3.11（商户/门店/成员管理）做完合并（`b16ed99`），3.12（实时更新）做完合并（`bf094b9`），3.13（待处理队列、历史与撤销）做完合并（`7e31c74`），3.14（浏览与编辑数据）做完合并（`690aa7e`），3.15（总览页）做完合并（`3c54f0f`），3.16（导入页）做完合并（本次 PR 合并后补） |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-26 — 3.16：导入页
+
+**改了什么**：
+
+- 新增两张表（`src/db/import-schema.ts`）：`import_runs`（一次 `batch_create` 调用，
+  若带了 `raw_file_id`）、`import_run_rows`（该次调用里每一行的结果快照：
+  `status: 'approved'|'pending'|'error'`、`row_id`、**未经类型转换的原始行数据**
+  `row_data`——不是转换后的 patch，这样失败的行能原样重新提交给 `batch_create`，不用担心
+  Buffer 之类的字段在 jsonb 里序列化出问题）。两张表都**不经过 Writer**：`change_records`
+  本身也不是目录注册的实体类型（grep 验证过），`import_runs`/`import_run_rows` 是
+  Writer 自己的记账，不是用户/AI 可提议的业务数据，走普通 Drizzle insert，不进
+  `writeRegistry`，也不进语义目录。`import_runs.raw_file_id` 是跨 schema 文件的外键——
+  drizzle-kit 不能跨文件解析 ESM 的 `.js` 后缀 import（`0016_daffy_grey_gargoyle.sql`
+  里 `orders.store_id` 的老办法），所以字段上不写 `.references()`，外键约束手工加进生成的
+  迁移 SQL。`raw_files` 新增可空的 `content_hash` 列（目录里登记成普通 `string` 字段），
+  只由导入页自己的上传代码路径写入——规则 4 说原始文件"来者不拒"，AI 自己调
+  `create_raw_file` 时不受这个限制。
+- `src/tools/batch.ts`：`batch_create` 带 `raw_file_id` 时，在现有的逐行循环前后分别插入
+  一条 `import_runs` 和一批 `import_run_rows`，并调一次 `notifyChange`
+  （`entityTypeKey: 'raw_file'`，一次 batch 一次通知，不是逐行通知）。`raw_file_id`
+  指向一个不存在的 `raw_file`（陈旧 id、AI 编造的 id）之前会是一条没捕获的 Postgres 外键
+  违反异常、直接变成 500——手动验证时真的踩到了自己写错 id 的这个坑，补了一次存在性检查，
+  清晰地抛 `ToolError`。
+- 新增 `src/import/service.ts`：状态推导完全从真实数据算出，不发明"AI 说完成了"这种假信号——
+  `getImportFiles` 对每个 `raw_file`：没有任何 `import_run_rows` → `waiting`；否则把每一行
+  的快照状态解析成"当下"的结果（`approved`→已录入，`error`→失败，`pending`→去
+  `change_records` 按 `row_id`+`operation='create'` 查它现在的真实状态——3.13 的待处理队列
+  可能早就批准/拒绝/撤销了它，不能永远停在录入那一刻的快照）；任意一行失败 → `has_errors`，
+  否则任意一行还在等 → `partly_entered`，否则（全部录入、零失败、零待定、至少一行）→
+  `done`。`getImportFileDetail` 额外把"已录入"的每一行解析出它现在的真实记录——复用
+  `writer/registry.ts` 的通用按实体类型查表机制（`read_<entity>` 工具用的同一套），不是
+  为"从原始文件找到它生出的记录"专门写一遍查询。`findDuplicateRawFile`/`validateUpload`
+  （类型白名单 + 20MB 上限）只服务导入页自己的上传按钮。
+- 新增 `src/tools/imports.ts` 的 `list_files_to_import` 固定工具（跟 `list_changes`
+  同一种不生成、手写的工具，因为读的不是目录实体类型）：列出还没"完成"的文件
+  （`waiting`/`partly_entered`/`has_errors`），"读取内容"复用已有的通用 `read_raw_file`，
+  不是再加一个工具。
+- `src/tools/execute.ts` 发现一个预先存在的真 bug：`read_<entity>`/`search_<entity>`/
+  `create_<entity>`/`update_<entity>` 对 `binary` 类型字段（如 `raw_file.content`）返回的
+  是裸 `Buffer`，`JSON.stringify` 会把它序列化成 `{type:'Buffer',data:[...]}` 的整数数组——
+  技术上无损但 AI 用不了，而且入口的 `coerceFieldTypes`（base64→Buffer）早就是对称处理的，
+  出口却没有对称的处理。加了 `encodeBinaryFields`，四处返回点都接上了。手动验证时又踩到
+  第二层：`'create'`/`'update'` echo 的 `record.patch` 来自 `change_records.patch`
+  （jsonb 列）——Postgres jsonb 没有二进制类型，插入一个 Buffer 会被
+  `Buffer.prototype.toJSON()` 序列化、读回来也只是普通对象 `{type:'Buffer',data:[...]}`，
+  不再是真 Buffer，`Buffer.isBuffer()` 对它恒为否。`encodeBinaryFields` 补了对这种"反序列化
+  过的 Buffer 形状"的识别，不只认真 Buffer。没有回填历史上已经写入 `change_records.patch`
+  的旧数据——那是一份审计日志的显示问题，不是业务数据本身错了。
+- 新端点（`src/index.ts`）：`GET /import/files`（列表+状态+计数）、
+  `GET /import/files/:id`（详情，含每行结果与它生出的记录）、
+  `GET /import/files/:id/content`（按 `raw_file` id 直接出原始字节，跟已有的
+  `GET /provenance/:id/file` 同一套写法，但导入页拿到的是 `raw_file` id，不一定有
+  `provenance` 行）、`POST /import/upload`（薄包装：校验类型/大小、算 sha256、查重复，
+  都通过后原样转调跟 AI 完全一样的 `create_raw_file` 工具——规则 10，不是另起一条上传专用
+  的业务逻辑）、`POST /import/files/:id/retry-row`（按存的原始 `row_data` 重新调一次
+  `batch_create`，生成一条新的 `import_run`，不是改写失败的那一条——保留完整的重试历史）。
+- 前端新增 `web/src/pages/ImportPage.tsx`：上传（隐藏的 `<input type="file">`，
+  `FileReader` 读成 base64 直接 POST 给 `/import/upload`——没有单独的 multipart 上传
+  端点）、文件列表（状态徽章+行数）、文件详情（原始文件预览 + 逐行结果表，失败行可
+  "重试"）。`web/src/api/client.ts` 新增对应的客户端函数，`DuplicateUploadError`
+  单独处理 409（`request()` 通用封装只透出 `error` 字符串，接不到 `duplicate` 这个结构化
+  字段，所以这几个上传相关函数直接用 `fetch`，不走通用封装）。`useLiveUpdates.ts` 补
+  `raw_file`→`['import','overview']` 的查询键映射。`web/src/i18n/translations.ts` 新增约
+  30 组 `import.*` 键。
+- `web/vite.config.ts` 的开发代理踩到了一个新花样的同一类老毛病（3.11/3.12/3.14/3.15）：
+  `/overview`、`/import` 这两个 API 前缀**正好**也是前端自己的页面路由名——裸路径
+  `/import`（没有子路径）被代理直接转发到后端，后端没有这条裸路由，落到生产构建的静态
+  文件兜底，开发模式下硬刷新/直接输入 `/import` 网址就看到一片空白（请求到的是旧
+  `dist/index.html`，引用的是不存在的旧哈希文件名）。手动验证时就是这么发现的。修法：
+  这两条改成带斜杠的 `/overview/`、`/import/`——真正的 API 调用永远有子路径，裸页面路径
+  不再被误伐。`/overview` 这个同类缺口是 3.15 就已经存在、这次顺手一起修的，不只是
+  `/import` 自己的。
+- `src/db/seed-noodlefan.ts` 的 `wipeTenant`：新增两张表带来新的外键（`import_runs`→
+  `raw_files`），再插两行删除，顺序放在已有的 `provenance`/`raw_files` 删除之前——跟
+  3.15 遇到的 `sessions_user_id_fkey` 是同一类问题，这次是提前预判、不是出错后再补。
+
+**测试**：`tests/import.test.ts`（9 个用例：四种文件状态的推导、`pending`→批准/拒绝后的
+状态变化、详情页解析出真实记录、`list_files_to_import` 过滤掉已完成、`content_hash` 查重、
+上传校验的单元测试）、`tests/import-endpoints.test.ts`（5 个用例：上传、按 id 取字节、
+查重复与强制上传、类型校验在工具调用前拦截、重试）、`tests/batch.test.ts`
+新增一个用例（未知 `raw_file_id` 清晰报错而不是 500）、`tests/provenance.test.ts`
+补一个断言（`create_raw_file` 自己回显的 `patch.content` 必须是 base64 字符串，不是
+序列化过的 Buffer）。`npm run typecheck`（根目录与 `web` 两份）、`npm run build`、
+全量 `npm test`（229/229；`tests/auth.test.ts` 的限流用例偶发超时是已知的并行测试抖动，
+单独跑通过，跟这次改动无关）均过。
+
+**手动验证**（开发服务器 + 真实 NoodleFan 种子数据，用设置页自己生成的 API token 当 AI 的
+身份调工具）：上传一张图片，页面显示"待读取"；用 `list_files_to_import`/`read_raw_file`/
+`batch_create`（真实 HTTP 调用，带 Bearer token，不是绕过 HTTP 直接调函数）模拟 AI 处理
+两个文件，列表页在**没有手动刷新**的情况下实时从"待读取"变成"已完成"，行数计数同步更新——
+验证了 3.12 的实时更新确实接到了这次新加的页面上；打开有错误的文件详情页，失败行显示准确
+的错误原因，点"重试"后生成新的一行、文件行数计数相应变化；上传同一个文件第二次，正确弹出
+"似乎已经上传过"提示，可以取消或坚持上传；中英文切换下文案都正确。验证后清理了测试用的 API
+token 与登录 session（`wipeTenant` 的已知缺口，3.15 就记过），重新播种 NoodleFan。
+
+**范围内留白，记到了 `plan/backlog.md` 的 Unsorted**（都不是这一项本身该解决的）：
+`content_hash` 查重只覆盖导入页自己的上传路径，AI 直接调 `create_raw_file` 不受查重保护；
+3.15 的 `getNeededAttention`/`getSystemStatus` 没有借着这次新加的真实信号去填上"导入失败
+的行"这项需要关注、把"最近接收文件"换成真正的"最近一次成功导入"——那是总览页自己的改动，
+不是导入页该顺手做的。
+
+**提交**：（本次 PR 合并后补）
 
 ---
 

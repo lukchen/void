@@ -24,8 +24,17 @@ const API_PATHS = [
   '/recipes',
   '/dishes',
   '/provenance',
-  // Item 3.15
-  '/overview',
+  // Item 3.15. Trailing slash: '/overview' bare is also this app's own
+  // Overview *page* route (Router.tsx) — without the slash, a hard
+  // reload/deep-link to that page gets proxied straight to the backend
+  // (which has no bare '/overview' route of its own and falls through to
+  // serving the production build) instead of vite transforming its own
+  // dev index.html. Every actual API call here is always a sub-path
+  // ('/overview/sales' etc.), so the slash loses nothing real.
+  '/overview/',
+  // Item 3.16: same reasoning as '/overview/' above — '/import' bare is
+  // the Import page's own route.
+  '/import/',
 ]
 
 export default defineConfig({

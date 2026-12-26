@@ -16,6 +16,12 @@ const QUERY_KEY_PREFIXES: Record<string, string[]> = {
   // attention sections within the 2s the acceptance text asks for.
   order: ['overview'],
   order_line: ['overview'],
+  // Item 3.16: a raw_file's own create (an upload) and batch_create's own
+  // notify after processing rows against it (src/tools/batch.ts) both use
+  // this entity type key — the Import page's file list and detail view
+  // key their queries off `['import', ...]`, and `lastFileReceivedAt`
+  // (3.15's System Status) off `['overview', ...]`.
+  raw_file: ['import', 'overview'],
 }
 
 function invalidateForEntityType(queryClient: ReturnType<typeof useQueryClient>, entityTypeKey: string): void {

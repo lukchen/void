@@ -22,6 +22,12 @@ export const rawFiles = pgTable('raw_files', {
   originalName: text('original_name').notNull(),
   mimeType: text('mime_type').notNull(),
   content: bytea('content').notNull(),
+  // Item 3.16: sha256 of `content`, hex-encoded — lets the Import page
+  // warn about a re-upload of the same file. Only the Import page's own
+  // upload path computes this (nullable, so a raw_file the AI creates
+  // directly via `create_raw_file` without supplying one is simply never
+  // matched against — see plan/backlog.md's Unsorted).
+  contentHash: text('content_hash'),
   // A correction never overwrites a row — it inserts a new one pointing
   // back at the row it replaces. The old row is left exactly as it was.
   supersedesId: uuid('supersedes_id'),

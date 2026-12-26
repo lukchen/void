@@ -162,6 +162,13 @@
       "when": 1798300753307,
       "tag": "0022_loose_gladiator",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798310872678,
+      "tag": "0023_lethal_fenris",
+      "breakpoints": true
     }
   ]
 }

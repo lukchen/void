@@ -175,6 +175,13 @@ describe('raw files and provenance', () => {
         received_at: new Date('2026-12-20T09:00:00Z').toISOString(),
       })) as any
       expect(rawFile.status).toBe('approved')
+      // Item 3.16: create_raw_file's own response echoes `patch.content` —
+      // `change_records.patch` is jsonb, which round-trips a Buffer through
+      // `Buffer.prototype.toJSON()` rather than keeping a real Buffer
+      // instance; without execute.ts's encodeBinaryFields this would come
+      // back as `{type:'Buffer',data:[...]}`, not the base64 string an AI
+      // caller actually sent and expects to see echoed back.
+      expect(rawFile.patch.content).toBe(photoBytes.toString('base64'))
 
       const provenanceRecord = (await executeTool(ctx, 'create_provenance', {
         source: 'raw_file',

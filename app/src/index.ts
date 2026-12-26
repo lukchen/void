@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { serveStatic } from '@hono/node-server/serve-static'
@@ -36,17 +37,27 @@ import { SalesSummaryError } from './blocks/sales.js'
 import { scaleToYield } from './blocks/yield-loss.js'
 import { Catalog } from './catalog/service.js'
 import { db, pool } from './db/client.js'
-import { dishes, recipes } from './db/schema.js'
+import { dishes, rawFiles, recipes } from './db/schema.js'
 import { env } from './env.js'
 import { listEntityRows } from './entities/service.js'
 import { runCalculationBlock, CalculationBlockError } from './features/calculation.js'
+import {
+  findDuplicateRawFile,
+  getImportFileDetail,
+  getImportFiles,
+  UploadValidationError,
+  validateUpload,
+} from './import/service.js'
 import { getDataSummary, getNeededAttention, getSystemStatus } from './overview/service.js'
 import { Provenance } from './provenance/service.js'
 import { coerceFieldTypes, executeTool, ToolError } from './tools/execute.js'
 import { generateToolDefinitions } from './tools/generate.js'
+import { executeBatchCreate } from './tools/batch.js'
 import { BATCH_CREATE_TOOL_DEFINITION } from './tools/batch.js'
 import { LIST_CHANGES_TOOL_DEFINITION } from './tools/changes.js'
+import { LIST_FILES_TO_IMPORT_TOOL_DEFINITION } from './tools/imports.js'
 import { INDEX_ENTITY_TOOL_DEFINITION, RESOLVE_ENTITY_TOOL_DEFINITION } from './tools/resolve.js'
+import { importRunRows, importRuns } from './db/import-schema.js'
 import { Writer, WriterConflictError, WriterError, requiresIndividualConfirmation } from './writer/service.js'
 import { bulkIdsInput } from './writer/schemas.js'
 import { startBoss } from './jobs/boss.js'
@@ -735,6 +746,153 @@ app.get('/overview/sales', async (c) => {
   }
 })
 
+// Item 3.16's Import page.
+app.get('/import/files', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const result = await getImportFiles(db, actor.tenantId)
+  return c.json({ result })
+})
+
+// Mirrors `GET /provenance/:id/file` but keyed by raw_file id directly —
+// the Import page has a raw_file id straight off its own file list, not
+// a provenance id (a brand-new "waiting" upload has no provenance row at
+// all yet).
+app.get('/import/files/:id/content', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const [file] = await db
+    .select()
+    .from(rawFiles)
+    .where(and(eq(rawFiles.tenantId, actor.tenantId), eq(rawFiles.id, c.req.param('id'))))
+    .limit(1)
+  if (!file) return c.json({ error: 'file not found' }, 404)
+  c.header('content-type', file.mimeType)
+  c.header('content-disposition', `inline; filename="${encodeURIComponent(file.originalName)}"`)
+  return c.body(new Uint8Array(file.content))
+})
+
+app.get('/import/files/:id', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const result = await getImportFileDetail(db, actor.tenantId, c.req.param('id'))
+  if (!result) return c.json({ error: 'file not found' }, 404)
+  return c.json({ result })
+})
+
+const uploadInput = z.object({
+  kind: z.string().min(1),
+  original_name: z.string().min(1),
+  mime_type: z.string().min(1),
+  content: z.string().min(1),
+  force: z.boolean().optional(),
+})
+
+// Deliberately a thin wrapper around the same `create_raw_file` tool the
+// AI itself uses (rule 10) — duplicate/size/type checks are a UI
+// guardrail for this upload button specifically (see
+// import/service.ts's own comment), not a change to what the generic
+// tool accepts.
+app.post('/import/upload', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const parsed = uploadInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid upload' }, 400)
+  const { kind, original_name: originalName, mime_type: mimeType, content, force } = parsed.data
+
+  let buffer: Buffer
+  try {
+    buffer = Buffer.from(content, 'base64')
+  } catch {
+    return c.json({ error: '"content" is not valid base64' }, 400)
+  }
+  try {
+    validateUpload(mimeType, buffer.length)
+  } catch (error) {
+    if (error instanceof UploadValidationError) return c.json({ error: error.message }, 400)
+    throw error
+  }
+
+  const contentHash = createHash('sha256').update(buffer).digest('hex')
+  if (!force) {
+    const duplicate = await findDuplicateRawFile(db, actor.tenantId, contentHash)
+    if (duplicate) return c.json({ error: 'duplicate', duplicate }, 409)
+  }
+
+  const catalog = new Catalog(db, actor.tenantId)
+  try {
+    const result = await executeTool(
+      { db, pool, tenantId: actor.tenantId, catalog, actorId: actorId(actor) },
+      'create_raw_file',
+      { kind, original_name: originalName, mime_type: mimeType, content, content_hash: contentHash },
+    )
+    return c.json({ result })
+  } catch (error) {
+    if (error instanceof ToolError) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
+
+const retryRowInput = z.object({ import_run_row_id: z.string().uuid() })
+
+// Resubmits one failed row's originally-stored data through batch_create
+// again (a new import_run, not a mutation of the failed one — rule 9's
+// "every write is reversible" spirit extends to "every attempt stays on
+// the record", not just approved writes).
+app.post('/import/files/:id/retry-row', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const parsed = retryRowInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
+
+  const [row] = await db
+    .select({
+      status: importRunRows.status,
+      rowData: importRunRows.rowData,
+      entityTypeKey: importRuns.entityTypeKey,
+      rawFileId: importRuns.rawFileId,
+    })
+    .from(importRunRows)
+    .innerJoin(importRuns, eq(importRunRows.importRunId, importRuns.id))
+    .where(and(eq(importRunRows.tenantId, actor.tenantId), eq(importRunRows.id, parsed.data.import_run_row_id)))
+    .limit(1)
+  if (!row) return c.json({ error: 'import row not found' }, 404)
+  if (row.status !== 'error') return c.json({ error: 'only a failed row can be retried' }, 400)
+  if (row.rawFileId !== c.req.param('id')) return c.json({ error: 'import row does not belong to this file' }, 400)
+
+  const catalog = new Catalog(db, actor.tenantId)
+  try {
+    const result = await executeBatchCreate(
+      { db, pool, tenantId: actor.tenantId, catalog, actorId: actorId(actor) },
+      { entity_type_key: row.entityTypeKey, raw_file_id: row.rawFileId, rows: [row.rowData as Record<string, unknown>] },
+    )
+    return c.json({ result })
+  } catch (error) {
+    if (error instanceof ToolError) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
+
 // Item 1.8: tool definitions generated from the catalog at request time,
 // not hand-written per entity type (rule 2, rule 3) — registering a new
 // entity type (1.2) makes new tools appear here with no code change.
@@ -757,6 +915,7 @@ app.get('/tools', async (c) => {
       RESOLVE_ENTITY_TOOL_DEFINITION,
       INDEX_ENTITY_TOOL_DEFINITION,
       LIST_CHANGES_TOOL_DEFINITION,
+      LIST_FILES_TO_IMPORT_TOOL_DEFINITION,
     ],
   })
 })

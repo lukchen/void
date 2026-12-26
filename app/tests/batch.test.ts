@@ -171,4 +171,19 @@ describe('batch ingestion (item 3.2)', () => {
       executeTool(ctx, 'batch_create', { entity_type_key: 'equipment', rows: [{ name: 'x' }] }),
     ).rejects.toThrow()
   })
+
+  // Item 3.16: a raw_file_id that doesn't exist (a stale id, a typo, a
+  // different tenant's id) must surface as a clean tool error, not an
+  // uncaught Postgres foreign-key violation (500).
+  test('rejects a batch given an unknown raw_file_id with a clean error', async () => {
+    const { ctx } = await setUpTenant()
+
+    await expect(
+      executeTool(ctx, 'batch_create', {
+        entity_type_key: 'ingredient',
+        raw_file_id: '00000000-0000-0000-0000-000000000000',
+        rows: [{ name_zh: '食材', name_en: 'ingredient', base_unit: 'g' }],
+      }),
+    ).rejects.toThrow(/no raw_file/)
+  })
 })

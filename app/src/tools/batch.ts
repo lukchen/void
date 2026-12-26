@@ -1,4 +1,8 @@
+import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { importRunRows, importRuns } from '../db/import-schema.js'
+import { rawFiles } from '../db/schema.js'
+import { notifyChange } from '../events/notify.js'
 import { Writer, WriterError } from '../writer/service.js'
 import { writeRegistry } from '../writer/registry.js'
 import {
@@ -68,6 +72,32 @@ export async function executeBatchCreate(ctx: ToolContext, input: Record<string,
 
   const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
 
+  // Item 3.16: only a batch tied to a raw_file is an "import" the Import
+  // page needs to show a status for — a batch with no raw_file_id has no
+  // file to attach this bookkeeping to. Not routed through Writer (see
+  // import-schema.ts's own comment) — a plain insert, same tier as
+  // change_records itself.
+  let importRunId: string | undefined
+  if (parsed.raw_file_id) {
+    const [rawFile] = await ctx.db
+      .select({ id: rawFiles.id })
+      .from(rawFiles)
+      .where(and(eq(rawFiles.tenantId, ctx.tenantId), eq(rawFiles.id, parsed.raw_file_id)))
+      .limit(1)
+    if (!rawFile) throw new ToolError(`no raw_file "${parsed.raw_file_id}" for this business`)
+
+    const [run] = await ctx.db
+      .insert(importRuns)
+      .values({
+        tenantId: ctx.tenantId,
+        rawFileId: parsed.raw_file_id,
+        entityTypeKey,
+        proposedBy: ctx.actorId ?? 'ai',
+      })
+      .returning()
+    importRunId = run?.id
+  }
+
   const results: BatchRowResult[] = []
   for (let index = 0; index < parsed.rows.length; index++) {
     const row = parsed.rows[index] as Record<string, unknown>
@@ -106,6 +136,24 @@ export async function executeBatchCreate(ctx: ToolContext, input: Record<string,
       const message = error instanceof WriterError || error instanceof Error ? error.message : String(error)
       results.push({ index, status: 'error', error: message })
     }
+  }
+
+  if (importRunId) {
+    await ctx.db.insert(importRunRows).values(
+      results.map((result) => ({
+        tenantId: ctx.tenantId,
+        importRunId: importRunId as string,
+        rowIndex: result.index,
+        status: result.status,
+        rowId: result.rowId ?? null,
+        rowData: parsed.rows[result.index] as Record<string, unknown>,
+        error: result.error ?? null,
+      })),
+    )
+    // Item 3.12-style live update: one notify per batch (not per row) —
+    // the Import page's file list just needs to know "this raw_file's
+    // status may have changed", not which row changed.
+    await notifyChange(ctx.db, { tenantId: ctx.tenantId, entityTypeKey: 'raw_file', operation: 'update' })
   }
   return results
 }

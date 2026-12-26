@@ -799,7 +799,7 @@ page of zeros.
 
 ---
 
-## 3.16 — Import page · `in progress`
+## 3.16 — Import page · `in review`
 
 Void does not read files itself in this stage; the user's own AI does, whatever the
 format (see the top of Stage 3). Files arrive either from this page or from that session via
@@ -924,8 +924,21 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   3.15's needed-attention design wanted an "imports with failed rows" check; with no real
   signal to back it, that check was left out of `getNeededAttention` entirely (not faked),
   and System Status reports an honest `lastFileReceivedAt` ("last file received") instead of
-  a claimed "last successful import". Revisit once item 3.16 (Import page) defines what
-  success/failure actually means for a raw file.
+  a claimed "last successful import". **Resolved by item 3.16**: `import_runs`/
+  `import_run_rows` (`src/db/import-schema.ts`) plus `src/import/service.ts`'s
+  `getImportFiles` now derive a real per-file status (waiting/partly_entered/done/
+  has_errors). `src/overview/service.ts`'s `getNeededAttention`/`getSystemStatus` were
+  deliberately left unchanged in 3.16 (out of that item's own scope) — wiring an "imports
+  with failed rows" needed-attention check and a real "last successful import" into the
+  Overview page, now that the signal exists, is a small follow-up, not done here.
+- Item 3.16's upload-time duplicate detection (`raw_files.content_hash`) is computed and
+  checked only by the Import page's own upload code path (`POST /import/upload`), not
+  generically in the Writer/catalog layer — deliberate, since rule 4 says raw files "accept
+  anything" and an AI calling `create_raw_file` directly must stay unrestricted. A raw file
+  the AI creates without supplying `content_hash` simply isn't duplicate-checked. If this
+  turns out to matter in practice, the fix is computing the hash server-side on every
+  `create_raw_file` call rather than trusting the caller to supply it — a behavior change
+  for the generic tool, not a one-line addition to 3.16.
 - `src/overview/service.ts`'s `getNeededAttention` can't deep-link "unmatched order lines" to
   just the unmatched ones — the generic entity list (`GET /entities/:entityTypeKey`, used by
   `DataPage.tsx`) only supports exact-match filters (`listEntityRows`), and "unmatched" means
