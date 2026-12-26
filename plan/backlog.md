@@ -799,7 +799,7 @@ page of zeros.
 
 ---
 
-## 3.16 — Import page · `todo`
+## 3.16 — Import page · `in progress`
 
 Void does not read files itself in this stage; the user's own AI does, whatever the
 format (see the top of Stage 3). Files arrive either from this page or from that session via
