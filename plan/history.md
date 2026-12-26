@@ -16,6 +16,60 @@
 
 ---
 
+## 2026-12-26 — 3.12：实时更新
+
+**改了什么**：
+
+- 一条 Postgres 频道 `void_events`（`src/events/notify.ts`）承载所有租户、所有实体类型的变更
+  通知——`LISTEN`/`NOTIFY` 本身不分频道作用域，过滤放在服务端做（见下）。payload 只装
+  id：`{tenantId, entityTypeKey, operation}`，从不带业务值（比如改了价格，频道上只看得到
+  "dish 变了"，看不到新价格是多少）。
+- "notify 和写操作同一个事务"——`Writer.apply`/`Writer.remove`（`writer/service.ts`）原来是
+  裸的 insert/update，现在包进 `db.transaction`，写完表立刻在同一事务里 `pg_notify`；两者
+  要么一起提交，要么一起回滚，不会出现"写操作没提交，但浏览器已经被告知要去 refetch"。
+- 图层（`graph/service.ts`）一直绕过 Writer（不在 `writeRegistry` 里），所以自己单独补了同样
+  的"同一事务"处理——从 `pool.connect()` 取一个连接，手动 `BEGIN`/`COMMIT`/`ROLLBACK`，把
+  insert/update 和 pg_notify 捆在一起，`createNode`/`createEdge`/`updateNode` 都补了。
+- `src/events/listener.ts`：一个常驻进程里独一份的 `ChangeListener`，专门开一个不进连接池
+  的 `pg.Client` 来 `LISTEN`（拿去做 `LISTEN` 的连接不能再还回池里复用）。断线（网络抖动或
+  数据库本身重启）自动按固定间隔重连；单例写法照抄 `jobs/boss.ts` 的 `startBoss`/`stopBoss`
+  ——幂等，HTTP 服务器和测试都能调用而不会重复启动。
+- `src/events/hub.ts`：`ChangeListener` 和多个浏览器连接之间的中间层，按租户订阅。同一
+  `(tenantId, entityTypeKey)` 在一个合并窗口（默认 150ms）内的多次变更只广播一次
+  "changed"——不这样做的话，3.2 的批量录入工具一次插几十行，会在浏览器那边炸出几十次
+  refetch。`ChangeListener` 自己的 `disconnected`/`connected` 事件会让 hub 分别广播全局的
+  "offline"/"resync"：监听连接掉线时告诉所有浏览器"不是实时的了"，重连后告诉它们"全量
+  refetch 一次"——NOTIFY 本身没有重放能力，断线期间错过的通知没法补发，"恢复后不丢任何
+  东西"靠的是重连必做一次全量 refetch，而不是靠记住漏了什么。
+- `GET /events`（`src/index.ts`）：按租户的 SSE 端点。浏览器原生 `EventSource` 既不能设
+  `Authorization`，也不能设自定义 header（包括 `x-tenant-id`），所以这里绕开了
+  `requireActor`/`resolveActor`，直接读 session cookie，租户 id 从查询参数拿，再对着
+  `memberships` 表核对——跟 `requireActor` 核对的是同一张表，只是入口不同。用
+  `hono/streaming` 的 `streamSSE`，每 15 秒发一次 `ping` 注释防止代理（包括 Vite 的开发代
+  理）把它当空闲连接断掉。
+- 前端 `useLiveUpdates`（`web/src/events/useLiveUpdates.ts`）：每个租户一条 `EventSource`。
+  "changed" 事件按 `entityTypeKey` 查一张小映射表决定要 invalidate 哪个 react-query key
+  前缀（目前只有 `store`→`stores`，因为大多数列表页还没做，3.14 之后会继续往这张表里加）；
+  查不到映射的实体类型，直接 invalidate 全部查询——范围比严格必要的大，但目前缓存的东西还
+  很少，代价很小，换来的是"不会漏发"。每次连接或重连（含首次连接）都做一次全量
+  invalidate，"resync"/"offline" 事件也分别触发全量 invalidate / 切到"未连接"提示。
+  `NavShell.tsx` 顶部加了 `.shell-not-live` 提示条，接的就是这个 hook 的 `live` 状态。
+- 开发环境的 Vite 代理列表（`web/vite.config.ts`）补上了 `/events`——跟 3.11 发现的
+  `/businesses` 漏加是同一类疏忽，这次提前查了一遍清单。
+- 测试：`tests/live-updates.test.ts` 五个用例，不经过真正的 SSE/HTTP 往返（避免测试依赖
+  `streamSSE` 内部 15 秒心跳定时器），直接测 `ChangeListener`+`EventHub`+`Writer`/`GraphLayer`
+  这条链路本身：同租户的 Writer 写操作能收到通知、另一租户收不到；20 个并发写操作合并成 1
+  次广播（用更大的合并窗口让这条断言在 CI 负载下仍然确定性成立，而不是依赖 150ms 这个生产
+  参数本身）；图层的写操作也会通知；真的把 LISTEN 连接的后端进程 kill 掉
+  （`pg_terminate_backend`）能观察到 "offline" 然后 "connected" 后的 "resync"；`GET /events`
+  的 401/400/403/200 四种情况。手动开两个浏览器标签验证：标签 A 新建门店，标签 B 的门店列表
+  不刷新页面就实时出现新门店；手动触发后端进程重启（`tsx watch` 检测到文件改动后原地重启），
+  确认连接能自动恢复。
+
+**提交**：（PR 合并后补）
+
+---
+
 ## 2026-12-26 — 3.11：商户、门店与成员管理
 
 **改了什么**：

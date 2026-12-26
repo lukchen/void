@@ -4,6 +4,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
+import { streamSSE } from 'hono/streaming'
 import { actorId, AuthError, resolveActor, requireOwner, SESSION_COOKIE_NAME, type Actor } from './auth/actor.js'
 import { clearLoginAttempts, isLoginRateLimited, recordFailedLogin } from './auth/rate-limit.js'
 import { createApiTokenInput, loginInput, setLocaleInput } from './auth/schemas.js'
@@ -39,6 +40,8 @@ import { INDEX_ENTITY_TOOL_DEFINITION, RESOLVE_ENTITY_TOOL_DEFINITION } from './
 import { Writer, WriterError } from './writer/service.js'
 import { startBoss } from './jobs/boss.js'
 import { registerTriggerWorker } from './jobs/triggers.js'
+import { getEventHub } from './events/hub.js'
+import { startEventListener } from './events/listener.js'
 
 export const app = new Hono()
 
@@ -399,6 +402,56 @@ app.post('/tools/:name', async (c) => {
   }
 })
 
+// Item 3.12: one process-wide ChangeListener, started on the first SSE
+// connection rather than at import time — most test files import `app`
+// without ever touching `/events`, and shouldn't each open a LISTEN
+// connection as a side effect of that import.
+let eventListenerPromise: ReturnType<typeof startEventListener> | null = null
+function ensureEventListener() {
+  if (!eventListenerPromise) eventListenerPromise = startEventListener()
+  return eventListenerPromise
+}
+
+// Item 3.12: "whoever makes a change... open pages reflect it by
+// themselves" over Server-Sent Events. `EventSource` (the browser API
+// this feeds) can't set an `Authorization` header or `x-tenant-id` — the
+// usual requireActor/resolveActor pair doesn't apply here, so this reads
+// the session cookie directly and takes the tenant from a query param,
+// checked against the same `memberships` table requireActor would check.
+app.get('/events', async (c) => {
+  const sessionToken = getCookie(c, SESSION_COOKIE_NAME)
+  if (!sessionToken) return c.json({ error: 'no session' }, 401)
+  const user = await resolveSession(db, sessionToken)
+  if (!user) return c.json({ error: 'session expired or invalid' }, 401)
+
+  const tenantId = c.req.query('tenantId')
+  if (!tenantId) return c.json({ error: '"tenantId" query param is required' }, 400)
+
+  const memberships = await listMembershipsFor(db, user.userId)
+  if (!memberships.some((m) => m.tenantId === tenantId)) {
+    return c.json({ error: 'not a member of this business' }, 403)
+  }
+
+  const listener = await ensureEventListener()
+  const hub = getEventHub(listener)
+
+  return streamSSE(c, async (stream) => {
+    const unsubscribe = hub.subscribe(tenantId, (eventName, data) =>
+      stream.writeSSE({ event: eventName, data: JSON.stringify(data) }),
+    )
+    stream.onAbort(() => unsubscribe())
+
+    // A periodic comment keeps intermediary proxies (and the Vite dev
+    // proxy) from treating this as an idle connection and closing it;
+    // `stream.aborted` becomes true the moment the browser disconnects,
+    // ending this loop and running the onAbort unsubscribe above.
+    while (!stream.aborted) {
+      await stream.sleep(15000)
+      if (!stream.aborted) await stream.writeSSE({ event: 'ping', data: '' })
+    }
+  })
+})
+
 // Item 3.10: "served by the same Hono process in production" — the web
 // app is built separately (`npm run build`) into `web/dist`; registered
 // after every API route above, so nothing here can shadow them. Absent
@@ -429,4 +482,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const boss = await startBoss()
   await registerTriggerWorker(boss)
   console.log('trigger worker started')
+
+  // Item 3.12: started at boot rather than waiting for the first `GET
+  // /events` connection, so the LISTEN connection is already live (and
+  // its own reconnect loop already running) before any browser asks.
+  await ensureEventListener()
+  console.log('event listener started')
 }

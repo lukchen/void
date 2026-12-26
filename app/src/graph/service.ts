@@ -1,5 +1,6 @@
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { catalogKey } from '../catalog/schemas.js'
+import { notifyChangeRaw } from '../events/notify.js'
 
 export interface GraphNode {
   nodeId: string
@@ -25,12 +26,34 @@ export class GraphLayer {
     private readonly tenantId: string,
   ) {}
 
+  // Item 3.12: the graph layer bypasses the Writer entirely (it isn't in
+  // writeRegistry), so it has to do its own "same transaction as the
+  // write" — a client checked out from the pool, not a bare
+  // `pool.query`, so the insert/update and the pg_notify commit or roll
+  // back together.
+  private async withTransaction(fn: (client: PoolClient) => Promise<void>): Promise<void> {
+    const client = await this.pool.connect()
+    try {
+      await client.query('BEGIN')
+      await fn(client)
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK')
+      throw error
+    } finally {
+      client.release()
+    }
+  }
+
   async createNode(label: string, nodeId: string, properties: Record<string, unknown> = {}): Promise<void> {
     assertSafeLabel(label)
-    await this.pool.query(
-      `INSERT INTO graph_nodes (node_id, tenant_id, label, properties) VALUES ($1, $2, $3, $4)`,
-      [nodeId, this.tenantId, label, JSON.stringify(properties)],
-    )
+    await this.withTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO graph_nodes (node_id, tenant_id, label, properties) VALUES ($1, $2, $3, $4)`,
+        [nodeId, this.tenantId, label, JSON.stringify(properties)],
+      )
+      await notifyChangeRaw(client, { tenantId: this.tenantId, entityTypeKey: label, operation: 'create' })
+    })
   }
 
   async createEdge(
@@ -40,23 +63,34 @@ export class GraphLayer {
     properties: Record<string, unknown> = {},
   ): Promise<void> {
     assertSafeLabel(label)
-    await this.pool.query(
-      `INSERT INTO graph_edges (tenant_id, label, from_node_id, to_node_id, properties)
-       SELECT $1, $2, $3, $4, $5
-       WHERE EXISTS (SELECT 1 FROM graph_nodes WHERE node_id = $3 AND tenant_id = $1)
-         AND EXISTS (SELECT 1 FROM graph_nodes WHERE node_id = $4 AND tenant_id = $1)`,
-      [this.tenantId, label, fromNodeId, toNodeId, JSON.stringify(properties)],
-    )
+    await this.withTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO graph_edges (tenant_id, label, from_node_id, to_node_id, properties)
+         SELECT $1, $2, $3, $4, $5
+         WHERE EXISTS (SELECT 1 FROM graph_nodes WHERE node_id = $3 AND tenant_id = $1)
+           AND EXISTS (SELECT 1 FROM graph_nodes WHERE node_id = $4 AND tenant_id = $1)`,
+        [this.tenantId, label, fromNodeId, toNodeId, JSON.stringify(properties)],
+      )
+      await notifyChangeRaw(client, { tenantId: this.tenantId, entityTypeKey: label, operation: 'create_edge' })
+    })
   }
 
   async updateNode(nodeId: string, properties: Record<string, unknown>): Promise<void> {
     const keys = Object.keys(properties)
     if (keys.length === 0) return
     for (const key of keys) catalogKey.parse(key)
-    await this.pool.query(
-      `UPDATE graph_nodes SET properties = properties || $1::jsonb WHERE node_id = $2 AND tenant_id = $3`,
-      [JSON.stringify(properties), nodeId, this.tenantId],
-    )
+    const node = await this.getNode(nodeId)
+    await this.withTransaction(async (client) => {
+      await client.query(
+        `UPDATE graph_nodes SET properties = properties || $1::jsonb WHERE node_id = $2 AND tenant_id = $3`,
+        [JSON.stringify(properties), nodeId, this.tenantId],
+      )
+      await notifyChangeRaw(client, {
+        tenantId: this.tenantId,
+        entityTypeKey: node?.label ?? nodeId,
+        operation: 'update',
+      })
+    })
   }
 
   async getNode(nodeId: string): Promise<GraphNode | null> {

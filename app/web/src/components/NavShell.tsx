@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 import { useAuth } from '../auth/AuthContext.js'
+import { useBusinessStore } from '../business/BusinessStoreContext.js'
+import { useLiveUpdates } from '../events/useLiveUpdates.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import type { TranslationKey } from '../i18n/translations.js'
 import { useRouter, type Page } from '../router/Router.js'
@@ -17,9 +19,12 @@ export function NavShell({ children }: { children: ReactNode }) {
   const { page, navigate } = useRouter()
   const { t } = useLocale()
   const { logout } = useAuth()
+  const { tenantId } = useBusinessStore()
+  const { live } = useLiveUpdates(tenantId)
 
   return (
     <div className="shell">
+      {!live && <div className="shell-not-live">{t('nav.notLive')}</div>}
       <header className="shell-header">
         <div className="shell-brand">{t('app.title')}</div>
         <nav className="shell-nav" aria-label="primary">
