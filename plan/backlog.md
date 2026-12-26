@@ -749,7 +749,7 @@ history shows both events. Undoing an old change after a newer one reports a con
 
 ---
 
-## 3.14 — Browse and edit data · `in review`
+## 3.14 — Browse and edit data · `done`
 
 - List pages for ingredients, suppliers, quotes, recipes, dishes and prices, channels, orders
   and expenses: search, filter, sort, pagination
