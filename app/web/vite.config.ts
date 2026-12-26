@@ -18,6 +18,12 @@ const API_PATHS = [
   '/business',
   '/members',
   '/events',
+  // Item 3.14
+  '/catalog',
+  '/entities',
+  '/recipes',
+  '/dishes',
+  '/provenance',
 ]
 
 export default defineConfig({

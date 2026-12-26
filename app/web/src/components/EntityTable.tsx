@@ -1,0 +1,124 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { listEntities, type EntityFieldDef, type EntityTypeDef } from '../api/client.js'
+import { useBusinessStore } from '../business/BusinessStoreContext.js'
+import { useLocale } from '../i18n/LocaleContext.js'
+import { localized, toCamel } from '../pages/data/shared.js'
+
+const PAGE_SIZE = 20
+
+const LIST_COLUMN_TYPES = new Set<EntityFieldDef['type']>(['string', 'number', 'date', 'boolean', 'ref'])
+
+// Item 3.14: "lists... generated from the catalog so a newly registered
+// entity type gets a usable page with no code change" (rules 3, 10) —
+// this is that generic list: searchable (partial match, both languages,
+// via the new human-facing /entities endpoint), sortable, paginated.
+export function EntityTable({
+  entityType,
+  filters,
+  onSelectRow,
+}: {
+  entityType: EntityTypeDef
+  filters?: Record<string, string>
+  onSelectRow: (id: string) => void
+}) {
+  const { t, locale } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const [query, setQuery] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [sort, setSort] = useState<string | undefined>(undefined)
+  const [order, setOrder] = useState<'asc' | 'desc'>('asc')
+
+  const columns = entityType.fields.filter((f) => LIST_COLUMN_TYPES.has(f.type)).slice(0, 6)
+
+  const listQuery = useQuery({
+    queryKey: ['entities', tenantId, entityType.key, query, offset, sort, order, filters],
+    queryFn: () => listEntities(tenantId, entityType.key, { query: query || undefined, limit: PAGE_SIZE, offset, sort, order, filters }),
+  })
+  const rows = listQuery.data?.rows ?? []
+  const total = listQuery.data?.total ?? 0
+  const page = Math.floor(offset / PAGE_SIZE) + 1
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+
+  const onSort = (fieldKey: string) => {
+    if (sort === fieldKey) setOrder(order === 'asc' ? 'desc' : 'asc')
+    else {
+      setSort(fieldKey)
+      setOrder('asc')
+    }
+    setOffset(0)
+  }
+
+  return (
+    <div className="data-table-wrap">
+      <input
+        type="search"
+        className="data-search"
+        placeholder={t('data.search')}
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          setOffset(0)
+        }}
+      />
+
+      {rows.length === 0 && !listQuery.isPending && <p>{t('data.noResults')}</p>}
+
+      {rows.length > 0 && (
+        <table className="settings-table">
+          <thead>
+            <tr>
+              {columns.map((field) => (
+                <th key={field.key}>
+                  <button type="button" className="data-sort-button" onClick={() => onSort(field.key)}>
+                    {localized(field.name, locale)}
+                    {sort === field.key && (order === 'asc' ? ' ▲' : ' ▼')}
+                  </button>
+                </th>
+              ))}
+              <th>{t('data.column.actions')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const id = String(row.id)
+              return (
+                <tr key={id}>
+                  {columns.map((field) => (
+                    <td key={field.key}>{formatCellValue(row[toCamel(field.key)])}</td>
+                  ))}
+                  <td>
+                    <button type="button" onClick={() => onSelectRow(id)}>
+                      {t('data.view')}
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
+
+      <div className="data-pagination">
+        <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+          {t('data.pagination.prev')}
+        </button>
+        <span>
+          {t('data.pagination.total')} {total} {t('data.pagination.rows')} · {page} {t('data.pagination.pageOf')} {totalPages}
+        </span>
+        <button type="button" disabled={offset + PAGE_SIZE >= total} onClick={() => setOffset(offset + PAGE_SIZE)}>
+          {t('data.pagination.next')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function formatCellValue(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'boolean') return value ? '✓' : ''
+  if (Array.isArray(value)) return value.join(', ')
+  if (value instanceof Date) return value.toLocaleDateString()
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) return new Date(value).toLocaleDateString()
+  return String(value)
+}

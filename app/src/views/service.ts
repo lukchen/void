@@ -79,15 +79,24 @@ export async function executeView(db: Database, tenantId: string, key: string): 
   }
   const rows: Record<string, unknown>[] = await query
 
+  // Item 3.14: "a dish whose cost cannot be computed says which ingredient
+  // has no quote... `executeView` must report per row instead" of one bad
+  // row (e.g. a missing quote) failing the entire list. A calculation's
+  // error becomes a sentinel `_error` field on that row alone — every
+  // other row still gets its real calculated values.
   const results: Record<string, unknown>[] = []
   for (const row of rows) {
     const output: Record<string, unknown> = {}
     for (const fieldKey of fields) output[fieldKey] = row[fieldKey]
 
-    for (const calc of calculations) {
-      const params = { ...calc.static_params, [calc.row_param]: row[calc.row_field] }
-      const result = (await runCalculationBlock(db, tenantId, calc.block_key, params)) as Record<string, unknown>
-      output[calc.output_key] = result[calc.result_field]
+    try {
+      for (const calc of calculations) {
+        const params = { ...calc.static_params, [calc.row_param]: row[calc.row_field] }
+        const result = (await runCalculationBlock(db, tenantId, calc.block_key, params)) as Record<string, unknown>
+        output[calc.output_key] = result[calc.result_field]
+      }
+    } catch (error) {
+      output._error = error instanceof Error ? error.message : String(error)
     }
 
     results.push(output)

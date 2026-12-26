@@ -749,7 +749,7 @@ history shows both events. Undoing an old change after a newer one reports a con
 
 ---
 
-## 3.14 — Browse and edit data · `in progress`
+## 3.14 — Browse and edit data · `in review`
 
 - List pages for ingredients, suppliers, quotes, recipes, dishes and prices, channels, orders
   and expenses: search, filter, sort, pagination
@@ -896,3 +896,26 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   provenance is only ever the provenance of the *row* it touches, not the change event
   itself. Found while implementing 3.13; not fixed there since it's a schema decision, not
   a one-line addition to that item.
+- `ingredient.allergens` is catalog-typed `'string'` (`core-entities.ts`) but its real column
+  is a Postgres `text[]` array (`core-schema.ts`). Worked around generically in item 3.14's
+  edit form (detect any array-valued field at runtime, edit it as a comma-separated list) so
+  nothing corrupts, but the catalog's field-type enum has no `'array'` type to describe this
+  precisely — the AI tools and any future generic UI still see `'string'`. Needs either an
+  `'array'` catalog field type or an explicit `itemType` modifier. Found while manually
+  testing 3.14; not fixed at the catalog level there since it's a schema decision affecting
+  every entity type, not a one-line fix for this one field.
+- `wipeTenant` (already flagged above for `catalog_unit_conversions` etc.) also leaves behind
+  `sessions` rows for the seed tenant's own users: re-running `npm run seed` after logging in
+  through the UI fails `memberships_user_id_fkey` / a session FK, because the user row it
+  tries to delete still has an active session. Hit twice this session (3.14's manual UI
+  verification) and worked around by deleting the stray `sessions` rows by hand before
+  re-seeding. `wipeTenant` should delete `sessions` (and check for `api_tokens`) scoped to
+  the tenant's users before deleting the users themselves.
+- `src/db/seed-noodlefan.ts` never calls `registerUnitConversion`, so neither fixture dish's
+  cost can actually be computed against the seeded quotes: `招牌江西炒年糕`'s 年糕 and
+  `台北卤肉饭`'s 五花肉 are both quoted in `lb` while their recipes use `g`, and
+  `calculateCost` throws "no conversion path from g to lb" for each. Found while manually
+  verifying item 3.14's dish cost breakdown (a good demonstration that one dish's failure
+  doesn't hide the other — just not the "missing quote" case the acceptance text describes).
+  Not fixed here: picking which conversions to seed is a data decision, and this sits next to
+  the already-logged missing-quote-lines gap above, not a replacement for it.

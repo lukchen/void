@@ -317,3 +317,181 @@ export async function getChangeHistory(tenantId: string, entityTypeKey: string, 
   )
   return result
 }
+
+// Item 3.14: "browse and edit data". A field's shape, straight off the
+// catalog (rules 3, 10) — the same shape GET /catalog/entity-types and
+// Catalog.getEntityType return server-side — is everything the generic
+// table/form need to render and validate a newly registered entity type
+// with no frontend code change.
+export interface BilingualText {
+  zh?: string
+  en?: string
+}
+
+export interface EntityFieldDef {
+  key: string
+  type: 'string' | 'number' | 'date' | 'boolean' | 'ref' | 'json' | 'binary'
+  unitKey?: string
+  refEntityTypeKey?: string
+  required: boolean
+  riskTier: 'auto' | 'confirm'
+  name: BilingualText
+  description: Partial<BilingualText>
+}
+
+export interface EntityTypeDef {
+  key: string
+  name: BilingualText
+  description: Partial<BilingualText>
+  createRiskTier: 'auto' | 'confirm'
+  fields: EntityFieldDef[]
+}
+
+export async function listEntityTypeDefs(tenantId: string): Promise<EntityTypeDef[]> {
+  const { result } = await request<{ result: EntityTypeDef[] }>('/catalog/entity-types', {
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
+export interface ListEntitiesOptions {
+  query?: string
+  limit?: number
+  offset?: number
+  sort?: string
+  order?: 'asc' | 'desc'
+  filters?: Record<string, string>
+}
+
+export interface ListEntitiesResult {
+  rows: Record<string, unknown>[]
+  total: number
+}
+
+// The human-facing counterpart to search_<entity> (partial match, real
+// pagination) — search_<entity> itself keeps its exact-match/100-cap
+// contract (entities/service.ts).
+export async function listEntities(tenantId: string, entityTypeKey: string, options: ListEntitiesOptions = {}): Promise<ListEntitiesResult> {
+  const params = new URLSearchParams()
+  if (options.query) params.set('q', options.query)
+  params.set('limit', String(options.limit ?? 50))
+  params.set('offset', String(options.offset ?? 0))
+  if (options.sort) params.set('sort', options.sort)
+  if (options.order) params.set('order', options.order)
+  for (const [key, value] of Object.entries(options.filters ?? {})) params.set(key, value)
+
+  const { result, total } = await request<{ result: Record<string, unknown>[]; total: number }>(
+    `/entities/${encodeURIComponent(entityTypeKey)}?${params.toString()}`,
+    { headers: { 'x-tenant-id': tenantId } },
+  )
+  return { rows: result, total }
+}
+
+export async function readEntityRow(tenantId: string, entityTypeKey: string, id: string): Promise<Record<string, unknown> | null> {
+  const { result } = await request<{ result: Record<string, unknown> | null }>(`/tools/read_${entityTypeKey}`, {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+    body: JSON.stringify({ id }),
+  })
+  return result
+}
+
+// Create/edit forms submit through the same generated create_<entity>/
+// update_<entity> tools the AI uses (rule 10) — no parallel write path.
+export async function createEntityRow(tenantId: string, entityTypeKey: string, patch: Record<string, unknown>): Promise<{ rowId: string; status: string }> {
+  const { result } = await request<{ result: { rowId: string; status: string } }>(`/tools/create_${entityTypeKey}`, {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+    body: JSON.stringify(patch),
+  })
+  return result
+}
+
+export async function updateEntityRow(
+  tenantId: string,
+  entityTypeKey: string,
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<{ rowId: string; status: string }> {
+  const { result } = await request<{ result: { rowId: string; status: string } }>(`/tools/update_${entityTypeKey}`, {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+    body: JSON.stringify({ id, ...patch }),
+  })
+  return result
+}
+
+export interface ExpandedLine {
+  ingredientId: string
+  quantity: string
+  unit: string
+}
+
+// Item 2.3's scaleToYield, for the Recipe detail page's scale-to-quantity
+// control — a View can't carry this shape (one scalar result per row).
+export async function scaleRecipe(tenantId: string, recipeId: string, quantity: string, unit: string): Promise<ExpandedLine[]> {
+  const { result } = await request<{ result: ExpandedLine[] }>(
+    `/recipes/${recipeId}/scale?quantity=${encodeURIComponent(quantity)}&unit=${encodeURIComponent(unit)}`,
+    { headers: { 'x-tenant-id': tenantId } },
+  )
+  return result
+}
+
+export interface CostLine {
+  ingredientId: string
+  quantity: string
+  unit: string
+  quoteId: string
+  quoteUnit: string
+  pricePerUnit: string
+  lineCost: string
+}
+
+export interface CostResult {
+  totalCost: string
+  lines: CostLine[]
+}
+
+// Item 2.4's calculateCost, for the Dish detail page's line-by-line cost
+// breakdown. Throws ApiError with status 422 when an ingredient has no
+// preferred quote — the error message names which one.
+export async function getDishCost(tenantId: string, dishId: string, quantity?: string, unit?: string): Promise<CostResult> {
+  const params = quantity && unit ? `?quantity=${encodeURIComponent(quantity)}&unit=${encodeURIComponent(unit)}` : ''
+  const { result } = await request<{ result: CostResult }>(`/dishes/${dishId}/cost${params}`, {
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
+export interface ResolvedProvenance {
+  source: 'raw_file' | 'manual'
+  rawFile?: { id: string; kind: string; originalName: string; mimeType: string; receivedAt: string }
+  locator?: string
+  enteredBy?: string
+  enteredAt: string
+  note?: string
+}
+
+export async function getProvenance(tenantId: string, provenanceId: string): Promise<ResolvedProvenance> {
+  const { result } = await request<{ result: ResolvedProvenance }>(`/provenance/${provenanceId}`, {
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
+// Fetched as a Blob (not a plain <a href>/<img src>) because the route
+// needs the x-tenant-id header and the session cookie, neither of which
+// a plain link can send — the caller opens the returned object URL
+// itself (e.g. window.open) and revokes it when done.
+export async function fetchProvenanceFile(tenantId: string, provenanceId: string): Promise<{ blob: Blob; mimeType: string }> {
+  const response = await fetch(`/provenance/${provenanceId}/file`, {
+    credentials: 'include',
+    headers: { 'x-tenant-id': tenantId },
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    throw new ApiError(typeof body.error === 'string' ? body.error : `request failed (${response.status})`, response.status)
+  }
+  const blob = await response.blob()
+  return { blob, mimeType: response.headers.get('content-type') ?? blob.type }
+}

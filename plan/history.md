@@ -11,8 +11,71 @@
 | `plan/plan.md` v1.5 | **生效** —— 顶层设计与开发阶段以它为准 |
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
-| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完合并（`96e038d`），3.9（登录与权限）做完合并（`ed867e3`），3.17（AI 接入：接自己的 AI）做完合并（`f4aef2d`），3.10（Web 界面骨架）做完合并（`d72fbee`），3.11（商户/门店/成员管理）做完合并（`b16ed99`），3.12（实时更新）做完合并（`bf094b9`），3.13（待处理队列、历史与撤销）做完合并（`7e31c74`） |
+| `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完合并（`96e038d`），3.9（登录与权限）做完合并（`ed867e3`），3.17（AI 接入：接自己的 AI）做完合并（`f4aef2d`），3.10（Web 界面骨架）做完合并（`d72fbee`），3.11（商户/门店/成员管理）做完合并（`b16ed99`），3.12（实时更新）做完合并（`bf094b9`），3.13（待处理队列、历史与撤销）做完合并（`7e31c74`），3.14（浏览与编辑数据）做完待合并 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-26 — 3.14：浏览与编辑数据
+
+**改了什么**：
+
+- 新增 `src/entities/service.ts` 的 `listEntityRows`——`search_<entity>` 这个 AI 工具（精确匹配、
+  上限 100 行）和新的人类可用列表端点，共用同一段查询拼接逻辑（规则 2），不是分别写两份。
+  `tools/execute.ts` 的 `'search'` 分支改成调这个函数，行为跟之前完全一致。
+- 新端点（都走 `requireActor`，不限店主）：
+  - `GET /catalog/entity-types`——列出目录里全部已注册的实体类型及其字段定义，前端的
+    "选择数据类型"页面和通用表单都靠它，不是把实体类型清单写死在前端。
+  - `GET /entities/:entityTypeKey`——在 `listEntityRows` 之上加了中英文部分匹配（`ILIKE` 命中
+    `name`/`name_zh`/`name_en` 这几个"看起来像名字"的字段）、真分页（`limit`/`offset`/总数）、
+    按任意目录字段排序或精确过滤。`search_*` 工具本身的协议（精确匹配、100 行封顶、不提示
+    还有更多）完全没动。
+  - `GET /recipes/:id/scale`、`GET /dishes/:id/cost`——直接调 2.3/2.4 的 `scaleToYield`/
+    `calculateCost`，不走 View 机制：View 每行只能挂一个标量计算结果，装不下"配方展开成一组
+    原料行"这种数组形状的结果，没有为了塞这一个用例去改 View 的契约。
+  - `GET /provenance/:id`（去掉 `rawFile.content` 的 JSON 摘要）与
+    `GET /provenance/:id/file`（原始字节，`content-type`/`content-disposition`）——前端不能用
+    普通 `<a href>` 或 `<img>` 直接打开，因为这条路由需要 `x-tenant-id` header 和 session
+    cookie，改成拿 Blob 再 `URL.createObjectURL`。
+- `views/service.ts` 的 `executeView` 单行计算失败不再拖累整个列表：外层包了 try/catch，失败
+  的那一行只在自己的 `_error` 字段里带上错误信息，其余行照常返回。backlog 原文点名的这一条。
+- 前端：`DataPage.tsx` 作为容器，读 `type`/`id`/`mode` 这三个查询参数（没有改 `Router.tsx`，
+  沿用它现成的基于查询参数的路由）；`EntityTypePicker`→`EntityTable`（通用搜索/排序/分页列表，
+  新建）→`EntityForm`（通用创建/编辑表单，按目录里的字段类型渲染）或某个实体类型的定制详情页
+  →`GenericDetail`（没有定制布局的实体类型走这条，验证"运行时新注册的实体类型不用写代码也能
+  浏览编辑"）。三个定制详情页：
+  - `IngredientDetail`：供应商报价列表（按 `ingredient_id` 过滤查询 `quote`，标出当前采用）
+  - `RecipeDetail`：配方明细（原料或子配方，客户端把 id 解析成名字）、按目标用量换算控件
+  - `DishDetail`：对应配方（点击跳转，同时设置 `type`+`id` 两个查询参数，不能只改 `id`）、
+    各渠道价格、当前成本（命中 `CostAggregationError`/单位换算失败时，从错误信息里提取原料
+    UUID 解析成名字再展示，而不是甩一串 UUID 给店主）
+  - `ProvenancePanel`/`ChangeHistory`（复用 3.13 已有的组件）贴在每个详情页底部，"每条记录链接
+    回它的来源和历史"
+- `EntityForm.tsx` 的 `detectArrayFields`——手动测试时发现 `ingredient.allergens` 目录里登记的
+  类型是 `'string'`，但实际列是 Postgres `text[]` 数组（见下，已记入 Unsorted）；没有照着这一
+  个字段名写死特判，而是在渲染时通用地检测"这个字段的运行时值是不是数组"，是的话按逗号分隔的
+  文本编辑、提交时再拆回数组，对任何类似字段都适用。
+- `web/vite.config.ts` 的开发代理路径白名单补上 `/catalog`、`/entities`、`/recipes`、
+  `/dishes`、`/provenance`——跟 3.11/3.12 发现的 `/businesses`、`/events` 漏加是同一类疏忽。
+- 测试：`tests/entities.test.ts`（13 个用例）覆盖 `listEntityRows` 本身（中英文部分匹配、真分页
+  带总数、精确过滤、没有名字字段的实体类型也能正常列出）和六个新 HTTP 端点；
+  `tests/view.test.ts` 新增一个用例，构造一个原料完全没有报价的"坏"菜品，断言 View 仍然返回
+  全部行，健康的行照常算出成本，坏的那行只是 `cost` 缺失、`_error` 里带着那个原料的 id。
+  `npm run typecheck`、`npm run build`（抽查 `pg`/`drizzle-orm/pg-core` 没有混进浏览器包）、
+  全量 `npm test` 均过。
+- 手动验证（开发服务器 + 真实 NoodleFan 种子数据）：原料列表的中文名搜索、供应商报价列表、
+  过敏原数组字段的编辑—提交—进入待处理队列—批准，全程确认是真的 JSON 数组在走，不是被拼成
+  字符串；配方页的按目标用量换算（4 份时子配方正确展开成基础原料并按比例放大）；菜品页的"对应
+  配方"跳转、当前成本区块在真实种子数据上命中了一个单位换算缺口（下方 Unsorted 记录），正确
+  显示"成本无法计算"+具体原料名，且不影响列表里另一个菜品；非定制实体类型（供应商）走通用列表
+  /表单的完整创建流程。
+
+**范围内留白，记到了 `plan/backlog.md` 的 Unsorted**（都不是这一项本身该解决的）：
+`ingredient.allergens` 这类字段在目录里缺一个真正的"数组"类型；`wipeTenant` 在用户有 session
+时删不掉对应的 `users` 行；种子脚本从没注册过任何单位换算，导致两个 fixture 菜品现在都无法
+真正算出成本（跟已经记录的"缺报价"是两个不同的缺口）。
+
+**提交**：（本次 PR 合并后补）
 
 ---
 

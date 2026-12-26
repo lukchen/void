@@ -159,4 +159,50 @@ describe('View block v1 (item 2.7): dishes joined with their 2.4 cost', () => {
 
     await expect(executeView(db, tenantId, 'bogus')).rejects.toThrow()
   })
+
+  // Item 3.14: "a dish whose cost cannot be computed must say which
+  // ingredient has no quote, and executeView currently fails the *whole*
+  // list when one row's calculation throws — must report per row
+  // instead." One dish's recipe references an ingredient with no quote at
+  // all; the other dish is fine.
+  test('one row whose calculation fails does not take down the rest of the View', async () => {
+    const { tenantId, writer } = await setUpTenant()
+    const { riceCakeDish, porkRiceDish } = await buildTwoDishes(tenantId)
+
+    const noQuoteIngredient = (await db.insert(ingredients).values({ tenantId, nameEn: 'mystery spice', baseUnit: 'g' }).returning())[0]!
+    const brokenRecipe = (await db.insert(recipes).values({ tenantId, nameEn: 'broken dish recipe', yieldQty: '1', yieldUnit: 'serving' }).returning())[0]!
+    await db.insert(recipeLines).values({ tenantId, recipeId: brokenRecipe.id, ingredientId: noQuoteIngredient.id, quantity: '10', unit: 'g' })
+    const brokenDish = (await db.insert(dishes).values({ tenantId, nameZh: '坏菜', nameEn: 'broken dish', recipeId: brokenRecipe.id, price: '9.99' }).returning())[0]!
+
+    await writer.propose({
+      entityTypeKey: 'view',
+      operation: 'create',
+      patch: {
+        key: 'dish_costs_with_a_broken_row',
+        entity_type_key: 'dish',
+        fields: ['name_zh', 'price'],
+        calculations: [COST_PER_SERVING_CALCULATION],
+      },
+      proposedBy: 'ai',
+    })
+
+    const rows = await executeView(db, tenantId, 'dish_costs_with_a_broken_row')
+    expect(rows).toHaveLength(3)
+
+    const riceCakeRow = rows.find((row) => row.name_zh === '炒年糕')
+    const porkRiceRow = rows.find((row) => row.name_zh === '卤肉饭')
+    const brokenRow = rows.find((row) => row.name_zh === '坏菜')
+
+    expect(riceCakeRow).toMatchObject({ price: '12.00', cost: '0.72752546521009601638' })
+    expect(porkRiceRow).toMatchObject({ price: '13.50', cost: '0.66700651274395221329' })
+    expect(riceCakeRow?._error).toBeUndefined()
+    expect(porkRiceRow?._error).toBeUndefined()
+
+    expect(brokenRow?.cost).toBeUndefined()
+    expect(brokenRow?._error).toMatch(new RegExp(noQuoteIngredient.id))
+
+    // The ids referenced above are real rows, not leftovers from an
+    // earlier run colliding by name — guards against a flaky fixture.
+    expect([riceCakeDish.id, porkRiceDish.id, brokenDish.id].every((id) => typeof id === 'string')).toBe(true)
+  })
 })

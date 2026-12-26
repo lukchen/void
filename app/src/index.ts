@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { serveStatic } from '@hono/node-server/serve-static'
+import { and, eq } from 'drizzle-orm'
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { streamSSE } from 'hono/streaming'
+import { z } from 'zod'
 import { actorId, AuthError, resolveActor, requireOwner, SESSION_COOKIE_NAME, type Actor } from './auth/actor.js'
 import { clearLoginAttempts, isLoginRateLimited, recordFailedLogin } from './auth/rate-limit.js'
 import { createApiTokenInput, loginInput, setLocaleInput } from './auth/schemas.js'
@@ -29,10 +31,15 @@ import {
   updateMemberRole,
 } from './business/service.js'
 import { addMemberInput, createBusinessInput, updateBusinessInput, updateMemberRoleInput } from './business/schemas.js'
+import { CostAggregationError, calculateCost } from './blocks/cost.js'
+import { scaleToYield } from './blocks/yield-loss.js'
 import { Catalog } from './catalog/service.js'
 import { db, pool } from './db/client.js'
+import { dishes, recipes } from './db/schema.js'
 import { env } from './env.js'
-import { executeTool, ToolError } from './tools/execute.js'
+import { listEntityRows } from './entities/service.js'
+import { Provenance } from './provenance/service.js'
+import { coerceFieldTypes, executeTool, ToolError } from './tools/execute.js'
 import { generateToolDefinitions } from './tools/generate.js'
 import { BATCH_CREATE_TOOL_DEFINITION } from './tools/batch.js'
 import { LIST_CHANGES_TOOL_DEFINITION } from './tools/changes.js'
@@ -461,6 +468,192 @@ app.get('/change-records/history', async (c) => {
   const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
   const records = await writer.history(entityTypeKey, rowId)
   return c.json({ result: records })
+})
+
+// Item 3.14: "lists and forms are generated from the catalog, so a newly
+// registered entity type gets a usable page with no code change" (rules
+// 3, 10) — this is the one read the generic frontend table/form needs to
+// know what fields exist and how to render/validate them; it's the same
+// shape `Catalog.getEntityType` already returns, just listed for every
+// entity type the tenant has instead of one at a time.
+app.get('/catalog/entity-types', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const catalog = new Catalog(db, actor.tenantId)
+  const keys = await catalog.listEntityTypes()
+  const entityTypes = await Promise.all(keys.map((key) => catalog.getEntityType(key)))
+  return c.json({ result: entityTypes.filter((e): e is NonNullable<typeof e> => e !== null) })
+})
+
+const listEntitiesQuery = z.object({
+  q: z.string().optional(),
+  limit: z.coerce.number().int().positive().max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+  sort: z.string().optional(),
+  order: z.enum(['asc', 'desc']).optional(),
+})
+const LIST_ENTITIES_RESERVED_PARAMS = new Set(['q', 'limit', 'offset', 'sort', 'order'])
+
+// Item 3.14: "search_* tools only match exact values and stop at 100 rows
+// with no indication. The list endpoint needs partial matching in both
+// languages and real pagination" — this is that list endpoint, a
+// human-facing counterpart to search_<entity> (which keeps its existing
+// exact-match/100-cap contract; see entities/service.ts). Any query
+// param other than q/limit/offset/sort/order is an exact-match filter on
+// that catalog field — e.g. `?recipe_id=...` for a recipe's lines,
+// `?ingredient_id=...` for an ingredient's quotes.
+app.get('/entities/:entityTypeKey', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const entityTypeKey = c.req.param('entityTypeKey')
+  const catalog = new Catalog(db, actor.tenantId)
+  const entityType = await catalog.getEntityType(entityTypeKey)
+  if (!entityType) return c.json({ error: `no entity type "${entityTypeKey}"` }, 404)
+
+  const rawQuery = c.req.query()
+  const parsed = listEntitiesQuery.safeParse(rawQuery)
+  if (!parsed.success) return c.json({ error: 'invalid query parameters' }, 400)
+  const { q, limit, offset, sort, order } = parsed.data
+
+  const fieldKeys = new Set(entityType.fields.map((f) => f.key))
+  const filters: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(rawQuery)) {
+    if (LIST_ENTITIES_RESERVED_PARAMS.has(key)) continue
+    if (!fieldKeys.has(key)) return c.json({ error: `"${key}" is not a field of "${entityTypeKey}"` }, 400)
+    filters[key] = value
+  }
+
+  try {
+    const { rows, total } = await listEntityRows(db, actor.tenantId, entityType, {
+      filters: coerceFieldTypes(entityType.fields, filters),
+      query: q,
+      limit,
+      offset,
+      sortKey: sort,
+      sortDir: order,
+    })
+    return c.json({ result: rows, total })
+  } catch (error) {
+    if (error instanceof Error) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
+
+// Item 3.14: the Recipe page's "scale-to-quantity control" — reuses 2.3's
+// scaleToYield directly rather than a View (Views only ever carry one
+// scalar calculation result per row, not an array of lines).
+app.get('/recipes/:id/scale', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const quantity = c.req.query('quantity')
+  const unit = c.req.query('unit')
+  if (!quantity || !unit) return c.json({ error: '"quantity" and "unit" query params are required' }, 400)
+  try {
+    const lines = await scaleToYield(db, actor.tenantId, c.req.param('id'), quantity, unit)
+    return c.json({ result: lines })
+  } catch (error) {
+    if (error instanceof Error) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
+
+// Item 3.14: the Dish page's "current cost broken down line by line"
+// (2.4) — same reasoning as /recipes/:id/scale, a View can't carry this
+// shape. Defaults to the dish's own recipe's native yield when no
+// quantity/unit is given, so the plain "what does this dish cost right
+// now" case needs no query params. "A dish whose cost cannot be computed
+// says which ingredient has no quote" (not a 500): CostAggregationError
+// already names the ingredient in its message (blocks/cost.ts).
+app.get('/dishes/:id/cost', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const [dish] = await db
+    .select({ recipeId: dishes.recipeId })
+    .from(dishes)
+    .where(and(eq(dishes.tenantId, actor.tenantId), eq(dishes.id, c.req.param('id'))))
+    .limit(1)
+  if (!dish) return c.json({ error: 'no such dish' }, 404)
+  if (!dish.recipeId) return c.json({ error: 'this dish has no recipe yet' }, 400)
+
+  const [recipe] = await db
+    .select({ yieldQty: recipes.yieldQty, yieldUnit: recipes.yieldUnit })
+    .from(recipes)
+    .where(and(eq(recipes.tenantId, actor.tenantId), eq(recipes.id, dish.recipeId)))
+    .limit(1)
+  if (!recipe) return c.json({ error: 'this dish\'s recipe no longer exists' }, 400)
+
+  const quantity = c.req.query('quantity') ?? recipe.yieldQty
+  const unit = c.req.query('unit') ?? recipe.yieldUnit
+  try {
+    const cost = await calculateCost(db, actor.tenantId, dish.recipeId, quantity, unit)
+    return c.json({ result: cost })
+  } catch (error) {
+    if (error instanceof CostAggregationError) return c.json({ error: error.message }, 422)
+    if (error instanceof Error) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
+
+// Item 3.14: "every value links to its source" — the provenance side of
+// that. Raw file bytes are never inlined into this JSON response (they
+// can be large, and aren't JSON-safe as a Buffer) — /provenance/:id/file
+// serves those separately.
+app.get('/provenance/:id', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  try {
+    const resolved = await new Provenance(db, actor.tenantId).resolve(c.req.param('id'))
+    const { rawFile, ...rest } = resolved
+    return c.json({
+      result: {
+        ...rest,
+        rawFile: rawFile ? { id: rawFile.id, kind: rawFile.kind, originalName: rawFile.originalName, mimeType: rawFile.mimeType, receivedAt: rawFile.receivedAt } : undefined,
+      },
+    })
+  } catch (error) {
+    if (error instanceof Error) return c.json({ error: error.message }, 404)
+    throw error
+  }
+})
+
+app.get('/provenance/:id/file', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  let resolved: Awaited<ReturnType<Provenance['resolve']>>
+  try {
+    resolved = await new Provenance(db, actor.tenantId).resolve(c.req.param('id'))
+  } catch (error) {
+    if (error instanceof Error) return c.json({ error: error.message }, 404)
+    throw error
+  }
+  if (!resolved.rawFile) return c.json({ error: 'this provenance has no raw file' }, 404)
+  c.header('content-type', resolved.rawFile.mimeType)
+  c.header('content-disposition', `inline; filename="${encodeURIComponent(resolved.rawFile.originalName)}"`)
+  return c.body(new Uint8Array(resolved.rawFile.content))
 })
 
 // Item 1.8: tool definitions generated from the catalog at request time,
