@@ -689,7 +689,7 @@ Switching business, store and language works on desktop and at 375 px, and survi
 
 ---
 
-## 3.11 — Business, store and member management · `in progress`
+## 3.11 — Business, store and member management · `in review`
 
 - Create and edit a business: name, currency, timezone, default language
 - Add, edit and deactivate stores
@@ -880,3 +880,11 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   text. Revisit once something actually needs to query or report by modifier (e.g. "how
   often is 不要香菜 picked") — that's a real data-modelling decision (one row per modifier?
   a fixed modifier catalog per dish?), not a one-line addition to 3.7.
+- `tests/auth.test.ts`'s "login attempts are rate-limited" test (item 3.9) has occasionally
+  timed out (default 5000ms) during a full `npm test` run, but always passes in isolation
+  immediately after — looks like plain timing sensitivity (11 sequential password-hash
+  logins near the timeout under system load), not something introduced by 3.9, 3.10 or
+  3.11's own changes (every full-suite run across those three items has otherwise been
+  160/160, then 170/170 green). Noticed while working item 3.10; not fixed here since it's
+  pre-existing flakiness, not a correctness bug — if it keeps recurring, either raise that
+  test's own timeout or make the rate-limit check itself faster.

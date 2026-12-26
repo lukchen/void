@@ -321,3 +321,266 @@ describe('item 3.10 — web app shell: session restore and locale', () => {
     expect(noSession.status).toBe(401)
   })
 })
+
+describe('item 3.11 — business, store and member management', () => {
+  test('a logged-in user creates a second business entirely over the API, and becomes its owner', async () => {
+    const owner = await setUpOwner()
+    const { cookie } = await login(owner.email, owner.password)
+
+    const response = await app.request('/businesses', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        businessName: 'Second Business',
+        timezone: 'America/Los_Angeles',
+        storeName: 'West Store',
+      }),
+    })
+    expect(response.status).toBe(200)
+    const { result } = await asJson(response)
+    expect(result.businessId).toBeTruthy()
+    expect(result.storeId).toBeTruthy()
+    expect(result.businessId).not.toBe(owner.businessId)
+
+    const me = await asJson(await app.request('/auth/me', { headers: { cookie } }))
+    expect(me.memberships).toEqual(
+      expect.arrayContaining([expect.objectContaining({ tenantId: result.businessId, role: 'owner' })]),
+    )
+  })
+
+  test('data in the second business never crosses over into the first', async () => {
+    const owner = await setUpOwner()
+    const { cookie } = await login(owner.email, owner.password)
+
+    const created = await asJson(
+      await app.request('/businesses', {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          businessName: 'Second Business',
+          timezone: 'America/Los_Angeles',
+          storeName: 'West Store',
+        }),
+      }),
+    )
+    const secondTenantId: string = created.result.businessId
+
+    const storesInFirst = await asJson(
+      await app.request('/tools/search_store', {
+        method: 'POST',
+        headers: { cookie, 'x-tenant-id': owner.businessId, 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      }),
+    )
+    expect(storesInFirst.result.map((s: any) => s.name)).toEqual(['Main'])
+
+    const storesInSecond = await asJson(
+      await app.request('/tools/search_store', {
+        method: 'POST',
+        headers: { cookie, 'x-tenant-id': secondTenantId, 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      }),
+    )
+    expect(storesInSecond.result.map((s: any) => s.name)).toEqual(['West Store'])
+  })
+
+  test('an owner reads and edits their business; a staff user cannot edit', async () => {
+    const owner = await setUpOwner()
+    const { cookie: ownerCookie } = await login(owner.email, owner.password)
+    const staff = await addStaff(owner.businessId)
+    const { cookie: staffCookie } = await login(staff.email, staff.password)
+
+    const before = await asJson(
+      await app.request('/business', { headers: { cookie: ownerCookie, 'x-tenant-id': owner.businessId } }),
+    )
+    expect(before.result).toEqual(expect.objectContaining({ name: 'Test Co', currency: 'USD' }))
+
+    const edited = await app.request('/business', {
+      method: 'PATCH',
+      headers: { cookie: ownerCookie, 'x-tenant-id': owner.businessId, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Renamed Co', currency: 'EUR' }),
+    })
+    expect(edited.status).toBe(200)
+
+    const after = await asJson(
+      await app.request('/business', { headers: { cookie: ownerCookie, 'x-tenant-id': owner.businessId } }),
+    )
+    expect(after.result).toEqual(expect.objectContaining({ name: 'Renamed Co', currency: 'EUR' }))
+
+    const denied = await app.request('/business', {
+      method: 'PATCH',
+      headers: { cookie: staffCookie, 'x-tenant-id': owner.businessId, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Hijacked' }),
+    })
+    expect(denied.status).toBe(403)
+  })
+
+  test('a staff user cannot open the members pages or call their endpoints', async () => {
+    const owner = await setUpOwner()
+    const staff = await addStaff(owner.businessId)
+    const { cookie: staffCookie } = await login(staff.email, staff.password)
+
+    for (const response of [
+      await app.request('/members', { headers: { cookie: staffCookie, 'x-tenant-id': owner.businessId } }),
+      await app.request('/members', {
+        method: 'POST',
+        headers: { cookie: staffCookie, 'x-tenant-id': owner.businessId, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'new@test.local', role: 'staff', password: 'x' }),
+      }),
+      await app.request(`/members/${staff.userId}`, {
+        method: 'PATCH',
+        headers: { cookie: staffCookie, 'x-tenant-id': owner.businessId, 'content-type': 'application/json' },
+        body: JSON.stringify({ role: 'owner' }),
+      }),
+      await app.request(`/members/${staff.userId}`, {
+        method: 'DELETE',
+        headers: { cookie: staffCookie, 'x-tenant-id': owner.businessId },
+      }),
+    ]) {
+      expect(response.status).toBe(403)
+    }
+  })
+
+  test('an owner adds a brand-new member, lists members, changes their role, then removes them', async () => {
+    const owner = await setUpOwner()
+    const { cookie } = await login(owner.email, owner.password)
+    const newEmail = `new-${randomUUID()}@test.local`
+
+    const added = await app.request('/members', {
+      method: 'POST',
+      headers: { cookie, 'x-tenant-id': owner.businessId, 'content-type': 'application/json' },
+      body: JSON.stringify({ email: newEmail, role: 'staff', password: 'a reasonable password' }),
+    })
+    expect(added.status).toBe(200)
+    const { result: newMember } = await asJson(added)
+    expect(newMember.role).toBe('staff')
+
+    const list = await asJson(
+      await app.request('/members', { headers: { cookie, 'x-tenant-id': owner.businessId } }),
+    )
+    expect(list.members).toEqual(
+      expect.arrayContaining([expect.objectContaining({ email: newEmail, role: 'staff' })]),
+    )
+
+    const promoted = await app.request(`/members/${newMember.userId}`, {
+      method: 'PATCH',
+      headers: { cookie, 'x-tenant-id': owner.businessId, 'content-type': 'application/json' },
+      body: JSON.stringify({ role: 'owner' }),
+    })
+    expect(promoted.status).toBe(200)
+
+    const removed = await app.request(`/members/${newMember.userId}`, {
+      method: 'DELETE',
+      headers: { cookie, 'x-tenant-id': owner.businessId },
+    })
+    expect(removed.status).toBe(200)
+
+    const listAfter = await asJson(
+      await app.request('/members', { headers: { cookie, 'x-tenant-id': owner.businessId } }),
+    )
+    expect(listAfter.members.some((m: any) => m.email === newEmail)).toBe(false)
+  })
+
+  test('adding a member with no account yet requires a password', async () => {
+    const owner = await setUpOwner()
+    const { cookie } = await login(owner.email, owner.password)
+
+    const response = await app.request('/members', {
+      method: 'POST',
+      headers: { cookie, 'x-tenant-id': owner.businessId, 'content-type': 'application/json' },
+      body: JSON.stringify({ email: `no-password-${randomUUID()}@test.local`, role: 'staff' }),
+    })
+    expect(response.status).toBe(400)
+  })
+
+  test('adding a member who already has a Void account (another business) reuses that account', async () => {
+    const ownerA = await setUpOwner()
+    const ownerB = await setUpOwner()
+    const { cookie } = await login(ownerA.email, ownerA.password)
+
+    const response = await app.request('/members', {
+      method: 'POST',
+      headers: { cookie, 'x-tenant-id': ownerA.businessId, 'content-type': 'application/json' },
+      body: JSON.stringify({ email: ownerB.email, role: 'staff' }),
+    })
+    expect(response.status).toBe(200)
+    const { result } = await asJson(response)
+    expect(result.userId).toBe(ownerB.ownerId)
+  })
+
+  test('the last owner can neither be removed nor demoted', async () => {
+    const owner = await setUpOwner()
+    const { cookie } = await login(owner.email, owner.password)
+
+    const removed = await app.request(`/members/${owner.ownerId}`, {
+      method: 'DELETE',
+      headers: { cookie, 'x-tenant-id': owner.businessId },
+    })
+    expect(removed.status).toBe(400)
+
+    const demoted = await app.request(`/members/${owner.ownerId}`, {
+      method: 'PATCH',
+      headers: { cookie, 'x-tenant-id': owner.businessId, 'content-type': 'application/json' },
+      body: JSON.stringify({ role: 'staff' }),
+    })
+    expect(demoted.status).toBe(400)
+  })
+
+  test('an owner can be removed once a second owner exists, but not the last one left', async () => {
+    const owner = await setUpOwner()
+    const { cookie } = await login(owner.email, owner.password)
+    const newEmail = `second-owner-${randomUUID()}@test.local`
+
+    const added = await asJson(
+      await app.request('/members', {
+        method: 'POST',
+        headers: { cookie, 'x-tenant-id': owner.businessId, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: newEmail, role: 'owner', password: 'a reasonable password' }),
+      }),
+    )
+
+    const removedFirst = await app.request(`/members/${owner.ownerId}`, {
+      method: 'DELETE',
+      headers: { cookie, 'x-tenant-id': owner.businessId },
+    })
+    expect(removedFirst.status).toBe(200)
+
+    // The original owner just removed their own membership, so this has
+    // to continue as the remaining (second) owner's own session.
+    const { cookie: secondOwnerCookie } = await login(newEmail, 'a reasonable password')
+    const removedLastRemaining = await app.request(`/members/${added.result.userId}`, {
+      method: 'DELETE',
+      headers: { cookie: secondOwnerCookie, 'x-tenant-id': owner.businessId },
+    })
+    expect(removedLastRemaining.status).toBe(400)
+  })
+
+  test('GET /tokens reports when a token was last used', async () => {
+    const owner = await setUpOwner()
+    const { cookie } = await login(owner.email, owner.password)
+
+    const created = await asJson(
+      await app.request('/tokens', {
+        method: 'POST',
+        headers: { cookie, 'x-tenant-id': owner.businessId, 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'My AI' }),
+      }),
+    )
+
+    const beforeUse = await asJson(
+      await app.request('/tokens', { headers: { cookie, 'x-tenant-id': owner.businessId } }),
+    )
+    expect(beforeUse.tokens[0].lastUsedAt).toBeNull()
+
+    await app.request('/tools/search_store', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${created.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+
+    const afterUse = await asJson(
+      await app.request('/tokens', { headers: { cookie, 'x-tenant-id': owner.businessId } }),
+    )
+    expect(afterUse.tokens[0].lastUsedAt).not.toBeNull()
+  })
+})
