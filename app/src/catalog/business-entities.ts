@@ -36,4 +36,12 @@ export async function registerStoreEntityType(catalog: Catalog): Promise<void> {
     required: true,
     name: { zh: '启用中', en: 'active' },
   })
+  // Item 3.8: every core table gets this field.
+  await catalog.addField({
+    entityTypeKey: 'store',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
 }

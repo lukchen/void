@@ -35,6 +35,10 @@ export const stores = pgTable(
     address: text('address'),
     timezone: text('timezone').notNull(),
     active: boolean('active').notNull().default(true),
+    // Item 3.8: nullable, no `.references()` — provenance lives in
+    // provenance-schema.ts, a different file (same cross-file FK
+    // limitation as quotes.provenanceId; hand-added in the migration).
+    provenanceId: uuid('provenance_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

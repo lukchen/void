@@ -67,6 +67,55 @@ export function coerceFieldTypes(fields: FieldRecord[], patch: Record<string, un
   return coerced
 }
 
+// Item 3.8: '__entered_by__' is a meta field (tools/generate.ts), same
+// double-underscore convention as the confidence signal above.
+export function extractProvenanceSignal(input: Record<string, unknown>): {
+  rest: Record<string, unknown>
+  enteredBy?: string
+} {
+  const { __entered_by__, ...rest } = input
+  return { rest, enteredBy: typeof __entered_by__ === 'string' ? __entered_by__ : undefined }
+}
+
+// Shared by a single create/update call here and by batch_create
+// (tools/batch.ts) — one row is attributed at most one way: a
+// `provenance_id` already on the patch wins outright; otherwise a
+// `raw_file_id` (item 3.1/3.2) beats `enteredBy` (item 3.8), since a row
+// read off a raw file was never actually hand-typed even if a human also
+// passed `__entered_by__` by mistake. Neither given, and this entity type
+// has no `provenance_id` field, or none applies: the patch is returned
+// unchanged — provenance stays null, which is fine (nullable for now).
+export async function attachProvenance(
+  writer: Writer,
+  entityType: EntityTypeRecord & { fields: FieldRecord[] },
+  patch: Record<string, unknown>,
+  options: { rawFileId?: string; locator?: string; enteredBy?: string },
+): Promise<Record<string, unknown>> {
+  if ('provenance_id' in patch) return patch
+  const hasProvenanceField = entityType.fields.some((f) => f.key === 'provenance_id' && f.type === 'ref')
+  if (!hasProvenanceField) return patch
+
+  if (options.rawFileId) {
+    const record = await writer.propose({
+      entityTypeKey: 'provenance',
+      operation: 'create',
+      patch: { source: 'raw_file', raw_file_id: options.rawFileId, locator: options.locator },
+      proposedBy: 'ai',
+    })
+    return { ...patch, provenance_id: record.rowId }
+  }
+  if (options.enteredBy) {
+    const record = await writer.propose({
+      entityTypeKey: 'provenance',
+      operation: 'create',
+      patch: { source: 'manual', entered_by: options.enteredBy },
+      proposedBy: options.enteredBy,
+    })
+    return { ...patch, provenance_id: record.rowId }
+  }
+  return patch
+}
+
 // The dispatcher every generated tool call goes through — no tool here
 // ever accepts or runs raw SQL (rule 4); a core-table entity routes
 // through Writer (so create/update land in `pending` per their catalog
@@ -110,22 +159,31 @@ async function executeCoreTool(
   switch (operation) {
     case 'create': {
       const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
-      const { rest, lowConfidence, confidenceNote } = extractConfidenceSignal(input)
-      const patch = coerceFieldTypes(entityType.fields, rest)
-      return writer.propose({ entityTypeKey, operation: 'create', patch, proposedBy: 'ai', lowConfidence, confidenceNote })
+      const { rest: afterConfidence, lowConfidence, confidenceNote } = extractConfidenceSignal(input)
+      const { rest, enteredBy } = extractProvenanceSignal(afterConfidence)
+      const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), { enteredBy })
+      return writer.propose({
+        entityTypeKey,
+        operation: 'create',
+        patch,
+        proposedBy: enteredBy ?? 'ai',
+        lowConfidence,
+        confidenceNote,
+      })
     }
     case 'update': {
-      const { id, ...rest } = input
+      const { id, ...rest0 } = input
       if (typeof id !== 'string') throw new ToolError('"update" requires an "id"')
       const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
-      const signal = extractConfidenceSignal(rest)
-      const patch = coerceFieldTypes(entityType.fields, signal.rest)
+      const signal = extractConfidenceSignal(rest0)
+      const { rest, enteredBy } = extractProvenanceSignal(signal.rest)
+      const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), { enteredBy })
       return writer.propose({
         entityTypeKey,
         operation: 'update',
         rowId: id,
         patch,
-        proposedBy: 'ai',
+        proposedBy: enteredBy ?? 'ai',
         lowConfidence: signal.lowConfidence,
         confidenceNote: signal.confidenceNote,
       })

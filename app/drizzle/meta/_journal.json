@@ -127,6 +127,13 @@
       "when": 1798238215803,
       "tag": "0017_safe_secret_warriors",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798238993532,
+      "tag": "0018_youthful_anthem",
+      "breakpoints": true
     }
   ]
 }

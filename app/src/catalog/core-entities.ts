@@ -45,6 +45,15 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     riskTier: 'confirm',
     name: { zh: '过敏原', en: 'allergens' },
   })
+  // Item 3.8: every core table gets this field — see core-schema.ts's
+  // comment at the top for why it's nullable and has no `.references()`.
+  await catalog.addField({
+    entityTypeKey: 'ingredient',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
 
   await catalog.registerEntityType({
     key: 'supplier',
@@ -56,6 +65,13 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     type: 'string',
     required: true,
     name: { zh: '名称', en: 'name' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'supplier',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
   })
 
   await catalog.registerEntityType({
@@ -152,6 +168,13 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     required: true,
     name: { zh: '产出单位', en: 'yield unit' },
   })
+  await catalog.addField({
+    entityTypeKey: 'recipe',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
 
   await catalog.registerEntityType({
     key: 'recipe_line',
@@ -193,6 +216,13 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     required: true,
     name: { zh: '单位', en: 'unit' },
   })
+  await catalog.addField({
+    entityTypeKey: 'recipe_line',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
 
   await catalog.registerEntityType({
     key: 'dish',
@@ -224,6 +254,13 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     type: 'number',
     riskTier: 'confirm',
     name: { zh: '售价', en: 'price' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
   })
 
   // Item 3.7: a dish's price on one channel (optionally one store),
@@ -274,6 +311,13 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     required: true,
     name: { zh: '生效日期', en: 'effective at' },
   })
+  await catalog.addField({
+    entityTypeKey: 'dish_price',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
 
   await catalog.registerEntityType({
     key: 'channel',
@@ -297,6 +341,13 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     key: 'name_en',
     type: 'string',
     name: { zh: '英文名称', en: 'English name' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'channel',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
   })
 
   await catalog.registerEntityType({
@@ -371,6 +422,13 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     type: 'number',
     name: { zh: '实收款', en: 'net payout' },
   })
+  await catalog.addField({
+    entityTypeKey: 'order',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
 
   // Item 3.7: one line of what was actually sold — dish, quantity and the
   // price actually charged, frozen (rule 6). `dish_id` is empty and
@@ -429,6 +487,13 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     required: true,
     name: { zh: '小计', en: 'line total' },
   })
+  await catalog.addField({
+    entityTypeKey: 'order_line',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
 
   await catalog.registerEntityType({
     key: 'expense',
@@ -461,5 +526,12 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     type: 'ref',
     refEntityTypeKey: 'store',
     name: { zh: '门店', en: 'store' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'expense',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
   })
 }
