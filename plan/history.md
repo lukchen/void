@@ -16,6 +16,55 @@
 
 ---
 
+## 2026-12-26 — 3.10：Web 界面骨架
+
+**改了什么**：
+
+- `app/web/` 下新增 React + Vite 前端（Vite 6、React 18、`@tanstack/react-query` 5——都是
+  CLAUDE.md 栈表早就定好的选择，这是第一次真正用上）。路由没引入新依赖：栈表没提路由库，
+  五个固定一级页面 + 两个查询参数，手写一个基于 `history.pushState` 的小 router
+  （`web/src/router/Router.tsx`）比引入一整套路由库更轻。
+- 登录页（`POST /auth/login`，复用后端 `loginInput` 这同一个 Zod schema 做客户端校验，
+  不是另起一份）；导航栏（总览/待处理/数据/导入/设置，对应 3.11–3.16 的页面，这里先是
+  占位页）；商户/门店切换器（门店复用已有的 `search_store` 工具，没有为此新开端点——
+  "功能都是积木拼出来的，不是硬编码"这条对前端一样适用）；语言切换（中文/英文）。
+- "选择存在 URL 里"：`?business=<id>&store=<id|all>` 两个查询参数，`BusinessStoreProvider`
+  负责把 URL 校准到一个真实存在的值（缺失的、属于别的商户的、名字对不上任何门店的，都会
+  被校正，而不是空着）。开发过程中发现一个真实的竞态 bug：门店列表还在异步加载时就把
+  "查不到，先当作 all"的临时结论写回了 URL，URL 里原本有效的门店 id 就被 `useEffect`
+  自己写掉的 "all" 覆盖——修法是只在门店列表真的加载完、且该 id 确实不在其中时，才判它
+  无效；加载中先原样保留，等结果出来再判。用built-in browser 实测过这条路径修复前后的
+  区别（刷新页面，之前门店选项会跳回"所有门店"，现在能保住）。
+- "语言跟着人走，不是跟着浏览器走"：`users` 表加 `locale` 列（可空补成默认值 `'zh'`，
+  check 约束只认 `'zh'`/`'en'`），`GET /auth/me`（session cookie 验证登录状态，不需要先
+  选商户——这正是"刷新页面"要解决的问题：得先知道这个 cookie 是谁、属于哪些商户，这件
+  事本身不能假设已经选好了商户）和 `POST /me/locale`（改当前登录用户自己的语言偏好）
+  两个新端点都因此刻意不走 `resolveActor`——它们回答的问题，或者压根用不到的东西，正是
+  "商户选了没有"本身。
+- `src/index.ts` 新增生产环境下的静态文件托管：`@hono/node-server/serve-static`（已有
+  依赖的另一个子路径，不是新依赖）托管 `web/dist`，注册在所有 API 路由之后，查不到的
+  GET 一律回退到 `index.html`（SPA 路由在刷新时才不会 404）。只在 `web/dist` 真实存在时
+  才注册，开发模式（Vite 自己的开发服务器）和测试（没跑过 `vite build`）都不会碰到它。
+- `npm run dev` 现在用 `scripts/dev.mjs` 同时拉起 API（`tsx watch`）和 Vite 开发服务器
+  （没引入 `concurrently`——两个子进程十几行代码能写完，没必要为这一处加依赖）；
+  Vite 开发服务器把 `/auth`、`/tools`、`/tokens`、`/change-records`、`/me`、`/health`
+  代理到 API 进程，同源，不用管 CORS。`npm run build` 产出 `web/dist`；`npm run typecheck`
+  现在顺带跑 `tsc -p web`；CI 新增一步 `npm run build`。
+
+**验收**：见 `plan/backlog.md` 3.10 的验收条款；用 built-in browser 实测过完整流程——
+NoodleFan 种子账号登录成功；导航在总览/待处理/数据/导入/设置之间切换，URL 跟着变但
+business/store 参数保留；门店切换器正确列出"所有门店"和"主店"；语言切换器选英文后界面
+立即变成英文；刷新整个页面后——商户、选中的门店、语言、登录状态——全部原样恢复；375px
+视口下导航换行、切换器堆叠，可用不裁切；直接访问 API 端口（不经 Vite）也能加载到同一个
+打包好的前端，验证了"生产环境下同一个 Hono 进程托管"这条。新增
+`tests/auth.test.ts` 内的一组用例（`GET /auth/me` 不需要 `x-tenant-id`；未登录时 401；
+返回的形状和登录一致；修改语言后立即生效且能在下一次 `/auth/me` 里查到；非法语言值被
+拒绝）。160/160 测试通过，typecheck（后端+前端两个 tsconfig）通过，`vite build` 通过。
+
+**提交**：（PR 合并后补）
+
+---
+
 ## 2026-12-26 — 3.17：AI 接入——接自己的 AI
 
 **改了什么**：

@@ -20,7 +20,10 @@ jobs:
         run: npm ci || npm install
       - name: typecheck
         working-directory: app
-        run: npm run typecheck
+        run: npm run typecheck # covers both the backend (tsconfig.json) and the web app (web/tsconfig.json)
+      - name: build web app
+        working-directory: app
+        run: npm run build
       - name: unit tests
         working-directory: app
         run: npm test # brings up Postgres (pgvector) and migrates via the pretest hook

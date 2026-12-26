@@ -265,3 +265,59 @@ describe('item 3.9 — login and access control', () => {
     expect(afterRevoke.status).toBe(401)
   })
 })
+
+describe('item 3.10 — web app shell: session restore and locale', () => {
+  test('GET /auth/me needs no x-tenant-id — it is how a reload re-derives who is signed in', async () => {
+    const response = await app.request('/auth/me')
+    expect(response.status).toBe(401)
+  })
+
+  test('GET /auth/me returns the same shape as login, from the cookie alone', async () => {
+    const owner = await setUpOwner()
+    const { cookie } = await login(owner.email, owner.password)
+
+    const response = await app.request('/auth/me', { headers: { cookie } })
+    expect(response.status).toBe(200)
+    const body = await asJson(response)
+    expect(body.user.email).toBe(owner.email)
+    expect(body.user.locale).toBe('zh')
+    expect(body.memberships).toEqual(
+      expect.arrayContaining([expect.objectContaining({ tenantId: owner.businessId, role: 'owner' })]),
+    )
+  })
+
+  test('a signed-in user can change their own locale, and it sticks across a later /auth/me call', async () => {
+    const owner = await setUpOwner()
+    const { cookie } = await login(owner.email, owner.password)
+
+    const setResponse = await app.request('/me/locale', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ locale: 'en' }),
+    })
+    expect(setResponse.status).toBe(200)
+    expect((await asJson(setResponse)).locale).toBe('en')
+
+    const me = await app.request('/auth/me', { headers: { cookie } })
+    expect((await asJson(me)).user.locale).toBe('en')
+  })
+
+  test('/me/locale rejects an unrecognised locale and requires a session', async () => {
+    const owner = await setUpOwner()
+    const { cookie } = await login(owner.email, owner.password)
+
+    const badLocale = await app.request('/me/locale', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ locale: 'fr' }),
+    })
+    expect(badLocale.status).toBe(400)
+
+    const noSession = await app.request('/me/locale', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ locale: 'en' }),
+    })
+    expect(noSession.status).toBe(401)
+  })
+})
