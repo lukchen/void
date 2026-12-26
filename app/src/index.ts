@@ -37,7 +37,8 @@ import { generateToolDefinitions } from './tools/generate.js'
 import { BATCH_CREATE_TOOL_DEFINITION } from './tools/batch.js'
 import { LIST_CHANGES_TOOL_DEFINITION } from './tools/changes.js'
 import { INDEX_ENTITY_TOOL_DEFINITION, RESOLVE_ENTITY_TOOL_DEFINITION } from './tools/resolve.js'
-import { Writer, WriterError } from './writer/service.js'
+import { Writer, WriterConflictError, WriterError, requiresIndividualConfirmation } from './writer/service.js'
+import { bulkIdsInput } from './writer/schemas.js'
 import { startBoss } from './jobs/boss.js'
 import { registerTriggerWorker } from './jobs/triggers.js'
 import { getEventHub } from './events/hub.js'
@@ -312,11 +313,18 @@ app.post('/tokens/:id/revoke', async (c) => {
   return c.json({ ok: true })
 })
 
-// Item 3.9: a bare approve/reject pair, gated to a logged-in owner —
+// Item 3.9/3.13: approve/reject/undo, each gated to a logged-in owner —
 // "an API token can never approve, reject or undo" and "only owner can
-// approve confirm-tier changes". The full pending queue (listing, bulk
-// approve, undo, conflict handling) is item 3.13; this is only enough to
-// make 3.9's own acceptance testable against a real endpoint.
+// approve confirm-tier changes". A WriterConflictError (the row moved on
+// since this change was proposed/applied) is a 409, distinct from a
+// plain WriterError's 400 (bad input/state) — the frontend tells the two
+// apart (retry after reloading vs. just a bad request).
+function handleWriterError(c: Context, error: unknown) {
+  if (error instanceof WriterConflictError) return c.json({ error: error.message }, 409)
+  if (error instanceof WriterError) return c.json({ error: error.message }, 400)
+  throw error
+}
+
 app.post('/change-records/:id/approve', async (c) => {
   let actor: Actor
   try {
@@ -330,8 +338,7 @@ app.post('/change-records/:id/approve', async (c) => {
     const record = await writer.approve(c.req.param('id'), actor.userId)
     return c.json({ result: record })
   } catch (error) {
-    if (error instanceof WriterError) return c.json({ error: error.message }, 400)
-    throw error
+    return handleWriterError(c, error)
   }
 })
 
@@ -348,9 +355,112 @@ app.post('/change-records/:id/reject', async (c) => {
     const record = await writer.reject(c.req.param('id'), actor.userId)
     return c.json({ result: record })
   } catch (error) {
-    if (error instanceof WriterError) return c.json({ error: error.message }, 400)
-    throw error
+    return handleWriterError(c, error)
   }
+})
+
+app.post('/change-records/:id/undo', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
+  try {
+    const record = await writer.undo(c.req.param('id'), actor.userId)
+    return c.json({ result: record })
+  } catch (error) {
+    return handleWriterError(c, error)
+  }
+})
+
+interface BulkDecisionResult {
+  id: string
+  status: 'ok' | 'error'
+  record?: unknown
+  error?: string
+}
+
+// Item 3.13: "approve and reject... several selected together" — each id
+// is decided independently (one failing, e.g. a conflict, doesn't block
+// the rest), reported per id rather than as one all-or-nothing call.
+app.post('/change-records/bulk-approve', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const parsed = bulkIdsInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
+
+  const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
+  const results: BulkDecisionResult[] = []
+  for (const id of parsed.data.ids) {
+    try {
+      const existing = await writer.get(id)
+      if (!existing) throw new WriterError(`change record "${id}" not found`)
+      // Rule 8: "changing a price, changing allergens... always requires
+      // explicit human confirmation" — never as part of a bulk selection.
+      if (requiresIndividualConfirmation(existing.entityTypeKey, existing.patch as Record<string, unknown>)) {
+        throw new WriterError('this change must be approved individually, not as part of a bulk selection')
+      }
+      const record = await writer.approve(id, actor.userId)
+      results.push({ id, status: 'ok', record })
+    } catch (error) {
+      if (!(error instanceof WriterError)) throw error
+      results.push({ id, status: 'error', error: error.message })
+    }
+  }
+  return c.json({ results })
+})
+
+app.post('/change-records/bulk-reject', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const parsed = bulkIdsInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
+
+  const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
+  const results: BulkDecisionResult[] = []
+  for (const id of parsed.data.ids) {
+    try {
+      const record = await writer.reject(id, actor.userId)
+      results.push({ id, status: 'ok', record })
+    } catch (error) {
+      if (!(error instanceof WriterError)) throw error
+      results.push({ id, status: 'error', error: error.message })
+    }
+  }
+  return c.json({ results })
+})
+
+// Item 3.13: "history per record and overall" — read-only, any signed-in
+// member (not owner-gated like deciding one is) can see what happened to
+// a row over time.
+app.get('/change-records/history', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const entityTypeKey = c.req.query('entity_type_key')
+  const rowId = c.req.query('row_id')
+  if (!entityTypeKey || !rowId) {
+    return c.json({ error: '"entity_type_key" and "row_id" query params are required' }, 400)
+  }
+  const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
+  const records = await writer.history(entityTypeKey, rowId)
+  return c.json({ result: records })
 })
 
 // Item 1.8: tool definitions generated from the catalog at request time,

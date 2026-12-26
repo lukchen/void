@@ -7,6 +7,8 @@ import { notifyChange } from '../events/notify.js'
 import { idColumn, resolveTable, tenantIdColumn, toColumnValues, toPatch } from './registry.js'
 import { type ProposeInput, proposeInput } from './schemas.js'
 
+export { requiresIndividualConfirmation } from './individual-confirmation.js'
+
 type Database = NodePgDatabase<Record<string, unknown>>
 type Operation = 'create' | 'update' | 'undo'
 type ChangeRecord = typeof changeRecords.$inferSelect
@@ -15,6 +17,18 @@ export class WriterError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'WriterError'
+  }
+}
+
+// Item 3.13: "show the conflict instead of silently overwriting the
+// newer value" — a distinct class from WriterError so callers (the HTTP
+// layer) can tell "this input/state is wrong" (400) apart from "this was
+// fine when proposed, but the row has moved on since" (409, resolved by
+// re-reading and retrying, not by fixing the request).
+export class WriterConflictError extends WriterError {
+  constructor(message: string) {
+    super(message)
+    this.name = 'WriterConflictError'
   }
 }
 
@@ -31,6 +45,13 @@ function assertInserted<T>(row: T | undefined): T {
 // flag, since exactly two entity types need it today; generalize into
 // catalog data if a third ever does.
 const IMMUTABLE_ENTITY_TYPES = new Set(['raw_file', 'provenance'])
+
+function valuesConflict(current: Record<string, unknown>, expected: Record<string, unknown>): string | null {
+  for (const key of Object.keys(expected)) {
+    if (JSON.stringify(current[key]) !== JSON.stringify(expected[key])) return key
+  }
+  return null
+}
 
 // The one path every writer — kernel, AI, and later, user-composed
 // blocks — goes through (rule 8, rule 9). Risk tiers come from the
@@ -62,17 +83,7 @@ export class Writer {
     // prevents a race between two concurrent retries; this check is just
     // what makes a normal (non-racing) retry idempotent without erroring.
     if (parsed.idempotencyKey) {
-      const [existing] = await this.db
-        .select()
-        .from(changeRecords)
-        .where(
-          and(
-            eq(changeRecords.tenantId, this.tenantId),
-            eq(changeRecords.entityTypeKey, parsed.entityTypeKey),
-            eq(changeRecords.idempotencyKey, parsed.idempotencyKey),
-          ),
-        )
-        .limit(1)
+      const existing = await this.findByIdempotencyKey(parsed.entityTypeKey, parsed.idempotencyKey)
       if (existing) return existing
     }
     const { riskTier, reasons } = await this.resolveRiskTier(
@@ -86,144 +97,191 @@ export class Writer {
 
     let previousValues: Record<string, unknown> | null = null
     if (parsed.operation === 'update') {
-      previousValues = await this.snapshot(parsed.entityTypeKey, rowId, Object.keys(parsed.patch))
+      previousValues = await this.snapshot(this.db, parsed.entityTypeKey, rowId, Object.keys(parsed.patch))
     }
 
     const autoApprove = riskTier === 'auto'
     const now = new Date()
 
-    let record: ChangeRecord | undefined
     try {
-      ;[record] = await this.db
-        .insert(changeRecords)
-        .values({
-          tenantId: this.tenantId,
-          entityTypeKey: parsed.entityTypeKey,
-          rowId,
-          operation: parsed.operation,
-          patch: parsed.patch,
-          previousValues,
-          riskTier,
-          riskReasons: reasons.length > 0 ? reasons : null,
-          status: autoApprove ? 'approved' : 'pending',
-          proposedBy: parsed.proposedBy,
-          proposedAt: now,
-          decidedBy: autoApprove ? 'system:auto-approve' : null,
-          decidedAt: autoApprove ? now : null,
-          appliedAt: autoApprove ? now : null,
-          idempotencyKey: parsed.idempotencyKey,
-        })
-        .returning()
+      // Item 3.12/3.13: the change-record insert, the core-table write
+      // (when auto-approved) and its notify — or, when not auto-approved,
+      // the "a new pending change exists" notify — all happen in one
+      // transaction, so a connected browser's Pending page never learns
+      // about a row that didn't actually commit.
+      return await this.db.transaction(async (tx) => {
+        const database = tx as Database
+        const [record] = await database
+          .insert(changeRecords)
+          .values({
+            tenantId: this.tenantId,
+            entityTypeKey: parsed.entityTypeKey,
+            rowId,
+            operation: parsed.operation,
+            patch: parsed.patch,
+            previousValues,
+            riskTier,
+            riskReasons: reasons.length > 0 ? reasons : null,
+            status: autoApprove ? 'approved' : 'pending',
+            proposedBy: parsed.proposedBy,
+            proposedAt: now,
+            decidedBy: autoApprove ? 'system:auto-approve' : null,
+            decidedAt: autoApprove ? now : null,
+            appliedAt: autoApprove ? now : null,
+            idempotencyKey: parsed.idempotencyKey,
+          })
+          .returning()
+        const inserted = assertInserted(record)
+
+        if (autoApprove) {
+          await this.applyInTx(database, parsed.entityTypeKey, parsed.operation, rowId, parsed.patch)
+        } else {
+          await notifyChange(database, { tenantId: this.tenantId, entityTypeKey: 'change_record', operation: 'create' })
+        }
+
+        return inserted
+      })
     } catch (error) {
       // Item 3.17: two concurrent retries can both pass the check above —
       // the partial unique index is what actually makes this safe; losing
       // that race means the other retry already has the row, so return
       // it instead of surfacing a raw constraint-violation error.
       if (parsed.idempotencyKey && (error as { code?: string }).code === '23505') {
-        const [existing] = await this.db
-          .select()
-          .from(changeRecords)
-          .where(
-            and(
-              eq(changeRecords.tenantId, this.tenantId),
-              eq(changeRecords.entityTypeKey, parsed.entityTypeKey),
-              eq(changeRecords.idempotencyKey, parsed.idempotencyKey),
-            ),
-          )
-          .limit(1)
+        const existing = await this.findByIdempotencyKey(parsed.entityTypeKey, parsed.idempotencyKey)
         if (existing) return existing
       }
       throw error
     }
-    const inserted = assertInserted(record)
-
-    if (autoApprove) {
-      await this.apply(parsed.entityTypeKey, parsed.operation, rowId, parsed.patch)
-    }
-
-    return inserted
   }
 
+  // Item 3.13: "applying a change and marking it approved must be one
+  // transaction with the change record locked, so a double click or two
+  // people cannot apply it twice." `FOR UPDATE` blocks a second concurrent
+  // approve() on the same row until the first one commits (or rolls
+  // back); the second one then re-reads a status that is no longer
+  // "pending" and fails cleanly, instead of re-running `apply`.
   async approve(changeRecordId: string, decidedBy: string): Promise<ChangeRecord> {
-    const record = await this.requireChangeRecord(changeRecordId)
-    if (record.status !== 'pending') {
-      throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not pending`)
-    }
+    return this.db.transaction(async (tx) => {
+      const database = tx as Database
+      const record = await this.lockChangeRecord(database, changeRecordId)
+      if (record.status !== 'pending') {
+        throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not pending`)
+      }
 
-    await this.apply(
-      record.entityTypeKey,
-      record.operation as 'create' | 'update',
-      record.rowId,
-      record.patch as Record<string, unknown>,
-    )
+      // Item 3.13: "if the row has changed since the proposal... show the
+      // conflict instead of silently overwriting the newer value" — only
+      // meaningful for `update` (a `create`'s row doesn't exist until this
+      // apply creates it, so nothing to have drifted from).
+      if (record.operation === 'update') {
+        const previousValues = record.previousValues as Record<string, unknown> | null
+        if (previousValues) await this.assertNoConflict(database, record.entityTypeKey, record.rowId, previousValues)
+      }
 
-    const now = new Date()
-    const [updated] = await this.db
-      .update(changeRecords)
-      .set({ status: 'approved', decidedBy, decidedAt: now, appliedAt: now })
-      .where(eq(changeRecords.id, changeRecordId))
-      .returning()
-    return assertInserted(updated)
+      await this.applyInTx(
+        database,
+        record.entityTypeKey,
+        record.operation as 'create' | 'update',
+        record.rowId,
+        record.patch as Record<string, unknown>,
+      )
+
+      const now = new Date()
+      const [updated] = await database
+        .update(changeRecords)
+        .set({ status: 'approved', decidedBy, decidedAt: now, appliedAt: now })
+        .where(eq(changeRecords.id, changeRecordId))
+        .returning()
+      await notifyChange(database, { tenantId: this.tenantId, entityTypeKey: 'change_record', operation: 'update' })
+      return assertInserted(updated)
+    })
   }
 
   async reject(changeRecordId: string, decidedBy: string): Promise<ChangeRecord> {
-    const record = await this.requireChangeRecord(changeRecordId)
-    if (record.status !== 'pending') {
-      throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not pending`)
-    }
+    return this.db.transaction(async (tx) => {
+      const database = tx as Database
+      const record = await this.lockChangeRecord(database, changeRecordId)
+      if (record.status !== 'pending') {
+        throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not pending`)
+      }
 
-    const [updated] = await this.db
-      .update(changeRecords)
-      .set({ status: 'rejected', decidedBy, decidedAt: new Date() })
-      .where(eq(changeRecords.id, changeRecordId))
-      .returning()
-    return assertInserted(updated)
+      const [updated] = await database
+        .update(changeRecords)
+        .set({ status: 'rejected', decidedBy, decidedAt: new Date() })
+        .where(eq(changeRecords.id, changeRecordId))
+        .returning()
+      await notifyChange(database, { tenantId: this.tenantId, entityTypeKey: 'change_record', operation: 'update' })
+      return assertInserted(updated)
+    })
   }
 
   // Restores the prior value and is itself recorded (rule 9) — a new
   // change record documenting the undo, linked back via `undoes`, so
   // history shows both the original change and its undo.
   async undo(changeRecordId: string, undoneBy: string): Promise<ChangeRecord> {
-    const record = await this.requireChangeRecord(changeRecordId)
-    if (record.status !== 'approved') {
-      throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not approved`)
-    }
+    return this.db.transaction(async (tx) => {
+      const database = tx as Database
+      const record = await this.lockChangeRecord(database, changeRecordId)
+      if (record.status !== 'approved') {
+        throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not approved`)
+      }
 
-    const now = new Date()
-    let undoPatch: Record<string, unknown>
+      // Item 3.13: "undoing an old change after a newer one reports a
+      // conflict" — the row must still hold exactly what *this* change set
+      // (`record.patch`, true for both `create` and `update`) or something
+      // newer has touched it since, and undoing would silently discard
+      // that newer value.
+      await this.assertNoConflict(database, record.entityTypeKey, record.rowId, record.patch as Record<string, unknown>)
 
-    if (record.operation === 'create') {
-      await this.remove(record.entityTypeKey, record.rowId)
-      undoPatch = {}
-    } else {
-      const previousValues = record.previousValues as Record<string, unknown> | null
-      if (!previousValues) throw new WriterError('no previous values recorded to restore')
-      await this.apply(record.entityTypeKey, 'update', record.rowId, previousValues)
-      undoPatch = previousValues
-    }
+      const now = new Date()
+      let undoPatch: Record<string, unknown>
 
-    await this.db.update(changeRecords).set({ status: 'undone', undoneAt: now }).where(eq(changeRecords.id, changeRecordId))
+      if (record.operation === 'create') {
+        await this.removeInTx(database, record.entityTypeKey, record.rowId)
+        undoPatch = {}
+      } else {
+        const previousValues = record.previousValues as Record<string, unknown> | null
+        if (!previousValues) throw new WriterError('no previous values recorded to restore')
+        await this.applyInTx(database, record.entityTypeKey, 'update', record.rowId, previousValues)
+        undoPatch = previousValues
+      }
 
-    const [undoRecord] = await this.db
-      .insert(changeRecords)
-      .values({
-        tenantId: this.tenantId,
-        entityTypeKey: record.entityTypeKey,
-        rowId: record.rowId,
-        operation: 'undo',
-        patch: undoPatch,
-        previousValues: record.patch,
-        riskTier: 'auto',
-        status: 'approved',
-        proposedBy: undoneBy,
-        proposedAt: now,
-        decidedBy: undoneBy,
-        decidedAt: now,
-        appliedAt: now,
-        undoes: changeRecordId,
-      })
-      .returning()
-    return assertInserted(undoRecord)
+      await database.update(changeRecords).set({ status: 'undone', undoneAt: now }).where(eq(changeRecords.id, changeRecordId))
+
+      const [undoRecord] = await database
+        .insert(changeRecords)
+        .values({
+          tenantId: this.tenantId,
+          entityTypeKey: record.entityTypeKey,
+          rowId: record.rowId,
+          operation: 'undo',
+          patch: undoPatch,
+          previousValues: record.patch,
+          riskTier: 'auto',
+          status: 'approved',
+          proposedBy: undoneBy,
+          proposedAt: now,
+          decidedBy: undoneBy,
+          decidedAt: now,
+          appliedAt: now,
+          undoes: changeRecordId,
+        })
+        .returning()
+      await notifyChange(database, { tenantId: this.tenantId, entityTypeKey: 'change_record', operation: 'create' })
+      return assertInserted(undoRecord)
+    })
+  }
+
+  // A non-locking read — used by the bulk-approve endpoint (index.ts) to
+  // check `requiresIndividualConfirmation` before deciding whether to
+  // call `approve` at all. Safe without a lock: `entityTypeKey` and
+  // `patch` never change for a change record once propose() creates it.
+  async get(changeRecordId: string): Promise<ChangeRecord | null> {
+    const [record] = await this.db
+      .select()
+      .from(changeRecords)
+      .where(and(eq(changeRecords.tenantId, this.tenantId), eq(changeRecords.id, changeRecordId)))
+      .limit(1)
+    return record ?? null
   }
 
   async history(entityTypeKey: string, rowId: string): Promise<ChangeRecord[]> {
@@ -271,9 +329,55 @@ export class Writer {
     return { riskTier: 'confirm', reasons }
   }
 
-  private async snapshot(entityTypeKey: string, rowId: string, keys: string[]): Promise<Record<string, unknown>> {
+  private async findByIdempotencyKey(entityTypeKey: string, idempotencyKey: string): Promise<ChangeRecord | undefined> {
+    const [existing] = await this.db
+      .select()
+      .from(changeRecords)
+      .where(
+        and(
+          eq(changeRecords.tenantId, this.tenantId),
+          eq(changeRecords.entityTypeKey, entityTypeKey),
+          eq(changeRecords.idempotencyKey, idempotencyKey),
+        ),
+      )
+      .limit(1)
+    return existing
+  }
+
+  // `FOR UPDATE` — every caller of this is inside its own `db.transaction`
+  // (approve/reject/undo above), so the lock is held until that
+  // transaction ends, serializing concurrent decisions on the same record.
+  private async lockChangeRecord(database: Database, id: string): Promise<ChangeRecord> {
+    const [record] = await database
+      .select()
+      .from(changeRecords)
+      .where(and(eq(changeRecords.tenantId, this.tenantId), eq(changeRecords.id, id)))
+      .for('update')
+      .limit(1)
+    if (!record) throw new WriterError(`change record "${id}" not found`)
+    return record
+  }
+
+  private async assertNoConflict(
+    database: Database,
+    entityTypeKey: string,
+    rowId: string,
+    expected: Record<string, unknown>,
+  ): Promise<void> {
+    const keys = Object.keys(expected)
+    if (keys.length === 0) return
+    const current = await this.snapshot(database, entityTypeKey, rowId, keys)
+    const conflictingKey = valuesConflict(current, expected)
+    if (conflictingKey) {
+      throw new WriterConflictError(
+        `"${entityTypeKey}" row "${rowId}" has changed since this change was proposed/applied (conflict on "${conflictingKey}") — reload and retry`,
+      )
+    }
+  }
+
+  private async snapshot(database: Database, entityTypeKey: string, rowId: string, keys: string[]): Promise<Record<string, unknown>> {
     const table = resolveTable(entityTypeKey)
-    const [row] = await (this.db as any)
+    const [row] = await (database as any)
       .select()
       .from(table)
       .where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
@@ -283,41 +387,34 @@ export class Writer {
   }
 
   // Item 3.12: the core-table write and the pg_notify both happen inside
-  // one `db.transaction` — if either fails, neither is announced, so a
-  // connected browser never refetches on the strength of a write that
-  // didn't actually commit.
-  private async apply(entityTypeKey: string, operation: Operation, rowId: string, patch: Record<string, unknown>) {
+  // the same transaction as whatever change-record write caused them
+  // (propose/approve/undo above) — if either fails, neither is announced,
+  // so a connected browser never refetches on the strength of a write
+  // that didn't actually commit.
+  private async applyInTx(
+    database: Database,
+    entityTypeKey: string,
+    operation: Operation,
+    rowId: string,
+    patch: Record<string, unknown>,
+  ) {
     const table = resolveTable(entityTypeKey)
     const values = toColumnValues(table, patch)
 
-    await this.db.transaction(async (tx) => {
-      if (operation === 'create') {
-        await (tx as any).insert(table).values({ id: rowId, tenantId: this.tenantId, ...values })
-      } else {
-        await (tx as any)
-          .update(table)
-          .set(values)
-          .where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
-      }
-      await notifyChange(tx as Database, { tenantId: this.tenantId, entityTypeKey, operation })
-    })
+    if (operation === 'create') {
+      await (database as any).insert(table).values({ id: rowId, tenantId: this.tenantId, ...values })
+    } else {
+      await (database as any)
+        .update(table)
+        .set(values)
+        .where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
+    }
+    await notifyChange(database, { tenantId: this.tenantId, entityTypeKey, operation })
   }
 
-  private async remove(entityTypeKey: string, rowId: string) {
+  private async removeInTx(database: Database, entityTypeKey: string, rowId: string) {
     const table = resolveTable(entityTypeKey)
-    await this.db.transaction(async (tx) => {
-      await (tx as any).delete(table).where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
-      await notifyChange(tx as Database, { tenantId: this.tenantId, entityTypeKey, operation: 'delete' })
-    })
-  }
-
-  private async requireChangeRecord(id: string): Promise<ChangeRecord> {
-    const [record] = await this.db
-      .select()
-      .from(changeRecords)
-      .where(and(eq(changeRecords.tenantId, this.tenantId), eq(changeRecords.id, id)))
-      .limit(1)
-    if (!record) throw new WriterError(`change record "${id}" not found`)
-    return record
+    await (database as any).delete(table).where(and(eq(tenantIdColumn(table), this.tenantId), eq(idColumn(table), rowId)))
+    await notifyChange(database, { tenantId: this.tenantId, entityTypeKey, operation: 'delete' })
   }
 }

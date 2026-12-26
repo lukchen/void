@@ -1,4 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
+import { listChanges } from '../api/client.js'
 import { useAuth } from '../auth/AuthContext.js'
 import { useBusinessStore } from '../business/BusinessStoreContext.js'
 import { useLiveUpdates } from '../events/useLiveUpdates.js'
@@ -21,6 +23,14 @@ export function NavShell({ children }: { children: ReactNode }) {
   const { logout } = useAuth()
   const { tenantId } = useBusinessStore()
   const { live } = useLiveUpdates(tenantId)
+  // Item 3.13: a live-updating pending count — shares its query key with
+  // PendingPage's own "pending" filter, so one SSE "changed" event
+  // (useLiveUpdates.ts's change_record mapping) refreshes both together.
+  const pendingCountQuery = useQuery({
+    queryKey: ['pending-changes', tenantId, 'pending'],
+    queryFn: () => listChanges(tenantId, { status: 'pending' }),
+  })
+  const pendingCount = pendingCountQuery.data?.length ?? 0
 
   return (
     <div className="shell">
@@ -36,6 +46,7 @@ export function NavShell({ children }: { children: ReactNode }) {
               onClick={() => navigate(item.page)}
             >
               {t(item.labelKey)}
+              {item.page === 'pending' && pendingCount > 0 && <span className="nav-badge">{pendingCount}</span>}
             </button>
           ))}
         </nav>

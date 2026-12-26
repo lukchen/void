@@ -4,6 +4,7 @@ import { NavShell } from './components/NavShell.js'
 import { useLocale } from './i18n/LocaleContext.js'
 import { LoginPage } from './pages/LoginPage.js'
 import { OverviewPage } from './pages/OverviewPage.js'
+import { PendingPage } from './pages/PendingPage.js'
 import { SettingsPage } from './pages/SettingsPage.js'
 import { StubPage } from './pages/StubPage.js'
 import { useRouter } from './router/Router.js'
@@ -14,7 +15,7 @@ function PageContent() {
     case 'overview':
       return <OverviewPage />
     case 'pending':
-      return <StubPage titleKey="nav.pending" />
+      return <PendingPage />
     case 'data':
       return <StubPage titleKey="nav.data" />
     case 'import':

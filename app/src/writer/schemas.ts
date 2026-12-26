@@ -44,3 +44,9 @@ export type ProposeUpdateInput = z.input<typeof proposeUpdateInput>
 
 export const proposeInput = z.discriminatedUnion('operation', [proposeCreateInput, proposeUpdateInput])
 export type ProposeInput = z.input<typeof proposeInput>
+
+// Item 3.13: "approve and reject... several selected together".
+export const bulkIdsInput = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(200),
+})
+export type BulkIdsInput = z.input<typeof bulkIdsInput>
