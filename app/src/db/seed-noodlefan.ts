@@ -6,6 +6,7 @@ import { db, pool } from './client.js'
 import { channels, dishes, expenses, ingredients, orders, quotes, recipeLines, recipes, suppliers } from './core-schema.js'
 import { features } from './features-schema.js'
 import { outputs } from './outputs-schema.js'
+import { importRunRows, importRuns } from './import-schema.js'
 import { provenance, rawFiles } from './provenance-schema.js'
 import { triggerFirings, triggers } from './triggers-schema.js'
 import { entityAliases, entityEmbeddings } from './vector-schema.js'
@@ -46,6 +47,8 @@ async function wipeTenant(tenantId: string) {
   await db.delete(suppliers).where(eq(suppliers.tenantId, tenantId))
   await db.delete(channels).where(eq(channels.tenantId, tenantId))
   await db.delete(expenses).where(eq(expenses.tenantId, tenantId))
+  await db.delete(importRunRows).where(eq(importRunRows.tenantId, tenantId))
+  await db.delete(importRuns).where(eq(importRuns.tenantId, tenantId))
   await db.delete(provenance).where(eq(provenance.tenantId, tenantId))
   await db.delete(rawFiles).where(eq(rawFiles.tenantId, tenantId))
   await db.delete(catalogFields).where(eq(catalogFields.tenantId, tenantId))

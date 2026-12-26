@@ -79,6 +79,37 @@ export function coerceFieldTypes(fields: FieldRecord[], patch: Record<string, un
   return coerced
 }
 
+// The read side of coerceFieldTypes' `binary` case: item 3.16 needs an AI
+// reading a raw_file back to get the same base64 string it would send to
+// create_raw_file, not JSON.stringify's default `{type:'Buffer',data:[...]}`
+// array-of-bytes dump (correct, but unusable). A real Buffer survives
+// as-is only through a `bytea` column ('read'/'search' below, selected
+// straight off the table); 'create'/'update' instead encode theirs from
+// `change_records.patch`, a jsonb column with no binary type — inserting a
+// Buffer there round-trips it through `Buffer.prototype.toJSON()`, and
+// reading it back gives that same plain `{type:'Buffer',data:[...]}`
+// object, never a reconstructed Buffer. Both shapes need handling here.
+function isSerializedBuffer(value: unknown): value is { type: 'Buffer'; data: number[] } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { type?: unknown }).type === 'Buffer' &&
+    Array.isArray((value as { data?: unknown }).data)
+  )
+}
+
+function encodeBinaryFields<T extends Record<string, unknown> | null | undefined>(fields: FieldRecord[], row: T): T {
+  if (!row) return row
+  const encoded = { ...row } as Record<string, unknown>
+  for (const field of fields) {
+    if (field.type !== 'binary') continue
+    const value = encoded[field.key]
+    if (Buffer.isBuffer(value)) encoded[field.key] = value.toString('base64')
+    else if (isSerializedBuffer(value)) encoded[field.key] = Buffer.from(value.data).toString('base64')
+  }
+  return encoded as T
+}
+
 // Item 3.8: '__entered_by__' is a meta field (tools/generate.ts), same
 // double-underscore convention as the confidence signal above.
 export function extractProvenanceSignal(input: Record<string, unknown>): {
@@ -165,6 +196,10 @@ export async function executeTool(ctx: ToolContext, toolName: string, input: Rec
     const { executeListChanges } = await import('./changes.js')
     return executeListChanges(ctx, input)
   }
+  if (toolName === 'list_files_to_import') {
+    const { executeListFilesToImport } = await import('./imports.js')
+    return executeListFilesToImport(ctx)
+  }
 
   const { operation, entityTypeKey } = parseToolName(toolName)
 
@@ -189,7 +224,7 @@ async function executeCoreTool(
       const { rest: afterProvenance, enteredBy } = extractProvenanceSignal(afterConfidence)
       const { rest, idempotencyKey } = extractIdempotencySignal(afterProvenance)
       const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), { enteredBy })
-      return writer.propose({
+      const record = await writer.propose({
         entityTypeKey,
         operation: 'create',
         patch,
@@ -198,6 +233,7 @@ async function executeCoreTool(
         confidenceNote,
         idempotencyKey,
       })
+      return { ...record, patch: encodeBinaryFields(entityType.fields, record.patch as Record<string, unknown>) }
     }
     case 'update': {
       const { id, ...rest0 } = input
@@ -207,7 +243,7 @@ async function executeCoreTool(
       const { rest: afterProvenance, enteredBy } = extractProvenanceSignal(signal.rest)
       const { rest, idempotencyKey } = extractIdempotencySignal(afterProvenance)
       const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), { enteredBy })
-      return writer.propose({
+      const record = await writer.propose({
         entityTypeKey,
         operation: 'update',
         rowId: id,
@@ -217,6 +253,7 @@ async function executeCoreTool(
         confidenceNote: signal.confidenceNote,
         idempotencyKey,
       })
+      return { ...record, patch: encodeBinaryFields(entityType.fields, record.patch as Record<string, unknown>) }
     }
     case 'read': {
       const id = input.id
@@ -227,7 +264,7 @@ async function executeCoreTool(
         .from(table)
         .where(and(eq(tenantIdColumn(table), ctx.tenantId), eq(idColumn(table), id)))
         .limit(1)
-      return row ?? null
+      return encodeBinaryFields(entityType.fields, row ?? null)
     }
     case 'search': {
       // Exact-match filters, fixed 100-row cap, no partial match or
@@ -241,7 +278,7 @@ async function executeCoreTool(
         limit: 100,
         offset: 0,
       })
-      return rows
+      return rows.map((row) => encodeBinaryFields(entityType.fields, row as Record<string, unknown>))
     }
   }
 }

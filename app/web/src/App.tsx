@@ -3,11 +3,11 @@ import { BusinessStoreProvider } from './business/BusinessStoreContext.js'
 import { NavShell } from './components/NavShell.js'
 import { useLocale } from './i18n/LocaleContext.js'
 import { DataPage } from './pages/DataPage.js'
+import { ImportPage } from './pages/ImportPage.js'
 import { LoginPage } from './pages/LoginPage.js'
 import { OverviewPage } from './pages/OverviewPage.js'
 import { PendingPage } from './pages/PendingPage.js'
 import { SettingsPage } from './pages/SettingsPage.js'
-import { StubPage } from './pages/StubPage.js'
 import { useRouter } from './router/Router.js'
 
 function PageContent() {
@@ -20,7 +20,7 @@ function PageContent() {
     case 'data':
       return <DataPage />
     case 'import':
-      return <StubPage titleKey="nav.import" />
+      return <ImportPage />
     case 'settings':
       return <SettingsPage />
   }

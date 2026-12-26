@@ -57,6 +57,15 @@ export async function registerProvenanceEntityTypes(catalog: Catalog): Promise<v
     required: true,
     name: { zh: '接收时间', en: 'received at' },
   })
+  await catalog.addField({
+    entityTypeKey: 'raw_file',
+    // Item 3.16: sha256 of `content`, hex — only the Import page's own
+    // upload path sets this (see provenance-schema.ts's own comment), so
+    // it's not `required`.
+    key: 'content_hash',
+    type: 'string',
+    name: { zh: '内容哈希', en: 'content hash' },
+  })
 
   await catalog.registerEntityType({
     key: 'provenance',

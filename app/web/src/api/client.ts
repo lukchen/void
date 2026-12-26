@@ -579,3 +579,108 @@ export async function getSalesSummary(
   })
   return result
 }
+
+// Item 3.16's Import page.
+export type FileImportStatus = 'waiting' | 'partly_entered' | 'done' | 'has_errors'
+
+export interface ImportFileSummary {
+  id: string
+  originalName: string
+  mimeType: string
+  kind: string
+  receivedAt: string
+  status: FileImportStatus
+  totalRows: number
+  pendingCount: number
+  failedCount: number
+}
+
+export async function getImportFiles(tenantId: string): Promise<ImportFileSummary[]> {
+  const { result } = await request<{ result: ImportFileSummary[] }>('/import/files', {
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
+export interface ImportFileRow {
+  id: string
+  importRunId: string
+  entityTypeKey: string
+  rowIndex: number
+  outcome: 'entered' | 'pending' | 'failed'
+  rowId: string | null
+  error: string | null
+  rowData: unknown
+  createdRow: Record<string, unknown> | null
+}
+
+export interface ImportFileDetail {
+  file: { id: string; originalName: string; mimeType: string; kind: string; receivedAt: string; status: FileImportStatus }
+  rows: ImportFileRow[]
+}
+
+export async function getImportFileDetail(tenantId: string, id: string): Promise<ImportFileDetail> {
+  const { result } = await request<{ result: ImportFileDetail }>(`/import/files/${id}`, {
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
+export async function fetchImportFileContent(tenantId: string, id: string): Promise<{ blob: Blob; mimeType: string }> {
+  const response = await fetch(`/import/files/${id}/content`, {
+    credentials: 'include',
+    headers: { 'x-tenant-id': tenantId },
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    throw new ApiError(typeof body.error === 'string' ? body.error : `request failed (${response.status})`, response.status)
+  }
+  const blob = await response.blob()
+  return { blob, mimeType: response.headers.get('content-type') ?? blob.type }
+}
+
+export interface DuplicateRawFile {
+  id: string
+  originalName: string
+  receivedAt: string
+}
+
+export class DuplicateUploadError extends Error {
+  constructor(public readonly duplicate: DuplicateRawFile) {
+    super('duplicate')
+    this.name = 'DuplicateUploadError'
+  }
+}
+
+export async function uploadImportFile(
+  tenantId: string,
+  input: { kind: string; originalName: string; mimeType: string; content: string; force?: boolean },
+): Promise<unknown> {
+  const response = await fetch('/import/upload', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json', 'x-tenant-id': tenantId },
+    body: JSON.stringify({
+      kind: input.kind,
+      original_name: input.originalName,
+      mime_type: input.mimeType,
+      content: input.content,
+      force: input.force,
+    }),
+  })
+  const body = await response.json().catch(() => ({}))
+  if (response.status === 409 && body.duplicate) throw new DuplicateUploadError(body.duplicate as DuplicateRawFile)
+  if (!response.ok) {
+    throw new ApiError(typeof body.error === 'string' ? body.error : `request failed (${response.status})`, response.status)
+  }
+  return body.result
+}
+
+export async function retryImportRow(tenantId: string, fileId: string, importRunRowId: string): Promise<unknown> {
+  const { result } = await request<{ result: unknown }>(`/import/files/${fileId}/retry-row`, {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+    body: JSON.stringify({ import_run_row_id: importRunRowId }),
+  })
+  return result
+}
