@@ -66,9 +66,15 @@ export const users = pgTable(
     email: text('email').notNull(),
     passwordHash: text('password_hash').notNull(),
     name: text('name'),
+    // Item 3.10: "remembered per user" — follows the user across devices,
+    // so it's a column on the user, not something the browser keeps on
+    // its own. `businesses.defaultLanguage` is the business's own default
+    // (3.6); this is the signed-in person's own choice, which can differ
+    // from it.
+    locale: text('locale').notNull().default('zh'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [unique('users_email_unique').on(table.email)],
+  (table) => [unique('users_email_unique').on(table.email), check('users_locale_valid', sql`${table.locale} IN ('zh', 'en')`)],
 )
 
 // The bridge between a business-less user and a business-scoped business:

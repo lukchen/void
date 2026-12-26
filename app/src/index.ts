@@ -1,15 +1,23 @@
+import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { eq } from 'drizzle-orm'
+import { serveStatic } from '@hono/node-server/serve-static'
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { actorId, AuthError, resolveActor, requireOwner, SESSION_COOKIE_NAME, type Actor } from './auth/actor.js'
 import { clearLoginAttempts, isLoginRateLimited, recordFailedLogin } from './auth/rate-limit.js'
-import { createApiTokenInput, loginInput } from './auth/schemas.js'
-import { createSession, destroySession, SESSION_LIFETIME_MS, verifyLogin } from './auth/session-service.js'
+import { createApiTokenInput, loginInput, setLocaleInput } from './auth/schemas.js'
+import {
+  createSession,
+  destroySession,
+  listMembershipsFor,
+  resolveSession,
+  SESSION_LIFETIME_MS,
+  setUserLocale,
+  verifyLogin,
+} from './auth/session-service.js'
 import { createApiToken, listApiTokens, revokeApiToken } from './auth/token-service.js'
 import { Catalog } from './catalog/service.js'
-import { businesses, memberships } from './db/business-schema.js'
 import { db, pool } from './db/client.js'
 import { env } from './env.js'
 import { executeTool, ToolError } from './tools/execute.js'
@@ -69,13 +77,8 @@ app.post('/auth/login', async (c) => {
     maxAge: Math.floor(SESSION_LIFETIME_MS / 1000),
   })
 
-  const rows = await db
-    .select({ tenantId: memberships.tenantId, role: memberships.role, businessName: businesses.name })
-    .from(memberships)
-    .innerJoin(businesses, eq(memberships.tenantId, businesses.id))
-    .where(eq(memberships.userId, user.userId))
-
-  return c.json({ user: { email: user.email, name: user.name }, memberships: rows })
+  const rows = await listMembershipsFor(db, user.userId)
+  return c.json({ user: { email: user.email, name: user.name, locale: user.locale }, memberships: rows })
 })
 
 app.post('/auth/logout', async (c) => {
@@ -83,6 +86,39 @@ app.post('/auth/logout', async (c) => {
   if (sessionToken) await destroySession(db, sessionToken)
   deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' })
   return c.json({ ok: true })
+})
+
+// Item 3.10: "survives a reload" needs a way to re-derive "who is signed
+// in and what can they see" from the cookie alone, without asking for a
+// business first — unlike every tool/data route, this one deliberately
+// does not go through requireActor/resolveActor, since memberships are
+// exactly what it's answering, not something it can already assume.
+app.get('/auth/me', async (c) => {
+  const sessionToken = getCookie(c, SESSION_COOKIE_NAME)
+  if (!sessionToken) return c.json({ error: 'no session' }, 401)
+  const user = await resolveSession(db, sessionToken)
+  if (!user) return c.json({ error: 'session expired or invalid' }, 401)
+
+  const rows = await listMembershipsFor(db, user.userId)
+  return c.json({ user: { email: user.email, name: user.name, locale: user.locale }, memberships: rows })
+})
+
+// Item 3.10: "remembered per user" — a session-only preference with no
+// tenant of its own (a user's language doesn't depend on which of their
+// businesses they're currently looking at), so this also bypasses
+// requireActor/resolveActor rather than asking for an "x-tenant-id" a
+// locale change has no use for.
+app.post('/me/locale', async (c) => {
+  const sessionToken = getCookie(c, SESSION_COOKIE_NAME)
+  if (!sessionToken) return c.json({ error: 'no session' }, 401)
+  const user = await resolveSession(db, sessionToken)
+  if (!user) return c.json({ error: 'session expired or invalid' }, 401)
+
+  const parsed = setLocaleInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
+
+  await setUserLocale(db, user.userId, parsed.data.locale)
+  return c.json({ locale: parsed.data.locale })
 })
 
 // Item 3.9: owner-only — "created and revoked by an owner, shown once,
@@ -219,6 +255,20 @@ app.post('/tools/:name', async (c) => {
     throw error
   }
 })
+
+// Item 3.10: "served by the same Hono process in production" — the web
+// app is built separately (`npm run build`) into `web/dist`; registered
+// after every API route above, so nothing here can shadow them. Absent
+// in dev (the Vite dev server handles the browser directly) and in tests
+// (no build has run), so this is skipped rather than logging a missing-
+// directory warning on every test run.
+const webDist = './web/dist'
+if (existsSync(webDist)) {
+  app.use('/*', serveStatic({ root: webDist }))
+  // SPA fallback: a reload on a client-side route like /pending has no
+  // matching static file, but should still get the app shell, not a 404.
+  app.get('*', serveStatic({ root: webDist, path: 'index.html' }))
+}
 
 // `file://${process.argv[1]}` breaks on Windows (backslashes, no leading
 // `/` before the drive letter) and never matches `import.meta.url` there,

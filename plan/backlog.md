@@ -673,7 +673,7 @@ approve anything. A second, scripted MCP client completes the same calls.
 
 ---
 
-## 3.10 — Web app shell · `in progress`
+## 3.10 — Web app shell · `in review`
 
 - React + Vite + TanStack Query under `app/web/`, served by the same Hono process in
   production and started by the same `npm run dev`
