@@ -3,8 +3,9 @@ import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { Pool } from 'pg'
 import type { Catalog, EntityTypeRecord, FieldRecord } from '../catalog/service.js'
+import { listEntityRows } from '../entities/service.js'
 import { GraphLayer, type GraphNode } from '../graph/service.js'
-import { idColumn, resolveTable, tenantIdColumn, toColumnValues, writeRegistry } from '../writer/registry.js'
+import { idColumn, resolveTable, tenantIdColumn, writeRegistry } from '../writer/registry.js'
 import { Writer } from '../writer/service.js'
 import type { ToolOperation } from './generate.js'
 
@@ -69,6 +70,11 @@ export function coerceFieldTypes(fields: FieldRecord[], patch: Record<string, un
     const value = coerced[field.key]
     if (field.type === 'date' && typeof value === 'string') coerced[field.key] = new Date(value)
     if (field.type === 'binary' && typeof value === 'string') coerced[field.key] = Buffer.from(value, 'base64')
+    // Item 3.14: query-string filters arrive as strings even for a
+    // `boolean` field (e.g. `?preferred=true`) — a real JSON `true`/`false`
+    // body (the create/update tools' usual case) is never typeof 'string'
+    // to begin with, so this is a no-op for them.
+    if (field.type === 'boolean' && (value === 'true' || value === 'false')) coerced[field.key] = value === 'true'
   }
   return coerced
 }
@@ -224,17 +230,18 @@ async function executeCoreTool(
       return row ?? null
     }
     case 'search': {
-      const table = resolveTable(entityTypeKey)
-      const values = toColumnValues(table, coerceFieldTypes(entityType.fields, input))
-      const conditions = [eq(tenantIdColumn(table), ctx.tenantId)]
-      for (const [jsName, value] of Object.entries(values)) {
-        conditions.push(eq((table as any)[jsName], value))
-      }
-      return (ctx.db as any)
-        .select()
-        .from(table)
-        .where(and(...conditions))
-        .limit(100)
+      // Exact-match filters, fixed 100-row cap, no partial match or
+      // pagination — this tool's contract is unchanged (item 3.14 adds a
+      // separate, human-facing list endpoint for that instead; see
+      // entities/service.ts's own comment). `filters` here still keys by
+      // catalog field key (resolveColumn resolves it the same way
+      // toColumnValues used to), so coercion must happen first.
+      const { rows } = await listEntityRows(ctx.db, ctx.tenantId, entityType, {
+        filters: coerceFieldTypes(entityType.fields, input),
+        limit: 100,
+        offset: 0,
+      })
+      return rows
     }
   }
 }

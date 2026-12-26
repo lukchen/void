@@ -33,7 +33,9 @@ function patchSummary(record: ChangeRecordRow): { key: string; oldValue: unknown
   }))
 }
 
-function ChangeHistory({ entityTypeKey, rowId }: { entityTypeKey: string; rowId: string }) {
+// Exported for item 3.14's Data detail pages — "every record links to
+// its history" reuses this exact rendering rather than a second copy.
+export function ChangeHistory({ entityTypeKey, rowId }: { entityTypeKey: string; rowId: string }) {
   const { t } = useLocale()
   const { tenantId } = useBusinessStore()
   const historyQuery = useQuery({
