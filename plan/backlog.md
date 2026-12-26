@@ -642,7 +642,7 @@ but gets 403 trying to approve it, even when the owner's session cookie is sent 
 
 ---
 
-## 3.17 — AI access: connect the user's own AI · `in progress`
+## 3.17 — AI access: connect the user's own AI · `in review`
 
 Placed here on purpose: right after login and tokens (3.9), before the UI. The tools exist
 over plain HTTP, but a typical AI app cannot be pointed at a custom HTTP API. MCP is how such

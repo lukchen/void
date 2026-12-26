@@ -16,6 +16,67 @@
 
 ---
 
+## 2026-12-26 — 3.17：AI 接入——接自己的 AI
+
+**改了什么**：
+
+- 幂等键：`change_records` 加 `idempotency_key`（可空）和一个部分唯一索引（`(tenant_id,
+  entity_type_key, idempotency_key)`，只在 `idempotency_key` 非空时生效）。`Writer.propose`
+  先按这三个字段查一遍已有记录，有就直接返回那条，不再插入；插入本身也包了一层
+  catch，专门接 Postgres 的唯一约束冲突（code `23505`），防的是两次并发重试之间的竞态——
+  先查后插天然有这个缝隙，唯一索引本身兜底，catch 只是把兜底的结果变成和先查到一样的
+  返回值，而不是让第二次重试直接报错。每个 create/update 工具新增 `__idempotency_key__`
+  元字段（和 3.4/3.8 的 `__low_confidence__`/`__entered_by__` 同一套双下划线约定），
+  `batch_create` 里每一行也能带自己的键。
+- `proposed_by` 不再是一句笼统的 `'ai'`：`ToolContext` 新增 `actorId`，`index.ts` 的
+  `/tools/:name` 从 `resolveActor` 解出的 actor 派生（token 是 `token:<id>`，session 是
+  `user:<id>`），`executeCoreTool`/`batch_create` 都优先用它。这样"它提交过的变更现在是
+  什么状态"才能真的按调用方过滤，而不是所有 AI 调用混在一起。
+- 新增 `list_changes`（`src/tools/changes.ts`）：按 `status`/`entity_type_key`/
+  `proposed_by`/`limit` 查 `change_records`，最新的在前。不是生成的工具（`change_records`
+  不是业务数据，catalog 里没有它的 entity type），和 `batch_create`/`resolve_entity` 一样
+  按固定名字分发。backlog 原文里"还缺什么、还没完成"这条没有做成单独工具——现有的
+  `search_<entity>` 已经能查出数据缺口（比如 `search_quote` 按 ingredient_id 查不到就是
+  缺报价），只有"它提交过的东西后来怎样了"这半句是真正缺的能力，就是 `list_changes`。
+- MCP 适配层：`src/mcp/server.ts` 用 `@modelcontextprotocol/sdk`（新依赖——市面上的 AI
+  桌面应用要接外部工具走的就是这个协议，CLAUDE.md 2026-12-24 定的"AI 工具走 HTTP 定义"
+  没变，MCP 只是把同一套 `generateToolDefinitions`/`executeTool` 包了一层协议转换，没有
+  第二套实现）暴露的低层 `Server`：`tools/list` 就是 `generateToolDefinitions` 的结果转成
+  MCP 的 Tool 形状（两边的 `inputSchema` 本来就是同一个 JSON Schema 形状，不用转换），
+  `tools/call` 直接丢给 `executeTool`，`ToolError` 变成 MCP 的 `isError` 内容而不是让整个
+  调用失败——和 HTTP 那边返回 400 而不是 500 是同一个道理。`src/mcp/stdio.ts` 是
+  `npm run mcp` 的入口：读 `VOID_API_TOKEN`，用 `resolveApiToken` 解出
+  `tenantId`（AI 自己选不了商户），接 `StdioServerTransport`——backlog 明确写了"同一台
+  电脑上的 AI 桌面应用"，stdio（子进程）比搭一层 HTTP/SSE 桥接更直接地满足这句话，也更
+  符合"薄薄一层，不是第二套实现"。
+- 连接指南：`src/mcp/guide.ts` 的 `generateConnectionGuide`，挂成 MCP 的
+  `void://guide` 资源。实体和字段列表是从 catalog 现查的（哪天加新 entity type 不用改这个
+  文件）；录入顺序、创建前先 `resolve_entity`、不确定就标 `__low_confidence__`、缺值别编、
+  重试用 `__idempotency_key__`、做完查 `list_changes` 这些是手写的，中英双语都写了。
+- `README.md` 新增"接入你自己的 AI"一节，中英双语：创建 token、Claude Desktop 配置
+  JSON 示例、重启后应该看到什么、以及"它能创建和提交变更，但永远批不了"这条是 Writer
+  自己强制的，不是 MCP 特意加的限制。
+- `npm audit` 新增的几条都是 `@modelcontextprotocol/sdk` 的间接依赖指向本来就在
+  `plan/backlog.md` 未分类区登记过的同一批（`@hono/node-server`、`drizzle-orm`、`zod`、
+  esbuild/`drizzle-kit`），没有引入新的漏洞。
+
+**验收**：见 `plan/backlog.md` 3.17 的验收条款。新增 `tests/idempotency-and-changes.test.ts`
+（6 个用例：同一个幂等键重复 `propose` 只留一条记录；两个并发的重试请求也只落一条，验证
+唯一索引真的兜住了竞态；`__idempotency_key__` 端到端生效；同一个键在不同 entity type 下
+互不影响；`list_changes` 按 status/entity_type_key/proposed_by/limit 过滤，最新在前；
+`proposed_by` 能反映真实调用方而不是写死的 `'ai'`）；新增 `tests/mcp.test.ts`（8 个用例，
+用 `@modelcontextprotocol/sdk` 真正的 `Client` 通过 `InMemoryTransport` 连到真正的
+`Server`——这就是验收条款里"第二个、脚本化的 MCP 客户端"：列出的工具和 HTTP 一致；
+`call_tool` 创建一个供应商；低置信度的 batch 落进 pending 并能被 `list_changes` 查到；
+工具列表里没有任何 approve/reject 工具；对不存在的工具报错但连接本身不受影响；
+`void://guide` 资源是从当前 catalog 生成的；MCP 上的幂等键重试不产生重复；通过 MCP
+提出的价格变更依然要 Writer 自己的确认机制，不是只有 HTTP 那层在挡）。156/156 测试通过，
+typecheck 通过。
+
+**提交**：（PR 合并后补）
+
+---
+
 ## 2026-12-26 — 3.9：登录与权限
 
 **改了什么**：

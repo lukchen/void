@@ -1,7 +1,13 @@
 import { z } from 'zod'
 import { Writer, WriterError } from '../writer/service.js'
 import { writeRegistry } from '../writer/registry.js'
-import { attachProvenance, coerceFieldTypes, extractConfidenceSignal, extractProvenanceSignal } from './execute.js'
+import {
+  attachProvenance,
+  coerceFieldTypes,
+  extractConfidenceSignal,
+  extractIdempotencySignal,
+  extractProvenanceSignal,
+} from './execute.js'
 import type { ToolContext } from './execute.js'
 import type { ToolDefinition } from './generate.js'
 import { ToolError } from './execute.js'
@@ -40,7 +46,7 @@ export const BATCH_CREATE_TOOL_DEFINITION: ToolDefinition = {
       rows: {
         type: 'array',
         description:
-          'One object per row, keyed the same way create_<entity_type> expects. May also set __low_confidence__/__confidence_note__ (item 3.4) or __entered_by__ (item 3.8).',
+          'One object per row, keyed the same way create_<entity_type> expects. May also set __low_confidence__/__confidence_note__ (item 3.4), __entered_by__ (item 3.8), or __idempotency_key__ (item 3.17).',
       },
     },
     required: ['entity_type_key', 'rows'],
@@ -75,7 +81,11 @@ export async function executeBatchCreate(ctx: ToolContext, input: Record<string,
       // doesn't have to be entirely raw-file-sourced or entirely manual.
       // attachProvenance prefers raw_file_id (the whole batch's source)
       // over a row's own enteredBy, same precedence as a single call.
-      const { rest, enteredBy } = extractProvenanceSignal(afterConfidence)
+      const { rest: afterProvenance, enteredBy } = extractProvenanceSignal(afterConfidence)
+      // Item 3.17: a row can carry its own retry key too — a dropped
+      // connection partway through a batch shouldn't force resubmitting
+      // the whole thing to risk duplicating the rows that did land.
+      const { rest, idempotencyKey } = extractIdempotencySignal(afterProvenance)
       const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), {
         rawFileId: parsed.raw_file_id,
         locator: `row ${index + 1}`,
@@ -86,9 +96,10 @@ export async function executeBatchCreate(ctx: ToolContext, input: Record<string,
         entityTypeKey,
         operation: 'create',
         patch,
-        proposedBy: parsed.raw_file_id ? 'ai' : (enteredBy ?? 'ai'),
+        proposedBy: parsed.raw_file_id ? (ctx.actorId ?? 'ai') : (enteredBy ?? ctx.actorId ?? 'ai'),
         lowConfidence,
         confidenceNote,
+        idempotencyKey,
       })
       results.push({ index, status: record.status as 'approved' | 'pending', rowId: record.rowId })
     } catch (error) {

@@ -14,6 +14,12 @@ const confidenceSignal = {
   confidenceNote: z.string().optional(),
 }
 
+// Item 3.17: "creating the same record twice after a timeout must be
+// safe" — see writer-schema.ts's own comment on `idempotencyKey`.
+const idempotencySignal = {
+  idempotencyKey: z.string().min(1).optional(),
+}
+
 export const proposeCreateInput = z.object({
   entityTypeKey: catalogKey,
   operation: z.literal('create'),
@@ -21,6 +27,7 @@ export const proposeCreateInput = z.object({
   patch: z.record(z.string(), z.unknown()),
   proposedBy: z.string().min(1),
   ...confidenceSignal,
+  ...idempotencySignal,
 })
 export type ProposeCreateInput = z.input<typeof proposeCreateInput>
 
@@ -31,6 +38,7 @@ export const proposeUpdateInput = z.object({
   patch: z.record(z.string(), z.unknown()),
   proposedBy: z.string().min(1),
   ...confidenceSignal,
+  ...idempotencySignal,
 })
 export type ProposeUpdateInput = z.input<typeof proposeUpdateInput>
 

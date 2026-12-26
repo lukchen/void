@@ -1,0 +1,2 @@
+ALTER TABLE "change_records" ADD COLUMN "idempotency_key" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "change_records_idempotency_key_unique" ON "change_records" USING btree ("tenant_id","entity_type_key","idempotency_key") WHERE "change_records"."idempotency_key" is not null;
