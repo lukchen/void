@@ -827,6 +827,14 @@ is listed with its reason. The original opens beside its records.
 > Added 2026-12-26 after the owner tried to start using the app and could not without a
 > terminal, a token and a hand-edited config file. **The owner must be able to do everything
 > through the UI.** Requiring a command, a copied id or a config edit in normal use is a bug.
+>
+> **Simple and easy to use comes first (owner, 2026-12-26).** When a choice is between more
+> capable and easier, pick easier:
+> - No accounts, passwords or tokens in local mode (3.18, 3.19)
+> - Never ask for something that has a sensible default; let it be changed later in Settings
+> - One obvious next step on every page, in plain words. No ids, field keys or internal terms
+> - Follow the browser's language, so a Chinese browser opens in Chinese
+> - Advanced things (members, roles, tokens) stay out of sight until local mode is off
 
 ---
 
@@ -836,18 +844,28 @@ is listed with its reason. The original opens beside its records.
   dependencies if needed, starts the database and app, and opens the browser at the right
   address. Running it again while the app is up just opens the browser. If it fails, the
   window stays open and says in Chinese and English what to do
-- **First run:** when no user exists yet, the app opens a setup page instead of a login page:
-  business name, first store, email, password. Timezone defaults to the browser's, currency to
-  USD. Submitting it creates everything via `initialiseBusiness` and logs the owner in
-- The setup endpoint works only while there are zero users, and only from this computer. Check
-  and create in one transaction, so two submissions cannot create two owners
-- Stay logged in across browser and app restarts (30 days)
+- **No login in local mode.** Changed 2026-12-26 at the owner's request; earlier wording
+  asked for email and password. Local mode means `HOST` is loopback and the database is on this
+  machine. The app opens straight in: no login page, sign-up, password or sign-out button
+- Local mode acts as one built-in local owner, created automatically, so approvals and history
+  still record a person. If exactly one real owner already exists, act as that one
+- Keep 3.9's login code. It switches on by itself whenever the app is not in local mode, and
+  never the other way round: `HOST` beyond loopback always requires login
+- Without a login, any website open in the browser could call the local app. In local mode
+  reject requests whose `Host` is not localhost/127.0.0.1 or whose `Origin` is a different site
+- A request carrying an AI token, and the local MCP connection (3.19), are still the AI: neither
+  is ever treated as the local owner
+- **First run asks one question:** the restaurant's name. First store defaults to 主店 / Main
+  store, timezone to the browser's, currency to USD; all editable later in Settings. Two
+  submissions at once must not create two businesses
 - An existing seed-only database must not block setup: offer "create my own business" there too
 - After setup, land on 3.11's checklist. `business:create` stays for scripts, not for owners
 
 **Acceptance:** on a Windows machine with an empty database, a person double-clicks one file,
-fills in one page and is looking at 粉面王's overview. No terminal typing, no ids. Restarting
-the computer and double-clicking again brings them back, still logged in.
+types the restaurant's name and is looking at its overview. At no point do they see a login,
+email, password, id or terminal prompt. Restarting the computer and double-clicking again goes
+straight to the overview. A request with a foreign `Origin` is refused. With `HOST` set beyond
+loopback, the login page appears and unauthenticated requests get 401.
 
 ---
 
@@ -858,7 +876,7 @@ token requirement of 3.9 and 3.17 **for the local MCP connection only**.
 
 - `src/mcp/stdio.ts` works without `VOID_API_TOKEN` while the app is in local mode: `HOST` is
   loopback and the database is on this machine. Otherwise a token is still required, and it
-  refuses to start without one. The HTTP API keeps requiring a session or token
+  refuses to start without one
 - With one real business, use it. With several, use the one chosen in Settings; show which one
   the AI is connected to. The seed demo business is never chosen automatically
 - Writes are recorded as coming from the local AI, and **it still can never approve, reject or
