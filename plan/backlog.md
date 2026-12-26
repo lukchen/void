@@ -869,7 +869,7 @@ loopback, the login page appears and unauthenticated requests get 401.
 
 ---
 
-## 3.19 — Connect a local AI without a token · `in review`
+## 3.19 — Connect a local AI without a token · `done`
 
 Decided by the owner 2026-12-26: tokens get in the way during development. Supersedes the
 token requirement of 3.9 and 3.17 **for the local MCP connection only**.
@@ -898,7 +898,7 @@ set to a non-loopback address, connecting without a token fails.
 
 ---
 
-## 3.20 — Unit conversions and yield loss: usable by people and AI · `todo`
+## 3.20 — Unit conversions and yield loss: usable by people and AI · `in progress`
 
 `registerUnitConversion` and `registerYieldRatio` are called by nothing but tests, so no real
 business can have either. Confirmed 2026-12-26: a recipe in g with a quote in lb returns "no
