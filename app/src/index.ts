@@ -41,6 +41,7 @@ import {
 } from './business/service.js'
 import { addMemberInput, createBusinessInput, updateBusinessInput, updateMemberRoleInput } from './business/schemas.js'
 import { businesses } from './db/business-schema.js'
+import { chooseLocalAiTenant, currentLocalAiBusiness } from './mcp/local-ai.js'
 import { ClaudeDesktopConfigError, connectClaudeDesktop, disconnectClaudeDesktop } from './mcp/claude-desktop-config.js'
 import { CostAggregationError } from './blocks/cost.js'
 import { calculateDishCost, DishCostError } from './blocks/dish-cost.js'
@@ -403,6 +404,8 @@ app.post('/settings/local-ai/connect', async (c) => {
   if (!isLocalMode) return c.json({ error: 'Connect Claude Desktop is only available in local mode.' }, 403)
   try {
     const result = await connectClaudeDesktop()
+    // Connecting from a business's own Settings page means that business.
+    await chooseLocalAiTenant(db, actor.userId, actor.tenantId)
     return c.json({ ok: true, configPath: result.configPath })
   } catch (error) {
     if (error instanceof ClaudeDesktopConfigError) return c.json({ error: error.message }, 400)
@@ -428,6 +431,21 @@ app.post('/settings/local-ai/disconnect', async (c) => {
   }
 })
 
+// Item 3.30: "switch business in Settings" — with several businesses, which
+// one the local AI acts on. It takes effect on the AI's next call.
+app.post('/settings/local-ai/use-this-business', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  if (!isLocalMode) return c.json({ error: 'Choosing a business for the local AI is only available in local mode.' }, 403)
+  await chooseLocalAiTenant(db, actor.userId, actor.tenantId)
+  return c.json({ ok: true })
+})
+
 // "show which one the AI is connected to" (there is exactly one business
 // per local-mode connection, this business) and "shows 'connected' once
 // the AI has called in" — stdio.ts itself sets localAiLastConnectedAt
@@ -445,7 +463,14 @@ app.get('/settings/local-ai/status', async (c) => {
     .from(businesses)
     .where(eq(businesses.id, actor.tenantId))
     .limit(1)
-  return c.json({ connected: Boolean(business?.localAiLastConnectedAt), lastConnectedAt: business?.localAiLastConnectedAt ?? null })
+  const aiBusiness = isLocalMode ? await currentLocalAiBusiness(db) : null
+  return c.json({
+    connected: Boolean(business?.localAiLastConnectedAt),
+    lastConnectedAt: business?.localAiLastConnectedAt ?? null,
+    // The business the local AI acts on right now; null when several exist
+    // and none has been chosen.
+    aiBusiness,
+  })
 })
 
 // Item 3.9/3.13: approve/reject/undo, each gated to a logged-in owner —

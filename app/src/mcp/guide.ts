@@ -23,6 +23,14 @@ business actually has registered right now, item 3.17）
 
 ${lines.join('\n')}
 
+## Which business / 连接的是哪家
+
+\`get_connection\` says which business and stores you are working with. The owner can
+switch at any time; if a result carries a "now connected to" note, forget earlier ids.
+
+\`get_connection\` 会告诉你当前是哪个商户、有哪些门店。老板随时可能切换；如果返回结果里提示
+已连接到另一家，之前记住的 id 全部作废。
+
 ## How to enter data / 录入顺序
 
 Enter in this order so every reference resolves: suppliers and ingredients first, then

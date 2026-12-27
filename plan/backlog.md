@@ -1094,7 +1094,7 @@ the UI and take effect. Undoing a change to a dated field restores the original 
 
 ---
 
-## 3.29 — A dish made from a batch recipe costs one portion, not the batch · `in review`
+## 3.29 — A dish made from a batch recipe costs one portion, not the batch · `done`
 
 Bug. `GET /dishes/:id/cost` defaults to the recipe's whole yield. 茶叶蛋 (a pot of 15) shows
 $1.64 instead of about $0.11, on every page that shows dish cost.
@@ -1106,7 +1106,7 @@ $1.64 instead of about $0.11, on every page that shows dish cost.
 
 ---
 
-## 3.30 — The AI connection follows the current business · `todo`
+## 3.30 — The AI connection follows the current business · `in review`
 
 After the database was wiped and set up again, the running MCP process kept its old business id.
 Every tool answered `no entity type "store" in the catalog`, and only quitting and reopening

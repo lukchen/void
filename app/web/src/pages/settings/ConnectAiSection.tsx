@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import {
+  chooseBusinessForLocalAi,
   connectClaudeDesktop,
   createToken,
   disconnectClaudeDesktop,
@@ -45,12 +46,30 @@ function LocalAiConnect() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['local-ai-status', tenantId] }),
   })
 
-  const connected = statusQuery.data?.connected ?? false
+  const chooseMutation = useMutation({
+    mutationFn: () => chooseBusinessForLocalAi(tenantId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['local-ai-status'] }),
+  })
+
+  const aiBusiness = statusQuery.data?.aiBusiness
+  // Undefined while loading; null when several businesses exist and none
+  // has been picked — either way this one isn't the AI's.
+  const usesAnotherBusiness = aiBusiness !== undefined && aiBusiness?.id !== tenantId
+  const connected = (statusQuery.data?.connected ?? false) && !usesAnotherBusiness
 
   return (
     <section className="settings-section">
       <h2>{t('settings.ai.title')}</h2>
       <p>{connected ? t('settings.localAi.connected') : t('settings.localAi.notConnected')}</p>
+
+      {usesAnotherBusiness && (
+        <p>
+          {aiBusiness ? `${t('settings.localAi.usesOther')} ${aiBusiness.name}` : t('settings.localAi.noneChosen')}{' '}
+          <button type="button" onClick={() => chooseMutation.mutate()} disabled={chooseMutation.isPending}>
+            {t('settings.localAi.useThis')}
+          </button>
+        </p>
+      )}
 
       {!connected && (
         <button type="button" onClick={() => connectMutation.mutate()} disabled={connectMutation.isPending}>

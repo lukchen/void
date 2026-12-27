@@ -105,6 +105,22 @@ describe('item 3.19 — /settings/local-ai/* (owner-only, local-mode-only)', () 
     expect(disconnectResponse.status).toBe(200)
   })
 
+  test('with several businesses, the one chosen in Settings is the one the AI uses, from the next call on (item 3.30)', async () => {
+    const first = await setUpLocalOwnedBusiness()
+    const second = await setUpLocalOwnedBusiness()
+    const choose = (tenantId: string) =>
+      app.request('/settings/local-ai/use-this-business', { method: 'POST', headers: { ...HOST_HEADER, 'x-tenant-id': tenantId } })
+    const aiBusinessId = async () => {
+      const response = await app.request('/settings/local-ai/status', { headers: { ...HOST_HEADER, 'x-tenant-id': first.tenantId } })
+      return (await asJson(response)).aiBusiness?.id
+    }
+
+    expect((await choose(first.tenantId)).status).toBe(200)
+    expect(await aiBusinessId()).toBe(first.tenantId)
+    expect((await choose(second.tenantId)).status).toBe(200)
+    expect(await aiBusinessId()).toBe(second.tenantId)
+  })
+
   test('an actor whose membership in this tenant is staff, not owner, cannot connect Claude Desktop', async () => {
     const { tenantId } = await setUpLocalOwnedBusiness()
     const headers = { ...HOST_HEADER, 'x-tenant-id': tenantId }
