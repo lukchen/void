@@ -955,12 +955,63 @@ surfaces. No constraint name or JavaScript error text reaches the caller.
 
 ---
 
+## 3.23 — Overview page: always show what to do next while onboarding · `todo`
+
+The first-run checklist (3.11/3.15) only appears while every one of its five checks is still
+zero; the moment any single one has a row, it disappears for good in favour of the full
+dashboard — a store with a store and one supplier, but nothing else yet, sees a dashboard of
+mostly zeros with no indication of what to do next.
+
+- Keep showing the checklist (or an equivalent "what's next" prompt) throughout onboarding, not
+  only at the all-zero starting point — until every step has at least one row
+- Call out which step is next, not just list all five with no emphasis
+
+**Acceptance:** a brand-new business sees the checklist. After adding a store and a supplier
+(but nothing else), it still sees next-step guidance, not the zeroed-out dashboard. Once every
+step has data, the dashboard replaces it.
+
+---
+
+## 3.24 — Data page: common types by default, the rest under "Advanced" · `todo`
+
+The data page's type picker lists every registered entity type flatly — including catalog
+plumbing (`feature`, `view`, `trigger`, `output`, `entity_alias`, `unit_conversion`,
+`yield_ratio`), system bookkeeping (`raw_file`, `provenance`), and child rows normally browsed
+through their parent (`recipe_line`, `dish_price`, `order_line`). An owner has to scan past all
+of it to find `ingredient` or `dish`.
+
+- Split the picker: the types an owner actually browses day to day, shown directly; everything
+  else collapsed under an "Advanced" disclosure
+- A new entity type (registered at runtime, with no frontend change) defaults to the visible
+  list unless it matches the known-internal set — adding one must still need no code change
+
+**Acceptance:** the data page's default view shows only owner-facing types (store, supplier,
+ingredient, quote, recipe, dish, channel, order, expense, employee, equipment, prep_task).
+Opening "Advanced" reveals the rest. A record under a hidden type is still directly reachable
+(e.g. from the Overview page's links into `order_line`).
+
+---
+
+## 3.25 — Local mode hides members and permissions · `todo`
+
+Local mode (3.18/3.19) resolves every request to the one local owner regardless of session —
+there is no real multi-user access control to configure. The Settings page still shows the
+Members section (invite by email/password, assign roles), which does nothing in local mode and
+implies a login system that was deliberately removed.
+
+- Hide the Members section of Settings entirely when `localMode` is true
+
+**Acceptance:** in local mode, Settings shows Business/Stores/Connect-your-AI but not Members.
+Outside local mode, Members still works exactly as before.
+
+---
+
 ## Stage 3 acceptance — done by the user with their own AI, not a task for Claude Code
 
 > Replaces item 3.5 (removed 2026-12-25 at the user's request). There is deliberately no
 > status here: "next" must never pick this up.
 
-Once 3.6–3.22 are done, **the owner feeds NoodleFan's real kitchen data in through their own
+Once 3.6–3.25 are done, **the owner feeds NoodleFan's real kitchen data in through their own
 AI**, connected as in 3.17: suppliers, ingredients, quotes, recipes, dishes
 and prices, channels, orders and expenses. They watch it arrive, correct it and approve it in
 the UI. The session implementing this backlog does not enter, invent or seed real data.
