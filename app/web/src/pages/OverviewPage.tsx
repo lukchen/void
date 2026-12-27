@@ -68,7 +68,7 @@ function NeededAttentionSection({ storeId }: { storeId: string | undefined }) {
 
   const nothing =
     data.pendingChanges === 0 &&
-    data.dishesWithUncomputableCost.length === 0 &&
+    data.dishesWithIncompleteCost.length === 0 &&
     data.ingredientsWithoutPreferredQuote.length === 0 &&
     data.unmatchedOrderLines === 0
 
@@ -86,11 +86,11 @@ function NeededAttentionSection({ storeId }: { storeId: string | undefined }) {
               </button>
             </li>
           )}
-          {data.dishesWithUncomputableCost.length > 0 && (
+          {data.dishesWithIncompleteCost.length > 0 && (
             <li>
-              {t('overview.needed.dishesUncomputable')}: {data.dishesWithUncomputableCost.length}
+              {t('overview.needed.dishesIncomplete')}: {data.dishesWithIncompleteCost.length}
               <ul>
-                {data.dishesWithUncomputableCost.map((dish) => (
+                {data.dishesWithIncompleteCost.map((dish) => (
                   <li key={dish.id}>
                     <button type="button" onClick={() => goToRecord('dish', dish.id)}>
                       {dish.nameZh || dish.nameEn || dish.id}

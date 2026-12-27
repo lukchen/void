@@ -2,7 +2,7 @@ import { and, asc, desc, eq } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { z } from 'zod'
-import { runCalculationBlock } from '../features/calculation.js'
+import { runCalculationField } from '../features/calculation.js'
 import { views } from '../db/schema.js'
 import { resolveColumn, resolveTable, tenantIdColumn } from '../writer/registry.js'
 
@@ -86,7 +86,8 @@ export async function executeView(db: Database, tenantId: string, key: string): 
   // has no quote... `executeView` must report per row instead" of one bad
   // row (e.g. a missing quote) failing the entire list. A calculation's
   // error becomes a sentinel `_error` field on that row alone — every
-  // other row still gets its real calculated values.
+  // other row still gets its real calculated values. A result that is only
+  // partly known says why in `_incomplete` (item 3.34).
   const results: Record<string, unknown>[] = []
   for (const row of rows) {
     const output: Record<string, unknown> = {}
@@ -95,8 +96,9 @@ export async function executeView(db: Database, tenantId: string, key: string): 
     try {
       for (const calc of calculations) {
         const params = { ...calc.static_params, [calc.row_param]: row[calc.row_field] }
-        const result = (await runCalculationBlock(db, tenantId, calc.block_key, params)) as Record<string, unknown>
-        output[calc.output_key] = result[calc.result_field]
+        const { value, incomplete } = await runCalculationField(db, tenantId, calc.block_key, params, calc.result_field)
+        output[calc.output_key] = value
+        if (incomplete) output._incomplete = incomplete
       }
     } catch (error) {
       output._error = error instanceof Error ? error.message : String(error)

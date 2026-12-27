@@ -217,8 +217,8 @@ describe('HTTP: GET /dishes/:id/cost (item 3.14)', () => {
   })
 
   // "A dish whose cost cannot be computed must say which ingredient has
-  // no quote" — a clear 422 naming the ingredient, not a 500.
-  test('a dish with a missing quote fails clearly, naming the ingredient', async () => {
+  // no quote" — an answer marked incomplete (item 3.34), not a 500.
+  test('a dish with a missing quote is marked incomplete, naming the ingredient', async () => {
     const { tenantId, cookie } = await setUpAuthedTenant()
     const [peanut] = await seedIngredients(tenantId)
     const recipe = (await db.insert(recipes).values({ tenantId, nameEn: 'unquoted recipe', yieldQty: '1', yieldUnit: 'serving' }).returning())[0]!
@@ -226,9 +226,8 @@ describe('HTTP: GET /dishes/:id/cost (item 3.14)', () => {
     const dish = (await db.insert(dishes).values({ tenantId, nameZh: '没报价菜', nameEn: 'unquoted dish', recipeId: recipe.id, price: '8.00' }).returning())[0]!
 
     const response = await app.request(`/dishes/${dish.id}/cost`, { headers: { cookie, 'x-tenant-id': tenantId } })
-    expect(response.status).toBe(422)
-    const body = (await response.json()) as { error: string }
-    expect(body.error).toBe('no preferred quote for 花生 / peanut')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ result: { complete: false, totalCost: null, missing: [{ kind: 'quote', name: '花生 / peanut' }] } })
   })
 })
 

@@ -67,9 +67,9 @@ describe('overview/service — getNeededAttention', () => {
 
     const result = await getNeededAttention(db, tenantId)
 
-    expect(result.dishesWithUncomputableCost).toHaveLength(1)
-    expect(result.dishesWithUncomputableCost[0]?.id).toBe(brokenDish.id)
-    expect(result.dishesWithUncomputableCost[0]?.error).toBe('no preferred quote for unquoted')
+    expect(result.dishesWithIncompleteCost).toHaveLength(1)
+    expect(result.dishesWithIncompleteCost[0]?.id).toBe(brokenDish.id)
+    expect(result.dishesWithIncompleteCost[0]?.error).toBe('no preferred quote for unquoted')
   })
 
   test('finds ingredients with no preferred quote, counts pending changes and unmatched order lines', async () => {

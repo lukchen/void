@@ -36,6 +36,9 @@ export const ingredients = pgTable('ingredients', {
   nameEn: text('name_en'),
   baseUnit: text('base_unit').notNull(),
   allergens: text('allergens').array().notNull().default(sql`'{}'::text[]`),
+  // Tap water and the like: costs 0 without a quote, and never counts as
+  // missing one (item 3.34).
+  costsNothing: boolean('costs_nothing').notNull().default(false),
   provenanceId: uuid('provenance_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
@@ -111,8 +114,11 @@ export const recipeLines = pgTable(
     recipeId: uuid('recipe_id').notNull(),
     ingredientId: uuid('ingredient_id'),
     subRecipeId: uuid('sub_recipe_id'),
-    quantity: numeric('quantity').notNull(),
-    unit: text('unit').notNull(),
+    // Null: the recipe says "适量" or "to taste" — `quantity_note` keeps its
+    // words, and every cost using this line is incomplete (item 3.34).
+    quantity: numeric('quantity'),
+    unit: text('unit'),
+    quantityNote: text('quantity_note'),
     provenanceId: uuid('provenance_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -140,6 +146,8 @@ export const recipeLines = pgTable(
       'recipe_lines_no_direct_self_reference',
       sql`${table.subRecipeId} is null or ${table.subRecipeId} <> ${table.recipeId}`,
     ),
+    check('recipe_lines_quantity_or_note', sql`${table.quantity} is not null or ${table.quantityNote} is not null`),
+    check('recipe_lines_quantity_has_unit', sql`${table.quantity} is null or ${table.unit} is not null`),
   ],
 )
 

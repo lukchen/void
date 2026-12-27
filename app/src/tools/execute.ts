@@ -33,6 +33,8 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   orders_store_channel_platform_order_id_unique: 'This order was already imported for this store and channel.',
   recipe_lines_exactly_one_reference: 'A recipe line needs either an ingredient or a sub-recipe — never both, never neither.',
   recipe_lines_no_direct_self_reference: 'A recipe line cannot use its own recipe as its sub-recipe.',
+  recipe_lines_quantity_or_note: 'A recipe line without a quantity needs a quantity_note with the recipe\'s own words, e.g. "to taste".',
+  recipe_lines_quantity_has_unit: 'A recipe line with a quantity needs its unit.',
   catalog_unit_conversions_factor_positive: 'A unit conversion factor must be greater than zero.',
   catalog_unit_conversions_distinct_units: 'A unit conversion needs two different units — "from" and "to" cannot be the same.',
   catalog_yield_ratios_ratio_valid: 'A yield ratio must be greater than zero and at most 1 (no more than 100% usable).',

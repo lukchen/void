@@ -2,6 +2,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { z } from 'zod'
 import { calculateCost, loadPreferredQuote } from '../blocks/cost.js'
 import { calculateDishCost } from '../blocks/dish-cost.js'
+import { describeAllMissing, type MissingCostInput } from '../blocks/missing.js'
 import { salesSummary } from '../blocks/sales.js'
 import type { SalesRange } from '../blocks/timezone.js'
 import { decimalString } from '../blocks/unit-conversion.js'
@@ -84,4 +85,21 @@ export async function runCalculationBlock(db: Database, tenantId: string, blockK
   const block = calculationBlocks[blockKey]
   if (!block) throw new CalculationBlockError(`no calculation block registered for "${blockKey}"`)
   return block(db, tenantId, params)
+}
+
+export interface CalculationField {
+  value: unknown
+  // Why the value is not final, or null if it is.
+  incomplete: string | null
+}
+
+const incompleteResult = z.object({ complete: z.literal(false), missing: z.array(z.custom<MissingCostInput>()) })
+
+// How a View, Trigger or Output reads one field of a block's result — in
+// one place, so none of them can take an incomplete result for a final one
+// (item 3.34).
+export async function runCalculationField(db: Database, tenantId: string, blockKey: string, params: unknown, field: string): Promise<CalculationField> {
+  const result = (await runCalculationBlock(db, tenantId, blockKey, params)) as Record<string, unknown>
+  const incomplete = incompleteResult.safeParse(result)
+  return { value: result[field], incomplete: incomplete.success ? describeAllMissing(incomplete.data.missing) : null }
 }

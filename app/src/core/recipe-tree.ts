@@ -6,8 +6,9 @@ export interface RecipeTreeLine {
   recipeId: string
   ingredientId: string | null
   subRecipeId: string | null
-  quantity: string
-  unit: string
+  // Null when the recipe gives no amount (item 3.34).
+  quantity: string | null
+  unit: string | null
   depth: number
 }
 
@@ -16,8 +17,8 @@ interface RawRecipeTreeRow {
   recipe_id: string
   ingredient_id: string | null
   sub_recipe_id: string | null
-  quantity: string
-  unit: string
+  quantity: string | null
+  unit: string | null
   depth: number
 }
 

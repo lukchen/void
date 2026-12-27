@@ -45,6 +45,14 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     riskTier: 'confirm',
     name: { zh: '过敏原', en: 'allergens' },
   })
+  await catalog.addField({
+    entityTypeKey: 'ingredient',
+    key: 'costs_nothing',
+    type: 'boolean',
+    riskTier: 'confirm',
+    name: { zh: '不计成本', en: 'costs nothing' },
+    description: { zh: '如自来水：成本为 0，不需要报价', en: 'e.g. tap water: costs 0 and needs no quote' },
+  })
   // Item 3.8: every core table gets this field — see core-schema.ts's
   // comment at the top for why it's nullable and has no `.references()`.
   await catalog.addField({
@@ -206,15 +214,21 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     entityTypeKey: 'recipe_line',
     key: 'quantity',
     type: 'number',
-    required: true,
     name: { zh: '用量', en: 'quantity' },
+    description: { zh: '原文没写数量时留空，并在用量说明里写原话', en: 'Leave empty when the recipe gives no amount, and put its words in quantity_note' },
   })
   await catalog.addField({
     entityTypeKey: 'recipe_line',
     key: 'unit',
     type: 'string',
-    required: true,
     name: { zh: '单位', en: 'unit' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'recipe_line',
+    key: 'quantity_note',
+    type: 'string',
+    name: { zh: '用量说明', en: 'quantity note' },
+    description: { zh: '原文的说法，如「适量」「半块」。没有数量时必填', en: 'The recipe\'s own words, e.g. "to taste". Required when there is no quantity' },
   })
   await catalog.addField({
     entityTypeKey: 'recipe_line',

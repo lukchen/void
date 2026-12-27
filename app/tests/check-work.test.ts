@@ -40,16 +40,15 @@ describe('item 3.31 — the AI checks its own work', () => {
     const { call, create, chili, noodle, supplier } = await dishWithGaps()
 
     const before = await call('get_dish_cost', { dish: '小米辣拌面' })
-    expect(before.computable).toBe(false)
-    expect(before.reason).toContain("no preferred quote for 小米辣 / bird's eye chili")
-    expect(before.reason).toContain('no conversion from "portion" to "g" for 粗面')
-    expect(before.reason).not.toMatch(UUID)
+    expect(before).toMatchObject({ complete: false, costSoFar: '0.2' })
+    expect(before.totalCost).toBeUndefined()
+    expect(before.missing.sort()).toEqual(["no preferred quote for 小米辣 / bird's eye chili", 'no conversion from "portion" to "g" for 粗面'].sort())
 
     await create('quote', { ingredient_id: chili, supplier_id: supplier, price_per_unit: '0.02', unit: 'g', quoted_at: '2026-12-01', preferred: true })
     await create('quote', { ingredient_id: noodle, supplier_id: supplier, price_per_unit: '0.005', unit: 'g', quoted_at: '2026-12-01', preferred: true })
     await create('unit_conversion', { ingredient_id: noodle, from_unit: 'portion', to_unit: 'g', factor: '200' })
     const after = await call('get_dish_cost', { dish: '小米辣拌面' })
-    expect(after).toMatchObject({ computable: true, totalCost: '1.3' })
+    expect(after).toMatchObject({ complete: true, totalCost: '1.3' })
     expect(after.lines).toHaveLength(3)
     expect(after.lines.find((l: any) => l.ingredientId === chili)).toMatchObject({ ingredientName: "小米辣 / bird's eye chili", supplier: 'Ding Ho', lineCost: '0.1' })
   })
@@ -66,9 +65,9 @@ describe('item 3.31 — the AI checks its own work', () => {
   test('get_needed_attention gives names and reasons, never bare ids', async () => {
     const { call } = await dishWithGaps()
     const needed = await call('get_needed_attention')
-    expect(needed.dishesWithoutComputableCost).toHaveLength(1)
-    expect(needed.dishesWithoutComputableCost[0]).toMatchObject({ name: '小米辣拌面' })
-    expect(needed.dishesWithoutComputableCost[0].reason).not.toMatch(UUID)
+    expect(needed.dishesWithIncompleteCost).toHaveLength(1)
+    expect(needed.dishesWithIncompleteCost[0]).toMatchObject({ name: '小米辣拌面' })
+    expect(needed.dishesWithIncompleteCost[0].reason).not.toMatch(UUID)
     expect(needed.ingredientsWithoutPreferredQuote.map((i: any) => i.name).sort()).toEqual(["小米辣 / bird's eye chili", '粗面'].sort())
   })
 

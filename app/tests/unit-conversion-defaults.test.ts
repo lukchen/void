@@ -119,7 +119,10 @@ describe('item 3.20 acceptance — a new business costs a recipe with no setup',
     const recipe = await insertRecipe(tenantId, 'bamboo shoots test', '2', 'can')
     await insertIngredientLine(tenantId, recipe.id, cans.id, '2', 'can')
 
-    await expect(calculateCost(db, tenantId, recipe.id, '2', 'can')).rejects.toThrow(/case.*can|can.*case/)
+    expect(await calculateCost(db, tenantId, recipe.id, '2', 'can')).toMatchObject({
+      complete: false,
+      missing: [{ kind: 'conversion', fromUnit: 'can', toUnit: 'case' }],
+    })
 
     // Once the case size is registered — by hand or by the AI — the same
     // recipe costs out with no other change.

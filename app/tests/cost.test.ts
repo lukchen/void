@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { CostAggregationError, calculateCost } from '../src/blocks/cost.js'
+import { calculateCost } from '../src/blocks/cost.js'
 import { registerUnitConversion } from '../src/blocks/unit-conversion.js'
 import { registerYieldRatio } from '../src/blocks/yield-loss.js'
 import { db, pool } from '../src/db/client.js'
@@ -111,13 +111,18 @@ describe('cost aggregation against the 台北卤肉饭 fixture', () => {
     expect(porkLineAfter?.pricePerUnit).toBe('3.50')
   })
 
-  test('an ingredient with no preferred quote throws CostAggregationError', async () => {
+  test('an ingredient with no preferred quote leaves the cost incomplete, naming it', async () => {
     const tenantId = randomUUID()
     const porkBelly = await insertIngredient(tenantId, 'pork belly', 'g')
     const recipe = await insertRecipe(tenantId, 'no quotes', '1', 'batch')
     await insertIngredientLine(tenantId, recipe.id, porkBelly.id, '100', 'g')
 
-    await expect(calculateCost(db, tenantId, recipe.id, '1', 'batch')).rejects.toThrow(CostAggregationError)
+    expect(await calculateCost(db, tenantId, recipe.id, '1', 'batch')).toMatchObject({
+      complete: false,
+      totalCost: null,
+      costSoFar: '0',
+      missing: [{ kind: 'quote', name: 'pork belly' }],
+    })
   })
 })
 

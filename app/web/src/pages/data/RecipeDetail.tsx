@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { listEntities, readEntityRow, scaleRecipe, updateEntityRow, type EntityTypeDef, type ExpandedLine } from '../../api/client.js'
+import { listEntities, readEntityRow, scaleRecipe, updateEntityRow, type EntityTypeDef, type ScaledRecipe } from '../../api/client.js'
 import { EntityForm } from '../../components/EntityForm.js'
+import { MissingCostList } from '../../components/MissingCostList.js'
 import { useBusinessStore } from '../../business/BusinessStoreContext.js'
 import { useLocale } from '../../i18n/LocaleContext.js'
 import { ChangeHistory } from '../PendingPage.js'
@@ -17,7 +18,7 @@ export function RecipeDetail({ entityType, id }: { entityType: EntityTypeDef; id
   const [error, setError] = useState<string | null>(null)
   const [scaleQuantity, setScaleQuantity] = useState('')
   const [scaleUnit, setScaleUnit] = useState('')
-  const [scaleResult, setScaleResult] = useState<ExpandedLine[] | null>(null)
+  const [scaleResult, setScaleResult] = useState<ScaledRecipe | null>(null)
   const [scaleError, setScaleError] = useState<string | null>(null)
 
   const rowQuery = useQuery({
@@ -51,9 +52,9 @@ export function RecipeDetail({ entityType, id }: { entityType: EntityTypeDef; id
 
   const scaleMutation = useMutation({
     mutationFn: () => scaleRecipe(tenantId, id, scaleQuantity, scaleUnit),
-    onSuccess: (lines) => {
+    onSuccess: (scaled) => {
       setScaleError(null)
-      setScaleResult(lines)
+      setScaleResult(scaled)
     },
     onError: (e: Error) => {
       setScaleError(e.message)
@@ -99,7 +100,7 @@ export function RecipeDetail({ entityType, id }: { entityType: EntityTypeDef; id
                   <tr key={String(line.id)}>
                     <td>{label}</td>
                     <td>
-                      {String(line.quantity ?? '')} {String(line.unit ?? '')}
+                      {[line.quantity, line.unit, line.quantityNote].filter(Boolean).join(' ')}
                     </td>
                     <td>
                       <SourceCell provenanceId={line.provenanceId as string | null | undefined} />
@@ -134,6 +135,12 @@ export function RecipeDetail({ entityType, id }: { entityType: EntityTypeDef; id
           </button>
         </form>
         {scaleError && <div className="settings-error">{scaleError}</div>}
+        {scaleResult && scaleResult.missing.length > 0 && (
+          <div className="settings-error">
+            <p>{t('data.recipe.scaleMissing')}</p>
+            <MissingCostList missing={scaleResult.missing} />
+          </div>
+        )}
         {scaleResult && (
           <table className="settings-table">
             <thead>
@@ -143,7 +150,7 @@ export function RecipeDetail({ entityType, id }: { entityType: EntityTypeDef; id
               </tr>
             </thead>
             <tbody>
-              {scaleResult.map((line, i) => (
+              {scaleResult.lines.map((line, i) => (
                 <tr key={`${line.ingredientId}-${i}`}>
                   <td>{ingredientNames.get(line.ingredientId) ?? line.ingredientId}</td>
                   <td>

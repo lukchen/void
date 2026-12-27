@@ -1,7 +1,6 @@
 import { and, eq, isNull, notExists, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { CostAggregationError } from '../blocks/cost.js'
-import type { MissingCostInput } from '../blocks/missing.js'
+import { describeAllMissing, type MissingCostInput } from '../blocks/missing.js'
 import { calculateDishCost } from '../blocks/dish-cost.js'
 import {
   changeRecords,
@@ -21,7 +20,8 @@ type Database = NodePgDatabase<Record<string, unknown>>
 
 export interface NeededAttention {
   pendingChanges: number
-  dishesWithUncomputableCost: Array<{ id: string; nameZh: string | null; nameEn: string | null; error: string; missing: MissingCostInput[] }>
+  // `costSoFar` is null when not even part of the cost is known.
+  dishesWithIncompleteCost: Array<{ id: string; nameZh: string | null; nameEn: string | null; error: string; missing: MissingCostInput[]; costSoFar: string | null }>
   ingredientsWithoutPreferredQuote: Array<{ id: string; nameZh: string | null; nameEn: string | null }>
   unmatchedOrderLines: number
 }
@@ -44,13 +44,14 @@ export async function getNeededAttention(db: Database, tenantId: string, storeId
     .from(dishes)
     .where(eq(dishes.tenantId, tenantId))
 
-  const dishesWithUncomputableCost: NeededAttention['dishesWithUncomputableCost'] = []
+  const dishesWithIncompleteCost: NeededAttention['dishesWithIncompleteCost'] = []
   for (const dish of dishRows) {
     try {
-      await calculateDishCost(db, tenantId, dish.id)
+      const { complete, missing, costSoFar } = await calculateDishCost(db, tenantId, dish.id)
+      if (!complete) dishesWithIncompleteCost.push({ ...dish, error: describeAllMissing(missing), missing, costSoFar })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      dishesWithUncomputableCost.push({ id: dish.id, nameZh: dish.nameZh, nameEn: dish.nameEn, error: message, missing: error instanceof CostAggregationError ? error.missing : [] })
+      dishesWithIncompleteCost.push({ ...dish, error: message, missing: [], costSoFar: null })
     }
   }
 
@@ -60,6 +61,7 @@ export async function getNeededAttention(db: Database, tenantId: string, storeId
     .where(
       and(
         eq(ingredients.tenantId, tenantId),
+        eq(ingredients.costsNothing, false),
         notExists(
           db
             .select()
@@ -78,7 +80,7 @@ export async function getNeededAttention(db: Database, tenantId: string, storeId
     .where(and(...unmatchedConditions))
   const unmatchedOrderLines = unmatchedRow?.count ?? 0
 
-  return { pendingChanges, dishesWithUncomputableCost, ingredientsWithoutPreferredQuote, unmatchedOrderLines }
+  return { pendingChanges, dishesWithIncompleteCost, ingredientsWithoutPreferredQuote, unmatchedOrderLines }
 }
 
 export interface DataSummaryRow {

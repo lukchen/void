@@ -109,7 +109,7 @@ describe('item 3.29 — a dish costs one sale, not the batch', () => {
     expect(await checkConditionTrigger(db, tenantId, 'over_a_dollar')).toBe(false)
     expect(await checkConditionTrigger(db, tenantId, 'over_a_dime')).toBe(true)
 
-    expect((await getNeededAttention(db, tenantId)).dishesWithUncomputableCost).toEqual([])
+    expect((await getNeededAttention(db, tenantId)).dishesWithIncompleteCost).toEqual([])
   })
 
   test('an unknown dish is a clear error', async () => {
