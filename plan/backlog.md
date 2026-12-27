@@ -1246,7 +1246,7 @@ direct pickup 2.6%) that have nowhere to go.
 
 ---
 
-## 3.39 — The Pending page shows names, not ids · `in review`
+## 3.39 — The Pending page shows names, not ids · `done`
 
 Whoever confirms a change could not see what it was about: references were raw ids, types and
 fields were catalog keys, reasons were internal codes. Requested by the owner 2026-12-27.
