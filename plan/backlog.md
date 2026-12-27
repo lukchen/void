@@ -1260,7 +1260,7 @@ quote says which ingredient and supplier it is.
 
 ---
 
-## 3.40 — Change many rows in one call · `in review`
+## 3.40 — Change many rows in one call · `done`
 
 Found 2026-12-27 while preparing the second batch of real data. Creating many rows is one call;
 changing them is one call per row. Giving the 80 existing ingredients a category, or the 108
