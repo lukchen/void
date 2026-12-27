@@ -1,5 +1,6 @@
 import { eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
+import { calculateDishAllergens } from '../blocks/allergens.js'
 import { calculateDishCost } from '../blocks/dish-cost.js'
 import { describeMissing } from '../blocks/missing.js'
 import { businesses } from '../db/business-schema.js'
@@ -18,6 +19,19 @@ export const GET_DISH_COST_TOOL_DEFINITION: ToolDefinition = {
   operation: 'read',
   description:
     'What one sale of a dish costs now, line by line: ingredient, quantity, quote and supplier used. If something is missing (an amount, a quote, a unit conversion), complete is false: it gives the cost so far and lists what is missing. Call it after entering a dish. 一道菜卖出一份的成本明细；有缺失时标为不完整，给出目前的部分并列出缺什么。',
+  inputSchema: {
+    type: 'object',
+    properties: { dish: { type: 'string', description: 'The dish\'s name (either language) or id' } },
+    required: ['dish'],
+  },
+}
+
+export const GET_DISH_ALLERGENS_TOOL_DEFINITION: ToolDefinition = {
+  name: 'get_dish_allergens',
+  entityTypeKey: 'dish',
+  operation: 'read',
+  description:
+    'Allergens of a dish: those worked out from its ingredients (through sub-recipes, naming the ingredient) and those stated by hand, with any difference. It only knows what was entered on each ingredient, so never tell anyone a dish is free of an allergen because it is not listed. 菜品过敏原：由原料推算的、人工声明的，以及两者的差异；没列出不代表不含。',
   inputSchema: {
     type: 'object',
     properties: { dish: { type: 'string', description: 'The dish\'s name (either language) or id' } },
@@ -54,10 +68,18 @@ export async function executeGetDishCost(ctx: ToolContext, input: Record<string,
   return {
     dish: dish.label,
     ...rest,
-    ...(cost.complete ? { totalCost } : { costSoFar, note: 'Incomplete: the real cost is higher or equal. Never report costSoFar as the cost of the dish.', missing: missing.map(describeMissing) }),
+    ...(cost.complete
+      ? { totalCost }
+      : { costSoFar, note: 'Incomplete: the real cost is higher or equal, or not known at all if costSoFar is null. Never report costSoFar as the cost of the dish.', missing: missing.map(describeMissing) }),
     currency: business?.currency,
     lines: cost.lines.map((line) => ({ ...line, supplier: line.quoteId ? supplierByQuote.get(line.quoteId) : undefined })),
   }
+}
+
+export async function executeGetDishAllergens(ctx: ToolContext, input: Record<string, unknown>) {
+  const { dish: reference } = dishCostInput.parse(input)
+  const dish = await requireByNameOrId(ctx, 'dish', reference)
+  return { dish: dish.label, ...(await calculateDishAllergens(ctx.db, ctx.tenantId, dish.id)) }
 }
 
 export async function executeGetNeededAttention(ctx: ToolContext) {

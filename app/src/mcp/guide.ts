@@ -116,6 +116,15 @@ Group ingredients with the user's own \`ingredient_category\` rows; ask before i
 \`pack_quantity\` "50"、\`pack_price\` "8.51"，不填 \`price_per_unit\`，系统会算。原文没有日期就不填
 \`quoted_at\`。原料分类用用户自己定义的 \`ingredient_category\`，新建分类前先问用户。
 
+## Dishes / 菜品
+
+No recipe yet: create the dish without \`recipe_id\` rather than inventing one. Something bought and
+sold as is (a canned drink): set \`ingredient_id\` instead of a recipe. \`stated_allergens\` is only
+for what a person or the source says; those from ingredients are worked out (\`get_dish_allergens\`).
+
+还没有配方：照样建菜品，不填 \`recipe_id\`，不要编配方。买来直接卖的（罐装饮料）填 \`ingredient_id\`。
+\`stated_allergens\` 只记录人或原文明确说的；由原料推算的部分系统会算（\`get_dish_allergens\`）。
+
 ## Amounts the recipe does not give / 没写数量的原料
 
 "To taste", "half a piece", "TBD": never invent a number and never leave the line out. Create

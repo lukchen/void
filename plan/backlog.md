@@ -1189,7 +1189,7 @@ and names 猪油.
 
 ---
 
-## 3.35 — Ingredient categories and fuller quotes · `in review`
+## 3.35 — Ingredient categories and fuller quotes · `done`
 
 - User-defined ingredient categories (nothing preset by cuisine). Food, packaging, drinks and
   cleaning supplies currently share one list; cleaning supplies were held back for this reason
@@ -1202,7 +1202,7 @@ ingredient page filters by category. "50 lb, $8.51" yields $0.1702/lb.
 
 ---
 
-## 3.36 — Dish details, and dishes without a recipe · `todo`
+## 3.36 — Dish details, and dishes without a recipe · `in review`
 
 - Menu category, Chinese and English descriptions, active or paused
 - Allergens shown per dish, derived from its ingredients through sub-recipes, plus ones stated by

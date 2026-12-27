@@ -27,9 +27,10 @@ export function requiresIndividualConfirmation(entityTypeKey: string, patch: Rec
   // `dish_price` (item 3.7) is append-only — a price change there *is*
   // a new row, so every create of one counts, not just an update.
   if (entityTypeKey === 'dish_price') return true
+  // Allergens stated on a dish (item 3.36) are allergens too, and
   // `dish.price` (a plain mutable column, unlike dish_price) is the
   // other place a price lives.
-  if (entityTypeKey === 'dish' && 'price' in patch) return true
+  if (entityTypeKey === 'dish' && ('price' in patch || 'stated_allergens' in patch)) return true
   if (entityTypeKey === 'ingredient' && 'allergens' in patch) return true
   return false
 }

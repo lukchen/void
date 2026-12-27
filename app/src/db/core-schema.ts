@@ -177,6 +177,16 @@ export const recipeLines = pgTable(
   ],
 )
 
+// Item 3.36: the tenant's own menu sections, like ingredientCategories.
+export const menuCategories = pgTable('menu_categories', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  nameZh: text('name_zh'),
+  nameEn: text('name_en'),
+  provenanceId: uuid('provenance_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const dishes = pgTable(
   'dishes',
   {
@@ -184,10 +194,21 @@ export const dishes = pgTable(
     tenantId: uuid('tenant_id').notNull(),
     nameZh: text('name_zh'),
     nameEn: text('name_en'),
-    recipeId: uuid('recipe_id').notNull(),
-    // Item 3.29: how much of the recipe one sale uses — a pot of 15 tea
+    descriptionZh: text('description_zh'),
+    descriptionEn: text('description_en'),
+    menuCategoryId: uuid('menu_category_id').references(() => menuCategories.id),
+    // Not on sale for now. Kept, since old orders refer to it.
+    paused: boolean('paused').notNull().default(false),
+    // What someone says the dish contains; empty is "nothing stated". What
+    // its ingredients say is never stored (blocks/allergens.ts).
+    statedAllergens: text('stated_allergens').array().notNull().default(sql`'{}'::text[]`),
+    // A dish is made from a recipe, or is an ingredient sold as bought (a
+    // canned drink), or neither is entered yet (item 3.36).
+    recipeId: uuid('recipe_id'),
+    ingredientId: uuid('ingredient_id').references(() => ingredients.id),
+    // Item 3.29: how much of the recipe (or ingredient) one sale uses — a pot of 15 tea
     // eggs sold one at a time is 1, not 15. A null unit means the recipe's
-    // own yield unit. Read only through blocks/dish-cost.ts.
+    // own yield unit, or the ingredient's base unit. Read only through blocks/dish-cost.ts.
     recipeQuantity: numeric('recipe_quantity').notNull().default('1'),
     recipeUnit: text('recipe_unit'),
     // Menu price — what a customer pays. Distinct from cost (what the
@@ -206,6 +227,7 @@ export const dishes = pgTable(
       name: 'dishes_recipe_id_fkey',
     }),
     check('dishes_recipe_quantity_positive', sql`${table.recipeQuantity} > 0`),
+    check('dishes_recipe_or_ingredient', sql`${table.recipeId} is null or ${table.ingredientId} is null`),
   ],
 )
 

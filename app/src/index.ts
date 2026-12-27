@@ -44,6 +44,7 @@ import { businesses } from './db/business-schema.js'
 import { chooseLocalAiTenant, currentLocalAiBusiness } from './mcp/local-ai.js'
 import { ClaudeDesktopConfigError, connectClaudeDesktop, disconnectClaudeDesktop } from './mcp/claude-desktop-config.js'
 import type { MissingCostInput } from './blocks/missing.js'
+import { calculateDishAllergens } from './blocks/allergens.js'
 import { calculateDishCost, DishCostError } from './blocks/dish-cost.js'
 import { SalesSummaryError } from './blocks/sales.js'
 import { scaleToYield } from './blocks/yield-loss.js'
@@ -791,6 +792,23 @@ app.get('/recipes/:id/scale', async (c) => {
   }
 })
 
+app.get('/dishes/:id/allergens', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const id = c.req.param('id')
+  if (!z.string().uuid().safeParse(id).success) return c.json({ error: 'no such dish' }, 404)
+  try {
+    return c.json({ result: await calculateDishAllergens(db, actor.tenantId, id) })
+  } catch (error) {
+    if (error instanceof DishCostError) return c.json({ error: error.message }, 404)
+    throw error
+  }
+})
+
 // Item 3.14: the Dish page's "current cost broken down line by line"
 // (2.4) — same reasoning as /recipes/:id/scale, a View can't carry this
 // shape. With no quantity/unit it is the cost of one sale of the dish
@@ -810,7 +828,7 @@ app.get('/dishes/:id/cost', async (c) => {
     })
     return c.json({ result: cost })
   } catch (error) {
-    if (error instanceof DishCostError) return c.json({ error: error.message }, error.reason === 'no_dish' ? 404 : 400)
+    if (error instanceof DishCostError) return c.json({ error: error.message }, 404)
     if (error instanceof Error) return c.json({ error: error.message }, 400)
     throw error
   }

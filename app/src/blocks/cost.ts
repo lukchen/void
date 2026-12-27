@@ -4,6 +4,7 @@ import { Decimal } from 'decimal.js'
 import { ingredients, quotes } from '../db/schema.js'
 import { loadEntityNames } from '../entities/names.js'
 import { describeAllMissing, type MissingCostInput } from './missing.js'
+import type { ExpandedLine, OnMissing } from './recipe-expansion.js'
 import { convertUnit, loadConversionEdges, UnitConversionError } from './unit-conversion.js'
 import { applyYieldLoss, scaleToYield } from './yield-loss.js'
 
@@ -36,7 +37,7 @@ export interface CostLine {
 export interface CostResult {
   complete: boolean
   totalCost: string | null
-  costSoFar: string
+  costSoFar: string | null
   // Everything that is missing, not just the first thing hit.
   missing: MissingCostInput[]
   lines: CostLine[]
@@ -123,6 +124,15 @@ export async function calculateCost(
   targetQuantity: string,
   targetUnit: string,
 ): Promise<CostResult> {
+  return costOf(db, tenantId, (report) => scaleToYield(db, tenantId, recipeId, targetQuantity, targetUnit, report))
+}
+
+// The same, for an ingredient sold as bought (item 3.36).
+export async function calculateIngredientCost(db: Database, tenantId: string, ingredientId: string, quantity: string, unit: string): Promise<CostResult> {
+  return costOf(db, tenantId, async () => [{ ingredientId, quantity, unit }])
+}
+
+async function costOf(db: Database, tenantId: string, usableLines: (report: OnMissing) => Promise<ExpandedLine[]>): Promise<CostResult> {
   const free = await loadFreeIngredients(db, tenantId)
   // Keyed so a sub-recipe used twice reports each gap once.
   const missing = new Map<string, MissingCostInput>()
@@ -130,8 +140,7 @@ export async function calculateCost(
     // How much water is used cannot matter if water costs nothing.
     if (!free.has(issue.id)) missing.set(JSON.stringify(issue), issue)
   }
-  const usable = await scaleToYield(db, tenantId, recipeId, targetQuantity, targetUnit, report)
-  const raw = await applyYieldLoss(db, tenantId, usable)
+  const raw = await applyYieldLoss(db, tenantId, await usableLines(report))
   const edges = await loadConversionEdges(db, tenantId)
 
   const names = await loadEntityNames(db, tenantId, 'ingredient', raw.map((line) => line.ingredientId))
@@ -168,6 +177,7 @@ export async function calculateCost(
   }
 
   const complete = missing.size === 0
-  const costSoFar = total.toString()
+  // Null rather than 0 when nothing at all is known yet.
+  const costSoFar = complete || lines.length > 0 ? total.toString() : null
   return { complete, totalCost: complete ? costSoFar : null, costSoFar, missing: [...missing.values()], lines }
 }

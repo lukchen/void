@@ -1,6 +1,6 @@
 import { getTableColumns } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
-import { catalogUnitConversions, catalogYieldRatios, channels, dishPrices, dishes, entityAliases, expenses, features, ingredientCategories, ingredients, orderLines, orders, outputs, provenance, quotes, rawFiles, recipeLines, recipes, stores, suppliers, triggers, views } from '../db/schema.js'
+import { catalogUnitConversions, catalogYieldRatios, channels, dishPrices, dishes, entityAliases, expenses, features, ingredientCategories, ingredients, menuCategories, orderLines, orders, outputs, provenance, quotes, rawFiles, recipeLines, recipes, stores, suppliers, triggers, views } from '../db/schema.js'
 
 // Every core table a writer may target, keyed by its catalog entity type.
 // This is the kernel-level "which physical table does this entity type
@@ -44,6 +44,7 @@ export const writeRegistry: Record<string, PgTable> = {
   quote: quotes,
   recipe: recipes,
   recipe_line: recipeLines,
+  menu_category: menuCategories,
   dish: dishes,
   channel: channels,
   order: orders,

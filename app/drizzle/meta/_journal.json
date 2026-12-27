@@ -211,6 +211,13 @@
       "when": 1798401896374,
       "tag": "0029_categories_and_quotes",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798402240267,
+      "tag": "0030_dish_details",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { z } from 'zod'
 import { calculateCost, loadPreferredQuote } from '../blocks/cost.js'
+import { calculateDishAllergens } from '../blocks/allergens.js'
 import { calculateDishCost } from '../blocks/dish-cost.js'
 import { describeAllMissing, type MissingCostInput } from '../blocks/missing.js'
 import { salesSummary } from '../blocks/sales.js'
@@ -60,6 +61,11 @@ const calculationBlocks: Record<string, (db: Database, tenantId: string, params:
   dish_cost: async (db, tenantId, params) => {
     const parsed = dishCostParams.parse(params)
     return calculateDishCost(db, tenantId, parsed.dishId)
+  },
+  // Item 3.36.
+  dish_allergens: async (db, tenantId, params) => {
+    const parsed = dishCostParams.parse(params)
+    return calculateDishAllergens(db, tenantId, parsed.dishId)
   },
   // Item 2.8's Condition trigger needs *some* current numeric value to
   // compare against a threshold ("牛腩's cost crossing a threshold"); an
