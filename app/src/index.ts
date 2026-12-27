@@ -68,7 +68,8 @@ import { executeBatchCreate } from './tools/batch.js'
 import { FIXED_TOOL_DEFINITIONS } from './tools/fixed.js'
 import { importRunRows, importRuns } from './db/import-schema.js'
 import { Writer, WriterConflictError, WriterError, requiresIndividualConfirmation } from './writer/service.js'
-import { bulkIdsInput } from './writer/schemas.js'
+import { approveFirstPricesInput, bulkIdsInput } from './writer/schemas.js'
+import { isFirstPrice, reviewFirstPrices } from './blocks/price-review.js'
 import { startBoss } from './jobs/boss.js'
 import { registerTriggerWorker } from './jobs/triggers.js'
 import { getEventHub } from './events/hub.js'
@@ -596,6 +597,45 @@ app.post('/change-records/bulk-approve', async (c) => {
   // Answered in the order asked.
   const position = new Map(parsed.data.ids.map((id, i) => [id, i]))
   results.sort((a, b) => position.get(a.id)! - position.get(b.id)!)
+  return c.json({ results })
+})
+
+// Item 3.33: every pending first price as one dish x channel table.
+app.get('/change-records/first-prices', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  return c.json({ result: await reviewFirstPrices(db, actor.tenantId) })
+})
+
+app.post('/change-records/bulk-approve-first-prices', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const parsed = approveFirstPricesInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input: ids, and confirmed: true' }, 400)
+
+  const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
+  const results: BulkDecisionResult[] = []
+  for (const id of parsed.data.ids) {
+    try {
+      const record = await writer.approve(id, actor.userId, async (tx, pending) => {
+        if (!(await isFirstPrice(tx, actor.tenantId, pending))) {
+          throw new WriterError('this changes a price that is already in force, so it must be approved individually')
+        }
+      })
+      results.push({ id, status: 'ok', record })
+    } catch (error) {
+      results.push({ id, status: 'error', error: toToolError(error).message })
+    }
+  }
   return c.json({ results })
 })
 

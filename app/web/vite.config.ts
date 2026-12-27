@@ -7,7 +7,7 @@ import react from '@vitejs/plugin-react'
 // both, scripts/dev.mjs); in production, `vite build`'s output
 // (`web/dist`) is what src/index.ts serves directly — no separate
 // frontend server or CDN.
-const API_PATHS = [
+export const API_PATHS = [
   '/auth',
   '/tools',
   '/tokens',
@@ -37,6 +37,8 @@ const API_PATHS = [
   // Item 3.16: same reasoning as '/overview/' above — '/import' bare is
   // the Import page's own route.
   '/import/',
+  // Item 3.33: '/settings' bare is the Settings page.
+  '/settings/',
 ]
 
 export default defineConfig({

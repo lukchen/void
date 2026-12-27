@@ -194,7 +194,14 @@ export class Writer {
   // approve() on the same row until the first one commits (or rolls
   // back); the second one then re-reads a status that is no longer
   // "pending" and fails cleanly, instead of re-running `apply`.
-  async approve(changeRecordId: string, decidedBy: string): Promise<ChangeRecord> {
+  //
+  // `check` runs with the record locked, before anything is applied; it
+  // throws to refuse. What it finds stays true until the commit.
+  async approve(
+    changeRecordId: string,
+    decidedBy: string,
+    check?: (database: Database, record: ChangeRecord) => Promise<void>,
+  ): Promise<ChangeRecord> {
     const fields = await this.fieldsOfChange(changeRecordId)
     return this.db.transaction(async (tx) => {
       const database = tx as Database
@@ -202,6 +209,8 @@ export class Writer {
       if (record.status !== 'pending') {
         throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not pending`)
       }
+
+      await check?.(database, record)
 
       // Item 3.13: "if the row has changed since the proposal... show the
       // conflict instead of silently overwriting the newer value" — only

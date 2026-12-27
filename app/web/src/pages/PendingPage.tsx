@@ -5,11 +5,13 @@ import {
   bulkApproveChanges,
   bulkRejectChanges,
   getChangeHistory,
+  getPriceReview,
   listChanges,
   rejectChange,
   undoChange,
   type ChangeRecordRow,
 } from '../api/client.js'
+import { FirstPrices } from './FirstPrices.js'
 import { useBusinessStore } from '../business/BusinessStoreContext.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import type { TranslationKey } from '../i18n/translations.js'
@@ -184,7 +186,15 @@ export function PendingPage() {
     queryKey: ['pending-changes', tenantId, status],
     queryFn: () => listChanges(tenantId, { status }),
   })
-  const changes = changesQuery.data ?? []
+  const reviewQuery = useQuery({
+    queryKey: ['pending-changes', 'first-prices', tenantId],
+    queryFn: () => getPriceReview(tenantId),
+    enabled: status === 'pending',
+  })
+  const review = status === 'pending' ? reviewQuery.data : undefined
+  // Shown once: in the price table, not again below it.
+  const inReview = new Set(review?.rows.flatMap((row) => row.cells.map((cell) => cell.changeId)))
+  const changes = (changesQuery.data ?? []).filter((record) => !inReview.has(record.id))
 
   const toggleSelect = (id: string) => {
     setSelected((prev) => {
@@ -252,7 +262,9 @@ export function PendingPage() {
 
       {bulkError && <div className="settings-error">{bulkError}</div>}
 
-      {changes.length === 0 && <p>{t('pending.empty')}</p>}
+      {review && review.rows.length > 0 && <FirstPrices review={review} />}
+
+      {changes.length === 0 && inReview.size === 0 && <p>{t('pending.empty')}</p>}
 
       {changes.length > 0 && (
         <table className="settings-table">

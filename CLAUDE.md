@@ -155,6 +155,11 @@ changing allergens, or pushing to a delivery platform always requires explicit h
 confirmation** — whether that action came from kernel code or from a feature a user
 composed from blocks.
 
+One refinement (item 3.33): a **first** price, where none was in force, may be approved
+together with others — only from a table that shows them side by side (dish × channel),
+flags what looks wrong, and takes an explicit confirmation. Replacing a price in force, and
+anything touching allergens, stays one confirmation each.
+
 ### 9. Every value carries provenance and is reversible
 
 You must be able to click from a `$3.46/lb` back to the invoice line it came from. Every
