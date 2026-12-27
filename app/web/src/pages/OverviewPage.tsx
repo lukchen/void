@@ -17,12 +17,11 @@ import { localized } from './data/shared.js'
 import type { TranslationKey } from '../i18n/translations.js'
 
 // Item 3.11's first-run checklist, shown instead of the dashboard below
-// until a business has *something* in it (backlog: "a new business sees
-// 3.11's checklist, not a page of zeros"). A step is "done" as soon as
-// the first of its five checks has any rows — once one has, the
-// dashboard is more useful than the checklist even if the rest are
-// still empty, so the trigger for switching is "every step still
-// zero", not "every step done".
+// for the whole of onboarding (backlog: "a new business sees 3.11's
+// checklist, not a page of zeros" — extended by 3.23 to stay up until
+// every step is done, not just until the first one is, since a
+// dashboard of mostly zeros is no more useful than an empty one).
+// A step is "done" as soon as the first of its five checks has any rows.
 const CHECKLIST_STEPS: { key: TranslationKey; entityTypeKey: string }[] = [
   { key: 'checklist.store', entityTypeKey: 'store' },
   { key: 'checklist.suppliersAndIngredients', entityTypeKey: 'supplier' },
@@ -372,7 +371,14 @@ export function OverviewPage() {
     })),
   })
   const checklistLoaded = checklistResults.every((r) => r.data !== undefined)
-  const isBrandNew = checklistLoaded && checklistResults.every((r) => r.data === false)
+  // Item 3.23: the checklist used to disappear for good the moment any
+  // one step had a row, leaving a store that's, say, added its
+  // suppliers but nothing else staring at a dashboard of zeros with no
+  // sense of what to do next. It now stays up for the whole of
+  // onboarding — until every step is done, not just until the first one
+  // is.
+  const stillOnboarding = checklistLoaded && checklistResults.some((r) => r.data === false)
+  const nextStepIndex = checklistResults.findIndex((r) => r.data === false)
 
   const goTo = (entityTypeKey: string) => {
     setParams((p) => p.set('type', entityTypeKey))
@@ -384,14 +390,22 @@ export function OverviewPage() {
   return (
     <section className="overview-page">
       <h1>{t('nav.overview')}</h1>
-      {!checklistLoaded ? null : isBrandNew ? (
+      {!checklistLoaded ? null : stillOnboarding ? (
         <div className="checklist">
           <h2>{t('checklist.title')}</h2>
+          {nextStepIndex >= 0 && CHECKLIST_STEPS[nextStepIndex] && (
+            <p className="checklist-next">
+              {t('checklist.next')} {t(CHECKLIST_STEPS[nextStepIndex].key)}
+            </p>
+          )}
           <ul>
             {CHECKLIST_STEPS.map((step, i) => {
               const done = checklistResults[i]?.data ?? false
               return (
-                <li key={step.entityTypeKey} className={done ? 'checklist-item-done' : 'checklist-item-todo'}>
+                <li
+                  key={step.entityTypeKey}
+                  className={done ? 'checklist-item-done' : i === nextStepIndex ? 'checklist-item-next' : 'checklist-item-todo'}
+                >
                   <button type="button" onClick={() => goTo(step.entityTypeKey)}>
                     {done ? '✓' : '○'} {t(step.key)}
                   </button>
