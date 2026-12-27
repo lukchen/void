@@ -18,6 +18,28 @@
 
 ---
 
+## 2026-12-27 — 3.26：已有商户的目录定义也跟着默认改动自动更新
+
+**改了什么**：`registerAllEntityTypes`（`src/business/service.ts`）过去只在建商户那一刻跑
+一次——3.22 修的那个 bug（`ingredient.allergens` 的目录类型登记成 `'string'`，而这一列其实
+一直是 `text[]`）只让*新建*的商户拿到正确类型，建在那次修复之前的商户，目录里这一行从此永远
+是错的，没人会去手动发现。`Catalog.registerEntityType`/`addField`/`addRelation`/`registerUnit`
+（`src/catalog/service.ts`）改成按 `(tenant, key)` upsert，不再是单纯 insert——对已经有这些行
+的商户重新登记不会报错，而是把这一行更新成当前代码的样子。新增 `syncCatalogDefaults(db)`，
+在服务器启动时（`src/index.ts`，开始接请求之前）对每一个已有商户重新跑一遍登记。这条只碰
+目录元数据（这个字段"是什么类型"的描述），绝不碰核心表里的实际数据，所以不存在丢数据的
+风险；商户自己注册的实体类型/字段用的是自己的 key，这条机制只重新登记内核自己那份固定的
+默认 key 列表，不会碰到它们。
+
+**为什么**：用户直接点名——"程序更新了默认的数据类型定义时，已有商户也要自动更新，不能丢
+数据"。
+
+**推翻 / 取代**：无。
+
+**影响**：`plan/backlog.md` 3.26 → `in review`（合并后补上提交哈希）。
+
+---
+
 ## 2026-12-27 — 3.27：测试用自己的数据库，再也碰不到真实数据
 
 **改了什么**：用户发现 `npm test` 和 `npm run dev` 走的是同一个 `DATABASE_URL`——自动测试

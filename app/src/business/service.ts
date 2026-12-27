@@ -39,6 +39,32 @@ async function registerAllEntityTypes(catalog: Catalog): Promise<void> {
   await registerUnitConversionEntityTypes(catalog)
 }
 
+// registerAllEntityTypes used to run exactly once, at business creation —
+// a tenant created before some default field's type or description
+// changed in one of the registerXEntityTypes functions above kept the
+// catalog row exactly as it was at creation time, forever, even though
+// the actual core-table column (and the code reading it) had moved on.
+// catalog/service.ts's registerEntityType/addField/addRelation/registerUnit
+// now upsert by (tenant, key) rather than plain-inserting, so re-running
+// this for a tenant that already has these rows updates the catalog's
+// *description* of a field to match the current code — never the field's
+// actual data in the core tables, so there is nothing to lose. Called once
+// per server start (src/index.ts) for every existing business, so this
+// reconciliation is automatic, not a migration or a manual step.
+//
+// `tenantIds` scopes the sync to specific businesses instead of every one
+// — omitted in the one real caller (src/index.ts, at startup), but used
+// by tests so verifying this doesn't mean re-registering every business
+// any test file has ever left behind in the shared test database.
+export async function syncCatalogDefaults(db: Database, tenantIds?: string[]): Promise<void> {
+  const rows = tenantIds
+    ? tenantIds.map((id) => ({ id }))
+    : await db.select({ id: businesses.id }).from(businesses)
+  for (const { id } of rows) {
+    await registerAllEntityTypes(new Catalog(db, id))
+  }
+}
+
 interface NewBusinessAndStore {
   businessId: string
   storeId: string

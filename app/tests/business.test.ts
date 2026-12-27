@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { initialiseBusiness } from '../src/business/service.js'
+import { initialiseBusiness, syncCatalogDefaults } from '../src/business/service.js'
 import { verifyPassword } from '../src/auth/password.js'
 import { Catalog } from '../src/catalog/service.js'
 import { db, pool } from '../src/db/client.js'
 import { memberships, users } from '../src/db/business-schema.js'
-import { expenses, orders } from '../src/db/core-schema.js'
+import { catalogFields } from '../src/db/catalog-schema.js'
+import { expenses, ingredients, orders } from '../src/db/core-schema.js'
 import { executeTool, type ToolContext } from '../src/tools/execute.js'
 import { generateToolDefinitions } from '../src/tools/generate.js'
 
@@ -175,5 +176,90 @@ describe('item 3.6 — businesses, stores and users', () => {
 
     const read = await executeTool(ctx, 'read_store', { id: storeId })
     expect((read as { active: boolean }).active).toBe(false)
+  })
+})
+
+describe('item 3.26 — existing businesses pick up default catalog changes', () => {
+  test('a stale field definition from before a type change is corrected, without touching business data', async () => {
+    const { businessId } = await initialiseBusiness(db, {
+      businessName: 'Stale Catalog Co',
+      timezone: 'America/New_York',
+      storeName: 'Main',
+      ownerEmail: `stale-${randomUUID()}@example.com`,
+      ownerPassword: 'stale-password-123',
+    })
+    const ctx = await ctxFor(businessId)
+
+    // A real ingredient, with real allergen data — must survive untouched.
+    const ingredient = (await executeTool(ctx, 'create_ingredient', {
+      name_zh: '酱油',
+      name_en: 'soy sauce',
+      base_unit: 'ml',
+      allergens: ['soy', 'wheat'],
+    })) as { rowId: string }
+
+    // Simulate a tenant whose catalog row for `ingredient.allergens` was
+    // registered before this field's type was corrected to 'array' (the
+    // actual 3.22 bug) — only the catalog's *description* is wrong here,
+    // never the core-table column itself.
+    await db
+      .update(catalogFields)
+      .set({ type: 'string' })
+      .where(and(eq(catalogFields.tenantId, businessId), eq(catalogFields.key, 'allergens')))
+
+    const staleType = (await ctx.catalog.getEntityType('ingredient'))?.fields.find((f) => f.key === 'allergens')?.type
+    expect(staleType).toBe('string')
+
+    await syncCatalogDefaults(db, [businessId])
+
+    const fixedType = (await ctx.catalog.getEntityType('ingredient'))?.fields.find((f) => f.key === 'allergens')?.type
+    expect(fixedType).toBe('array')
+
+    // The actual data was never touched by the catalog-only fix above.
+    const [row] = await db.select().from(ingredients).where(eq(ingredients.id, ingredient.rowId))
+    expect(row?.allergens).toEqual(['soy', 'wheat'])
+  })
+
+  test('running it twice in a row is a no-op, not a duplicate or an error', async () => {
+    const { businessId } = await initialiseBusiness(db, {
+      businessName: 'Idempotent Co',
+      timezone: 'America/New_York',
+      storeName: 'Main',
+      ownerEmail: `idempotent-${randomUUID()}@example.com`,
+      ownerPassword: 'idempotent-password-123',
+    })
+
+    await syncCatalogDefaults(db, [businessId])
+    await syncCatalogDefaults(db, [businessId])
+
+    const catalog = new Catalog(db, businessId)
+    const entityType = await catalog.getEntityType('ingredient')
+    // Still exactly one 'allergens' field on 'ingredient', not two.
+    expect(entityType?.fields.filter((f) => f.key === 'allergens').length).toBe(1)
+  })
+
+  test("a business's own custom entity type is left alone", async () => {
+    const { businessId } = await initialiseBusiness(db, {
+      businessName: 'Custom Entity Co',
+      timezone: 'America/New_York',
+      storeName: 'Main',
+      ownerEmail: `custom-${randomUUID()}@example.com`,
+      ownerPassword: 'custom-password-123',
+    })
+    const catalog = new Catalog(db, businessId)
+
+    await catalog.registerEntityType({ key: 'farmers_market_stall', name: { zh: '摊位', en: 'stall' } })
+    await catalog.addField({
+      entityTypeKey: 'farmers_market_stall',
+      key: 'rent',
+      type: 'number',
+      required: true,
+      name: { zh: '租金', en: 'rent' },
+    })
+
+    await syncCatalogDefaults(db, [businessId])
+
+    const entityType = await catalog.getEntityType('farmers_market_stall')
+    expect(entityType?.fields.find((f) => f.key === 'rent')?.type).toBe('number')
   })
 })

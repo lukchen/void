@@ -1006,6 +1006,31 @@ Outside local mode, Members still works exactly as before.
 
 ---
 
+## 3.26 — Existing businesses pick up default catalog field/type changes · `in review`
+
+`registerAllEntityTypes` (src/business/service.ts) only ever ran once, at business creation.
+A tenant created before a default field's type or description changed in one of the
+`registerXEntityTypes` functions kept the stale catalog row forever — the actual 3.22 bug
+(`ingredient.allergens` registered as `'string'` when the column was always `text[]`) only got
+fixed for *new* businesses; every business created before that fix still has the wrong catalog
+row today, with no way to notice short of a developer manually checking.
+
+- `Catalog.registerEntityType`/`addField`/`addRelation`/`registerUnit` upsert by
+  `(tenant, key)` instead of plain-inserting, so re-running registration for a tenant that
+  already has these rows updates them to match the current code instead of erroring
+- `syncCatalogDefaults(db)`: re-runs `registerAllEntityTypes` for every existing business,
+  called once at server startup (src/index.ts), before serving traffic
+- Catalog metadata only — never touches a core table's actual data, so there is nothing to
+  lose. A business's own custom entity types/fields (its own keys) are never touched, since
+  this only re-registers the kernel's own fixed list of default keys
+
+**Acceptance:** a tenant's stale `ingredient.allergens` catalog row (simulated in the test by
+writing the old type directly) is corrected after `syncCatalogDefaults` runs, while the
+ingredient's actual stored allergen data is untouched. Running it twice is a no-op. A
+business's own custom entity type survives unchanged.
+
+---
+
 ## 3.27 — Tests get their own database, never the real one · `done`
 
 Found by the user: an automated test run and `npm run dev` resolved the same `DATABASE_URL`

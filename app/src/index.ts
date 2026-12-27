@@ -35,6 +35,7 @@ import {
   getBusiness,
   listMembers,
   removeMember,
+  syncCatalogDefaults,
   updateBusiness,
   updateMemberRole,
 } from './business/service.js'
@@ -1117,6 +1118,13 @@ if (existsSync(webDist)) {
 // silently skipping `serve()` — pathToFileURL normalizes both the same way
 // on every platform.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // Keeps every existing business's catalog rows in sync with the
+  // kernel's current default definitions (see syncCatalogDefaults) —
+  // before serving traffic, so the AI/UI never read a stale field type
+  // from a tenant created under an older version of this code.
+  await syncCatalogDefaults(db)
+  console.log('catalog defaults synced')
+
   const { serve } = await import('@hono/node-server')
   serve({ fetch: app.fetch, port: env.PORT, hostname: env.HOST })
   console.log(`listening on ${env.HOST}:${env.PORT}`)
