@@ -1229,7 +1229,7 @@ removals, paid add-ons, combos for one and combos for two. None fits today's mod
 
 ---
 
-## 3.38 — Channel fees · `in review`
+## 3.38 — Channel fees · `done`
 
 A channel stores only names. The old data has rates (Fantuan 30%, DoorDash 30%, Uber Eats 23%,
 direct pickup 2.6%) that have nowhere to go.
