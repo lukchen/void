@@ -1215,7 +1215,7 @@ ingredient. A dish using 生抽 lists soy and wheat.
 
 ---
 
-## 3.37 — Choices, add-ons and combos · `todo`
+## 3.37 — Choices, add-ons and combos · `in review`
 
 The old menu has required choices (thick, wide or udon noodles; tea egg or fried egg; spice level),
 removals, paid add-ons, combos for one and combos for two. None fits today's model.
