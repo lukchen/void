@@ -1,5 +1,7 @@
 import { and, eq, isNull, notExists, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { CostAggregationError } from '../blocks/cost.js'
+import type { MissingCostInput } from '../blocks/missing.js'
 import { calculateDishCost } from '../blocks/dish-cost.js'
 import {
   changeRecords,
@@ -19,7 +21,7 @@ type Database = NodePgDatabase<Record<string, unknown>>
 
 export interface NeededAttention {
   pendingChanges: number
-  dishesWithUncomputableCost: Array<{ id: string; nameZh: string | null; nameEn: string | null; error: string }>
+  dishesWithUncomputableCost: Array<{ id: string; nameZh: string | null; nameEn: string | null; error: string; missing: MissingCostInput[] }>
   ingredientsWithoutPreferredQuote: Array<{ id: string; nameZh: string | null; nameEn: string | null }>
   unmatchedOrderLines: number
 }
@@ -48,7 +50,7 @@ export async function getNeededAttention(db: Database, tenantId: string, storeId
       await calculateDishCost(db, tenantId, dish.id)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      dishesWithUncomputableCost.push({ id: dish.id, nameZh: dish.nameZh, nameEn: dish.nameEn, error: message })
+      dishesWithUncomputableCost.push({ id: dish.id, nameZh: dish.nameZh, nameEn: dish.nameEn, error: message, missing: error instanceof CostAggregationError ? error.missing : [] })
     }
   }
 

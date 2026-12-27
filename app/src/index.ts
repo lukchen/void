@@ -751,7 +751,7 @@ app.get('/dishes/:id/cost', async (c) => {
     return c.json({ result: cost })
   } catch (error) {
     if (error instanceof DishCostError) return c.json({ error: error.message }, error.reason === 'no_dish' ? 404 : 400)
-    if (error instanceof CostAggregationError) return c.json({ error: error.message }, 422)
+    if (error instanceof CostAggregationError) return c.json({ error: error.message, missing: error.missing }, 422)
     if (error instanceof Error) return c.json({ error: error.message }, 400)
     throw error
   }

@@ -202,7 +202,7 @@ describe('item 3.21 — files handed to the AI over MCP', () => {
     await createRawFile(client, 'text/csv', Buffer.from('a,b\n1,2\n'), 'listed.csv')
 
     const search = await client.callTool({ name: 'search_raw_file', arguments: {} })
-    const rows = JSON.parse((search.content as any[])[0].text) as Array<Record<string, unknown>>
+    const rows = JSON.parse((search.content as any[])[0].text).rows as Array<Record<string, unknown>>
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) expect(row.content).toBeUndefined()
   })

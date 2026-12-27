@@ -122,15 +122,15 @@ describe('AI tools generated from the catalog', () => {
       price: '12.00',
     })) as any
 
-    const linesUsingPickledRadish = (await executeTool(ctx, 'search_recipe_line', {
+    const linesUsingPickledRadish = ((await executeTool(ctx, 'search_recipe_line', {
       sub_recipe_id: pickledRadish.rowId,
-    })) as any[]
+    })) as any).rows as any[]
     expect(linesUsingPickledRadish).toHaveLength(1)
     expect(linesUsingPickledRadish[0].recipeId).toBe(friedRiceCakeRecipe.rowId)
 
-    const dishesUsingThatRecipe = (await executeTool(ctx, 'search_dish', {
+    const dishesUsingThatRecipe = ((await executeTool(ctx, 'search_dish', {
       recipe_id: linesUsingPickledRadish[0].recipeId,
-    })) as any[]
+    })) as any).rows as any[]
     expect(dishesUsingThatRecipe).toHaveLength(1)
     expect(dishesUsingThatRecipe[0].id).toBe(dish.rowId)
   })
@@ -195,7 +195,7 @@ describe('AI tools generated from the catalog', () => {
     const read = (await executeTool(ctx, 'read_equipment', { id: equipment.nodeId })) as any
     expect(read.properties.name).toBe('切肉机 KWS SL-48')
 
-    const found = (await executeTool(ctx, 'search_equipment', { name: '切肉机 KWS SL-48' })) as any[]
+    const found = ((await executeTool(ctx, 'search_equipment', { name: '切肉机 KWS SL-48' })) as any).rows as any[]
     expect(found.some((n) => n.nodeId === equipment.nodeId)).toBe(true)
   })
 })

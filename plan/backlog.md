@@ -1106,7 +1106,7 @@ $1.64 instead of about $0.11, on every page that shows dish cost.
 
 ---
 
-## 3.30 — The AI connection follows the current business · `in review`
+## 3.30 — The AI connection follows the current business · `done`
 
 After the database was wiped and set up again, the running MCP process kept its old business id.
 Every tool answered `no entity type "store" in the catalog`, and only quitting and reopening
@@ -1122,7 +1122,7 @@ business in Settings; the next tool call works against the right business withou
 
 ---
 
-## 3.31 — Let the AI check its own work · `todo`
+## 3.31 — Let the AI check its own work · `in review`
 
 - Tools to read a dish's cost line by line, and the overview's needed-attention list. Today the
   AI can enter everything but cannot see whether any cost computes

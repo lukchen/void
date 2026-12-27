@@ -27,33 +27,67 @@ const EMBEDDING_MODEL = 'text-embedding-3-small'
 // single small HTTP request. Pulling in the full SDK for one endpoint
 // would be a dependency this PR can't really justify (CLAUDE.md: "to add
 // any dependency, justify it").
-export async function embedText(text: string): Promise<number[]> {
+//
+// One request for any number of texts (the API takes up to 2048 at a time).
+const MAX_TEXTS_PER_REQUEST = 1000
+
+export async function embedTexts(texts: string[]): Promise<number[][]> {
   if (!env.OPENAI_API_KEY) throw new VectorError('OPENAI_API_KEY is not set')
+  const embeddings: number[][] = []
+  for (let start = 0; start < texts.length; start += MAX_TEXTS_PER_REQUEST) {
+    const input = texts.slice(start, start + MAX_TEXTS_PER_REQUEST)
+    const response = await fetch(OPENAI_EMBEDDINGS_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+      },
+      body: JSON.stringify({ model: EMBEDDING_MODEL, input }),
+      signal: AbortSignal.timeout(20_000),
+    }).catch((error: unknown) => {
+      throw new VectorError(`OpenAI embeddings request failed: ${error instanceof Error ? error.message : String(error)}`)
+    })
 
-  const response = await fetch(OPENAI_EMBEDDINGS_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
-    },
-    body: JSON.stringify({ model: EMBEDDING_MODEL, input: text }),
-  })
+    if (!response.ok) {
+      const body = await response.text()
+      throw new VectorError(`OpenAI embeddings request failed (${response.status}): ${body}`)
+    }
 
-  if (!response.ok) {
-    const body = await response.text()
-    throw new VectorError(`OpenAI embeddings request failed (${response.status}): ${body}`)
+    // The API returns them in input order.
+    const parsed = (await response.json()) as { data: { embedding: number[] }[] }
+    if (parsed.data.length !== input.length) throw new VectorError('OpenAI embeddings response had no embedding')
+    embeddings.push(...parsed.data.map((entry) => entry.embedding))
   }
+  return embeddings
+}
 
-  const parsed = (await response.json()) as { data: { embedding: number[] }[] }
-  const embedding = parsed.data[0]?.embedding
+export async function embedText(text: string): Promise<number[]> {
+  const [embedding] = await embedTexts([text])
   if (!embedding) throw new VectorError('OpenAI embeddings response had no embedding')
   return embedding
 }
 
-// Computes and stores the vector for one (entity, field) pair. Not
-// triggered automatically by any Writer call (same reasoning 2.8 gave for
-// not auto-scheduling a Trigger on creation) — whoever creates or updates
-// the row calls this explicitly when the field is worth being resolvable.
+export async function storeEmbeddings(
+  db: Database,
+  tenantId: string,
+  entityTypeKey: string,
+  entries: Array<{ entityId: string; fieldKey: string; text: string; embedding: number[] }>,
+): Promise<void> {
+  // 200 a statement: each carries a 1536-number vector.
+  for (let start = 0; start < entries.length; start += 200) {
+    await db
+      .insert(entityEmbeddings)
+      .values(entries.slice(start, start + 200).map((entry) => ({ tenantId, entityTypeKey, ...entry })))
+      .onConflictDoUpdate({
+        target: [entityEmbeddings.tenantId, entityEmbeddings.entityTypeKey, entityEmbeddings.entityId, entityEmbeddings.fieldKey],
+        set: { text: sql`excluded.text`, embedding: sql`excluded.embedding` },
+      })
+  }
+}
+
+// Computes and stores the vector for one (entity, field) pair. Names are
+// indexed without anyone calling this (resolve-names.ts); it is for any
+// other text worth matching against.
 export async function indexEntity(
   db: Database,
   tenantId: string,
@@ -62,15 +96,7 @@ export async function indexEntity(
   fieldKey: string,
   text: string,
 ): Promise<void> {
-  const embedding = await embedText(text)
-
-  await db
-    .insert(entityEmbeddings)
-    .values({ tenantId, entityTypeKey, entityId, fieldKey, text, embedding })
-    .onConflictDoUpdate({
-      target: [entityEmbeddings.tenantId, entityEmbeddings.entityTypeKey, entityEmbeddings.entityId, entityEmbeddings.fieldKey],
-      set: { text, embedding },
-    })
+  await storeEmbeddings(db, tenantId, entityTypeKey, [{ entityId, fieldKey, text, embedding: await embedText(text) }])
 }
 
 // Returns candidate existing rows for a free-text name, ranked by

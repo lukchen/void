@@ -11,6 +11,7 @@ import {
   type SalesRangeOption,
 } from '../api/client.js'
 import { ALL_STORES, useBusinessStore } from '../business/BusinessStoreContext.js'
+import { MissingCostList } from '../components/MissingCostList.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import { useRouter } from '../router/Router.js'
 import { localized } from './data/shared.js'
@@ -94,6 +95,7 @@ function NeededAttentionSection({ storeId }: { storeId: string | undefined }) {
                     <button type="button" onClick={() => goToRecord('dish', dish.id)}>
                       {dish.nameZh || dish.nameEn || dish.id}
                     </button>
+                    {dish.missing.length > 0 ? <MissingCostList missing={dish.missing} /> : ` — ${dish.error}`}
                   </li>
                 ))}
               </ul>

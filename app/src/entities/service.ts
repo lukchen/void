@@ -1,17 +1,10 @@
 import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { EntityTypeRecord, FieldRecord } from '../catalog/service.js'
+import { NAME_FIELD_KEYS } from './names.js'
 import { idColumn, resolveColumn, resolveTable, tenantIdColumn } from '../writer/registry.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
-
-// Which catalog field(s) hold an entity type's display name, by
-// convention (core-entities.ts never deviates from this) — used for
-// partial, bilingual text search. An entity type with none of these
-// (a join-shaped row like `quote` or `dish_price`) simply isn't
-// text-searchable; it's still listable, filterable by its own fields,
-// sortable and paginated.
-const NAME_FIELD_KEYS = new Set(['name', 'name_zh', 'name_en'])
 
 export interface ListEntityRowsOptions {
   // Exact-match filters, keyed by catalog field key — the same contract
@@ -41,8 +34,7 @@ function resolveSortColumn(table: ReturnType<typeof resolveTable>, key: string |
 }
 
 // Item 3.14: one shared implementation behind both the search_<entity> AI
-// tool (tools/execute.ts — exact-match filters, fixed limit 100, no
-// query/sort: unchanged contract) and the new human-facing list endpoint
+// tool (tools/execute.ts) and the human-facing list endpoint
 // (index.ts — partial match, real offset pagination with a total count,
 // sortable). Rule 2's "define once" reasoning applies here too: one place
 // builds the WHERE/ORDER BY/LIMIT, not two copies that can drift.
@@ -62,7 +54,7 @@ export async function listEntityRows(
   if (options.query) {
     const nameColumns = entityType.fields.filter((f) => NAME_FIELD_KEYS.has(f.key)).map((f) => resolveColumn(table, f.key))
     if (nameColumns.length > 0) {
-      const likeConditions = nameColumns.map((column) => ilike(column, `%${options.query}%`))
+      const likeConditions = nameColumns.map((column) => ilike(column, `%${options.query!.replace(/[\\%_]/g, '\\$&')}%`))
       conditions.push(or(...likeConditions)!)
     }
   }

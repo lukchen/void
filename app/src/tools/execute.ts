@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { Pool } from 'pg'
+import { z } from 'zod'
 import type { Catalog, EntityTypeRecord, FieldRecord } from '../catalog/service.js'
+import { loadRefNames, NAME_FIELD_KEYS } from '../entities/names.js'
 import { listEntityRows } from '../entities/service.js'
 import { GraphLayer, type GraphNode } from '../graph/service.js'
-import { idColumn, resolveTable, tenantIdColumn, writeRegistry } from '../writer/registry.js'
+import { normalizeName } from '../vector/text-match.js'
+import { idColumn, resolveTable, tenantIdColumn, toPatch, writeRegistry } from '../writer/registry.js'
 import { isSerializedBuffer, Writer } from '../writer/service.js'
-import type { ToolOperation } from './generate.js'
+import { MAX_SEARCH_LIMIT, type ToolOperation } from './generate.js'
 import { validatePatchAgainstCatalog } from './validate.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
@@ -273,6 +276,14 @@ async function executeToolInner(ctx: ToolContext, toolName: string, input: Recor
     const { executeGetConnection } = await import('./connection.js')
     return executeGetConnection(ctx)
   }
+  if (toolName === 'get_dish_cost') {
+    const { executeGetDishCost } = await import('./check-work.js')
+    return executeGetDishCost(ctx, input)
+  }
+  if (toolName === 'get_needed_attention') {
+    const { executeGetNeededAttention } = await import('./check-work.js')
+    return executeGetNeededAttention(ctx)
+  }
   if (toolName === 'batch_create') {
     const { executeBatchCreate } = await import('./batch.js')
     return executeBatchCreate(ctx, input)
@@ -301,6 +312,36 @@ async function executeToolInner(ctx: ToolContext, toolName: string, input: Recor
 
   if (entityTypeKey in writeRegistry) return executeCoreTool(ctx, operation, entityType, input)
   return executeGraphTool(ctx, operation, entityTypeKey, input)
+}
+
+const pagingInput = z.object({
+  __query__: z.string().min(1).optional(),
+  __limit__: z.coerce.number().int().positive().max(MAX_SEARCH_LIMIT).default(100),
+  __offset__: z.coerce.number().int().nonnegative().default(0),
+})
+
+// The search tools' meta fields (tools/generate.ts), same double-
+// underscore convention as the signals above.
+function extractPaging(input: Record<string, unknown>) {
+  const { __query__, __limit__, __offset__, ...rest } = input
+  const parsed = pagingInput.safeParse({ __query__, __limit__, __offset__ })
+  if (!parsed.success) {
+    throw new ToolError(parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '))
+  }
+  return { rest, query: parsed.data.__query__, limit: parsed.data.__limit__, offset: parsed.data.__offset__ }
+}
+
+// Adds `names` — what each id in the row refers to — next to the ids.
+async function withRefNames(
+  ctx: ToolContext,
+  entityType: EntityTypeRecord & { fields: FieldRecord[] },
+  rows: Record<string, unknown>[],
+): Promise<Record<string, unknown>[]> {
+  const table = resolveTable(entityType.key)
+  const keys = entityType.fields.filter((f) => f.type === 'ref').map((f) => f.key)
+  if (keys.length === 0) return rows
+  const names = await loadRefNames(ctx.db, ctx.tenantId, entityType.fields, rows.map((row) => toPatch(table, row, keys)))
+  return rows.map((row, i) => (Object.keys(names[i]!).length > 0 ? { ...row, names: names[i] } : row))
 }
 
 async function executeCoreTool(
@@ -359,21 +400,25 @@ async function executeCoreTool(
         .from(table)
         .where(and(eq(tenantIdColumn(table), ctx.tenantId), eq(idColumn(table), id)))
         .limit(1)
-      return encodeBinaryFields(entityType.fields, row ?? null)
+      if (!row) return null
+      const [named] = await withRefNames(ctx, entityType, [row])
+      return encodeBinaryFields(entityType.fields, named)
     }
     case 'search': {
-      // Exact-match filters, fixed 100-row cap, no partial match or
-      // pagination — this tool's contract is unchanged (item 3.14 adds a
-      // separate, human-facing list endpoint for that instead; see
-      // entities/service.ts's own comment). `filters` here still keys by
-      // catalog field key (resolveColumn resolves it the same way
-      // toColumnValues used to), so coercion must happen first.
-      const { rows } = await listEntityRows(ctx.db, ctx.tenantId, entityType, {
-        filters: coerceFieldTypes(entityType.fields, input),
-        limit: 100,
-        offset: 0,
+      // Item 3.31: a result always says how many rows matched in all, so
+      // a page is never mistaken for everything.
+      const { rest, query, limit, offset } = extractPaging(input)
+      if (query !== undefined && !entityType.fields.some((f) => NAME_FIELD_KEYS.has(f.key))) {
+        throw new ToolError(`"${entityTypeKey}" rows have no name to search with __query__ — filter by a field instead`)
+      }
+      const { rows, total } = await listEntityRows(ctx.db, ctx.tenantId, entityType, {
+        filters: coerceFieldTypes(entityType.fields, rest),
+        query,
+        limit,
+        offset,
       })
-      return rows.map((row) => omitBinaryFields(entityType.fields, row as Record<string, unknown>))
+      const named = await withRefNames(ctx, entityType, rows)
+      return { total, limit, offset, rows: named.map((row) => omitBinaryFields(entityType.fields, row)) }
     }
   }
 }
@@ -404,7 +449,13 @@ async function executeGraphTool(
       return graph.getNode(id)
     }
     case 'search': {
-      return graph.findNodesByLabel(entityTypeKey, input)
+      const { rest, query, limit, offset } = extractPaging(input)
+      const found = await graph.findNodesByLabel(entityTypeKey, rest)
+      const wanted = query === undefined ? undefined : normalizeName(query)
+      const matching = wanted
+        ? found.filter((node) => [...NAME_FIELD_KEYS].some((key) => normalizeName(String(node.properties[key] ?? '')).includes(wanted)))
+        : found
+      return { total: matching.length, limit, offset, rows: matching.slice(offset, offset + limit) }
     }
   }
 }

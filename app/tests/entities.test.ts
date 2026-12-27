@@ -228,7 +228,7 @@ describe('HTTP: GET /dishes/:id/cost (item 3.14)', () => {
     const response = await app.request(`/dishes/${dish.id}/cost`, { headers: { cookie, 'x-tenant-id': tenantId } })
     expect(response.status).toBe(422)
     const body = (await response.json()) as { error: string }
-    expect(body.error).toMatch(new RegExp(peanut!.id))
+    expect(body.error).toBe('no preferred quote for 花生 / peanut')
   })
 })
 
