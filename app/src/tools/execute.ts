@@ -38,6 +38,8 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   catalog_unit_conversions_factor_positive: 'A unit conversion factor must be greater than zero.',
   catalog_unit_conversions_distinct_units: 'A unit conversion needs two different units — "from" and "to" cannot be the same.',
   catalog_yield_ratios_ratio_valid: 'A yield ratio must be greater than zero and at most 1 (no more than 100% usable).',
+  quotes_pack_quantity_positive: 'A pack quantity must be greater than zero.',
+  quotes_pack_price_has_quantity: 'A pack price needs its pack_quantity: how many units are in the pack.',
   dishes_recipe_quantity_positive: 'The amount of recipe one sale uses must be greater than zero.',
   raw_files_content_or_url: 'A raw file needs its content, or the url of the document it links to.',
   raw_files_url_http: 'A link must start with http:// or https://.',
@@ -384,8 +386,8 @@ function extractPaging(input: Record<string, unknown>) {
 }
 
 // Adds `names` — what each id in the row refers to — next to the ids.
-async function withRefNames(
-  ctx: ToolContext,
+export async function withRefNames(
+  ctx: Pick<ToolContext, 'db' | 'tenantId'>,
   entityType: EntityTypeRecord & { fields: FieldRecord[] },
   rows: Record<string, unknown>[],
 ): Promise<Record<string, unknown>[]> {

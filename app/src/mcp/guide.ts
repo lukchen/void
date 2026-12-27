@@ -105,6 +105,17 @@ sold singly: leave it at 1. A dish that uses 250 g of a 6500 g batch: \`recipe_q
 一份用掉多少配方。一锅 15 个的茶叶蛋按个卖，保持 1；一份用掉 6500 克里的 250 克，就填
 \`recipe_quantity\` "250"、\`recipe_unit\` "g"。
 
+## Quotes in full / 完整的报价
+
+Keep what the source says: \`brand\`, \`specification\`, \`item_number\`, \`minimum_order\`,
+\`is_estimate\`, \`note\`. For "50 lb, $8.51" send \`pack_quantity\` "50" and \`pack_price\` "8.51"
+and leave \`price_per_unit\` out: it is calculated. No date in the source: leave \`quoted_at\` out.
+Group ingredients with the user's own \`ingredient_category\` rows; ask before inventing categories.
+
+原文有的都存下来：品牌、规格、货号、起订量、是否估计价、备注。「50 lb，$8.51」就填
+\`pack_quantity\` "50"、\`pack_price\` "8.51"，不填 \`price_per_unit\`，系统会算。原文没有日期就不填
+\`quoted_at\`。原料分类用用户自己定义的 \`ingredient_category\`，新建分类前先问用户。
+
 ## Amounts the recipe does not give / 没写数量的原料
 
 "To taste", "half a piece", "TBD": never invent a number and never leave the line out. Create

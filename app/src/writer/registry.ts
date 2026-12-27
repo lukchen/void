@@ -1,6 +1,6 @@
 import { getTableColumns } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
-import { catalogUnitConversions, catalogYieldRatios, channels, dishPrices, dishes, entityAliases, expenses, features, ingredients, orderLines, orders, outputs, provenance, quotes, rawFiles, recipeLines, recipes, stores, suppliers, triggers, views } from '../db/schema.js'
+import { catalogUnitConversions, catalogYieldRatios, channels, dishPrices, dishes, entityAliases, expenses, features, ingredientCategories, ingredients, orderLines, orders, outputs, provenance, quotes, rawFiles, recipeLines, recipes, stores, suppliers, triggers, views } from '../db/schema.js'
 
 // Every core table a writer may target, keyed by its catalog entity type.
 // This is the kernel-level "which physical table does this entity type
@@ -38,6 +38,7 @@ import { catalogUnitConversions, catalogYieldRatios, channels, dishPrices, dishe
 // change is confirm-tier via `dish_price`'s own `createRiskTier` (see
 // catalog/core-entities.ts), not anything special about this map.
 export const writeRegistry: Record<string, PgTable> = {
+  ingredient_category: ingredientCategories,
   ingredient: ingredients,
   supplier: suppliers,
   quote: quotes,

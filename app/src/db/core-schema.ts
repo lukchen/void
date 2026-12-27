@@ -29,12 +29,24 @@ import {
 // file drizzle-kit's loader can't follow cross-file imports between), FK
 // hand-added in the generated migration instead.
 
+// Item 3.35: the tenant's own grouping (food, packaging, cleaning...).
+// Nothing is preset (rule 11).
+export const ingredientCategories = pgTable('ingredient_categories', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  nameZh: text('name_zh'),
+  nameEn: text('name_en'),
+  provenanceId: uuid('provenance_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const ingredients = pgTable('ingredients', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),
   nameZh: text('name_zh'),
   nameEn: text('name_en'),
   baseUnit: text('base_unit').notNull(),
+  categoryId: uuid('category_id').references(() => ingredientCategories.id),
   allergens: text('allergens').array().notNull().default(sql`'{}'::text[]`),
   // Tap water and the like: costs 0 without a quote, and never counts as
   // missing one (item 3.34).
@@ -64,7 +76,19 @@ export const quotes = pgTable(
     pricePerUnit: numeric('price_per_unit').notNull(),
     unit: text('unit').notNull(),
     preferred: boolean('preferred').notNull().default(false),
-    quotedAt: timestamp('quoted_at', { withTimezone: true }).notNull(),
+    // Item 3.35: what exactly was quoted. With both pack fields set,
+    // `price_per_unit` is calculated from them (blocks/pack-price.ts).
+    brand: text('brand'),
+    specification: text('specification'),
+    itemNumber: text('item_number'),
+    packQuantity: numeric('pack_quantity'),
+    packPrice: numeric('pack_price'),
+    // In the supplier's own words: "2 cases", "$250 per delivery".
+    minimumOrder: text('minimum_order'),
+    isEstimate: boolean('is_estimate').notNull().default(false),
+    note: text('note'),
+    // Null when the source gives no date.
+    quotedAt: timestamp('quoted_at', { withTimezone: true }),
     // Nullable for now: the first core-table column wired to provenance
     // (item 1.4's acceptance case). Extending the same pattern to other
     // business columns is follow-on work.
@@ -88,6 +112,8 @@ export const quotes = pgTable(
       foreignColumns: [suppliers.id],
       name: 'quotes_supplier_id_fkey',
     }).onDelete('cascade'),
+    check('quotes_pack_quantity_positive', sql`${table.packQuantity} > 0`),
+    check('quotes_pack_price_has_quantity', sql`${table.packPrice} is null or ${table.packQuantity} is not null`),
   ],
 )
 

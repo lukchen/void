@@ -16,6 +16,31 @@ import type { Catalog } from './service.js'
 // layer only earns its keep for something a single FK can't express.
 export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   await catalog.registerEntityType({
+    key: 'ingredient_category',
+    name: { zh: '原料分类', en: 'ingredient category' },
+    description: { zh: '自己定义，如食材、包装、饮料、清洁用品', en: 'Defined by you, e.g. food, packaging, drinks, cleaning supplies' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'ingredient_category',
+    key: 'name_zh',
+    type: 'string',
+    name: { zh: '中文名称', en: 'Chinese name' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'ingredient_category',
+    key: 'name_en',
+    type: 'string',
+    name: { zh: '英文名称', en: 'English name' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'ingredient_category',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
+
+  await catalog.registerEntityType({
     key: 'ingredient',
     name: { zh: '原料', en: 'ingredient' },
   })
@@ -37,6 +62,13 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     type: 'string',
     required: true,
     name: { zh: '基础单位', en: 'base unit' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'ingredient',
+    key: 'category_id',
+    type: 'ref',
+    refEntityTypeKey: 'ingredient_category',
+    name: { zh: '分类', en: 'category' },
   })
   await catalog.addField({
     entityTypeKey: 'ingredient',
@@ -110,9 +142,9 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     entityTypeKey: 'quote',
     key: 'price_per_unit',
     type: 'number',
-    required: true,
     riskTier: 'confirm',
     name: { zh: '单价', en: 'price per unit' },
+    description: { zh: '填了整包价和整包数量时自动计算', en: 'Calculated when pack price and pack quantity are given' },
   })
   await catalog.addField({
     entityTypeKey: 'quote',
@@ -130,10 +162,63 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   })
   await catalog.addField({
     entityTypeKey: 'quote',
+    key: 'pack_quantity',
+    type: 'number',
+    riskTier: 'confirm',
+    name: { zh: '整包数量', en: 'pack quantity' },
+    description: { zh: '以计价单位计，如一箱 50 lb 填 50', en: 'In the quote unit: 50 for a 50 lb case' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'quote',
+    key: 'pack_price',
+    type: 'number',
+    riskTier: 'confirm',
+    name: { zh: '整包价', en: 'pack price' },
+    description: { zh: '整包的价格，单价由它算出', en: 'What the whole pack costs; the per-unit price is calculated from it' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'quote',
+    key: 'brand',
+    type: 'string',
+    name: { zh: '品牌', en: 'brand' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'quote',
+    key: 'specification',
+    type: 'string',
+    name: { zh: '规格', en: 'specification' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'quote',
+    key: 'item_number',
+    type: 'string',
+    name: { zh: '货号', en: 'item number' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'quote',
+    key: 'minimum_order',
+    type: 'string',
+    name: { zh: '起订量', en: 'minimum order' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'quote',
+    key: 'is_estimate',
+    type: 'boolean',
+    name: { zh: '估计价', en: 'estimate' },
+    description: { zh: '不是供应商的正式报价', en: 'Not an actual quote from the supplier' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'quote',
+    key: 'note',
+    type: 'string',
+    name: { zh: '备注', en: 'note' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'quote',
     key: 'quoted_at',
     type: 'date',
-    required: true,
     name: { zh: '报价日期', en: 'quoted at' },
+    description: { zh: '不知道就留空，不要填猜的日期；有日期的首选报价优先', en: 'Leave empty if unknown, never a guess. A dated preferred quote is used before an undated one' },
   })
   // The first core-table column wired to provenance (item 1.4) — a ref
   // rather than a join to raw_file directly, since a quote's provenance

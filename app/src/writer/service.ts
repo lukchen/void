@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { DERIVED_FIELDS } from './derived-fields.js'
 import { Decimal } from 'decimal.js'
 import type { Catalog, FieldRecord } from '../catalog/service.js'
 import { changeRecords } from '../db/schema.js'
@@ -118,6 +119,11 @@ export class Writer {
     if (parsed.idempotencyKey) {
       const existing = await this.findByIdempotencyKey(parsed.entityTypeKey, parsed.idempotencyKey)
       if (existing) return existing
+    }
+    const derived = DERIVED_FIELDS[parsed.entityTypeKey]
+    if (derived) {
+      const current = parsed.operation === 'update' ? await this.snapshot(this.db, parsed.entityTypeKey, parsed.rowId, derived.reads) : undefined
+      parsed.patch = derived.derive(parsed.patch, current)
     }
     const { riskTier, reasons } = await this.resolveRiskTier(
       parsed.entityTypeKey,

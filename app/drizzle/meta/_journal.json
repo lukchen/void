@@ -204,6 +204,13 @@
       "when": 1798401580591,
       "tag": "0028_unknown_amounts",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798401896374,
+      "tag": "0029_categories_and_quotes",
+      "breakpoints": true
     }
   ]
 }

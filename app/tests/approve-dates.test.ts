@@ -67,7 +67,7 @@ describe('item 3.28 — approving a pending change that contains a date', () => 
 
     expect((await s.post(`/change-records/${record.id}/approve`)).status).toBe(200)
     const [quote] = await db.select().from(quotes).where(eq(quotes.id, record.rowId))
-    expect(quote!.quotedAt.toISOString()).toBe(QUOTED_AT)
+    expect(quote!.quotedAt!.toISOString()).toBe(QUOTED_AT)
     expect(quote!.pricePerUnit).toBe('3.00')
   })
 
@@ -101,10 +101,10 @@ describe('item 3.28 — approving a pending change that contains a date', () => 
     })) as { id: string }
     expect((await s.post(`/change-records/${update.id}/approve`)).status).toBe(200)
     const read = async () => (await db.select().from(quotes).where(eq(quotes.id, created.rowId)))[0]
-    expect((await read())!.quotedAt.toISOString()).toBe('2026-06-15T00:00:00.000Z')
+    expect((await read())!.quotedAt!.toISOString()).toBe('2026-06-15T00:00:00.000Z')
 
     expect((await s.post(`/change-records/${update.id}/undo`)).status).toBe(200)
-    expect((await read())!.quotedAt.toISOString()).toBe(QUOTED_AT)
+    expect((await read())!.quotedAt!.toISOString()).toBe(QUOTED_AT)
 
     // ...and the create itself can still be undone after that.
     expect((await s.post(`/change-records/${created.id}/undo`)).status).toBe(200)
