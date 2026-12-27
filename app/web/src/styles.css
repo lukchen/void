@@ -312,6 +312,15 @@ select {
   color: #1a7a1a;
 }
 
+.checklist-next {
+  margin: 0 0 0.6rem;
+  font-weight: 600;
+}
+
+.checklist-item-next button {
+  font-weight: 600;
+}
+
 .nav-badge {
   display: inline-block;
   margin-left: 0.35rem;
@@ -396,6 +405,24 @@ select {
   border-radius: 6px;
   background: white;
   cursor: pointer;
+}
+
+.data-picker-advanced {
+  margin-top: 1rem;
+}
+
+.data-picker-advanced-toggle {
+  background: none;
+  border: none;
+  color: #555;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+  font-size: 0.9rem;
+}
+
+.data-picker-advanced .data-picker-list {
+  margin-top: 0.75rem;
 }
 
 .data-table-wrap {

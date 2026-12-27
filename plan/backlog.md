@@ -955,7 +955,7 @@ surfaces. No constraint name or JavaScript error text reaches the caller.
 
 ---
 
-## 3.23 — Overview page: always show what to do next while onboarding · `todo`
+## 3.23 — Overview page: always show what to do next while onboarding · `done`
 
 The first-run checklist (3.11/3.15) only appears while every one of its five checks is still
 zero; the moment any single one has a row, it disappears for good in favour of the full
@@ -972,7 +972,7 @@ step has data, the dashboard replaces it.
 
 ---
 
-## 3.24 — Data page: common types by default, the rest under "Advanced" · `todo`
+## 3.24 — Data page: common types by default, the rest under "Advanced" · `done`
 
 The data page's type picker lists every registered entity type flatly — including catalog
 plumbing (`feature`, `view`, `trigger`, `output`, `entity_alias`, `unit_conversion`,
