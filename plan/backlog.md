@@ -955,7 +955,7 @@ surfaces. No constraint name or JavaScript error text reaches the caller.
 
 ---
 
-## 3.23 — Overview page: always show what to do next while onboarding · `in progress`
+## 3.23 — Overview page: always show what to do next while onboarding · `in review`
 
 The first-run checklist (3.11/3.15) only appears while every one of its five checks is still
 zero; the moment any single one has a row, it disappears for good in favour of the full
