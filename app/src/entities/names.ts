@@ -18,6 +18,8 @@ export interface EntityNames {
   names: Record<string, string>
   // All of them in one readable string: "小米辣 / bird's eye chili".
   label: string
+  // Shown instead of the id for a row that has none yet.
+  hint?: string
 }
 
 function nameColumns(entityTypeKey: string): AnyPgColumn[] {
@@ -69,7 +71,8 @@ export function groupBy<T, K>(items: readonly T[], keyOf: (item: T) => K): Map<K
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-export const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
+type Uuid = `${string}-${string}-${string}-${string}-${string}`
+export const isUuid = (value: unknown): value is Uuid => typeof value === 'string' && UUID.test(value)
 
 // Item 3.31: "results use names, not ids". For rows keyed by catalog
 // field key, what each `ref` field points at: { ingredient_id: "小米辣 /

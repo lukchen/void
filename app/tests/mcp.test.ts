@@ -60,7 +60,7 @@ describe('item 3.17 — MCP adapter', () => {
     const { businessId, tokenId } = await setUpBusiness()
     const client = await connectedClient(businessId, `token:${tokenId}`)
 
-    const result = await client.callTool({ name: 'create_supplier', arguments: { name: 'MCP Supplier' } })
+    const result = await client.callTool({ name: 'create_supplier', arguments: { name: 'MCP Supplier', __full_result__: true } })
     expect(result.isError).toBeFalsy()
     const text = (result.content as any[])[0].text
     const parsed = JSON.parse(text)

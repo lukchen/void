@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import type { BilingualText, EntityFieldDef } from '../../api/client.js'
+import type { BilingualText, EntityFieldDef, ResolvedProvenance } from '../../api/client.js'
 import { fetchProvenanceFile, getProvenance } from '../../api/client.js'
 import { useBusinessStore } from '../../business/BusinessStoreContext.js'
 import { useLocale } from '../../i18n/LocaleContext.js'
@@ -36,6 +36,53 @@ function formatDate(value: string): string {
   return new Date(value).toLocaleString()
 }
 
+// Opens where a value came from: an online document at its own address
+// (item 3.32), or the stored file.
+function OpenSource({ provenanceId, rawFile, label }: { provenanceId: string; rawFile: ResolvedProvenance['rawFile']; label?: string }) {
+  const { t } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const fileMutation = useMutation({
+    mutationFn: async () => {
+      const { blob } = await fetchProvenanceFile(tenantId, provenanceId!)
+      const url = URL.createObjectURL(blob)
+      window.open(url, '_blank')
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    },
+  })
+
+  if (!rawFile) return null
+  if (rawFile.url) {
+    return (
+      <a href={rawFile.url} target="_blank" rel="noreferrer">
+        {label ?? t('data.row.provenance.openLink')}
+      </a>
+    )
+  }
+  return (
+    <button type="button" onClick={() => fileMutation.mutate()} disabled={fileMutation.isPending}>
+      {label ?? t('data.row.provenance.viewFile')}
+    </button>
+  )
+}
+
+// One row's source in a table cell: its title, opened on click, and where
+// in it the row is.
+export function SourceCell({ provenanceId }: { provenanceId: string | null | undefined }) {
+  const { tenantId } = useBusinessStore()
+  const { data } = useQuery({
+    queryKey: ['provenance', tenantId, provenanceId],
+    queryFn: () => getProvenance(tenantId, provenanceId!),
+    enabled: !!provenanceId,
+  })
+  if (!provenanceId || !data) return null
+  return (
+    <>
+      {data.rawFile ? <OpenSource provenanceId={provenanceId} rawFile={data.rawFile} label={data.rawFile.originalName} /> : data.enteredBy}
+      {data.locator && <small> {data.locator}</small>}
+    </>
+  )
+}
+
 // Item 3.14: "every value links to its source" — the provenance side.
 // Resolves lazily (only once a row with a provenance_id is shown), and
 // never inlines the raw file's bytes into the page; "view source file"
@@ -48,14 +95,6 @@ export function ProvenancePanel({ provenanceId }: { provenanceId: string | null 
     queryKey: ['provenance', tenantId, provenanceId],
     queryFn: () => getProvenance(tenantId, provenanceId!),
     enabled: !!provenanceId,
-  })
-  const fileMutation = useMutation({
-    mutationFn: async () => {
-      const { blob } = await fetchProvenanceFile(tenantId, provenanceId!)
-      const url = URL.createObjectURL(blob)
-      window.open(url, '_blank')
-      setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    },
   })
 
   if (!provenanceId) return <p className="data-provenance-none">{t('data.row.provenance.none')}</p>
@@ -88,11 +127,7 @@ export function ProvenancePanel({ provenanceId }: { provenanceId: string | null 
       </p>
       {resolved.locator && <p>{resolved.locator}</p>}
       {resolved.note && <p>{resolved.note}</p>}
-      {resolved.rawFile && (
-        <button type="button" onClick={() => fileMutation.mutate()} disabled={fileMutation.isPending}>
-          {t('data.row.provenance.viewFile')}
-        </button>
-      )}
+      <OpenSource provenanceId={provenanceId} rawFile={resolved.rawFile} />
     </div>
   )
 }

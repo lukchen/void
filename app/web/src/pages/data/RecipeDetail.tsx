@@ -5,7 +5,7 @@ import { EntityForm } from '../../components/EntityForm.js'
 import { useBusinessStore } from '../../business/BusinessStoreContext.js'
 import { useLocale } from '../../i18n/LocaleContext.js'
 import { ChangeHistory } from '../PendingPage.js'
-import { ProvenancePanel, toCamel, toPatchShape } from './shared.js'
+import { ProvenancePanel, SourceCell, toCamel, toPatchShape } from './shared.js'
 
 // Item 3.14's purpose-made Recipe layout: "its lines and sub-recipes,
 // yield, a scale-to-quantity control" (item 2.3) on top of the generic
@@ -85,6 +85,7 @@ export function RecipeDetail({ entityType, id }: { entityType: EntityTypeDef; id
               <tr>
                 <th>{t('data.recipe.ingredient')}</th>
                 <th>{t('data.recipe.quantity')}</th>
+                <th>{t('data.row.provenance')}</th>
               </tr>
             </thead>
             <tbody>
@@ -99,6 +100,9 @@ export function RecipeDetail({ entityType, id }: { entityType: EntityTypeDef; id
                     <td>{label}</td>
                     <td>
                       {String(line.quantity ?? '')} {String(line.unit ?? '')}
+                    </td>
+                    <td>
+                      <SourceCell provenanceId={line.provenanceId as string | null | undefined} />
                     </td>
                   </tr>
                 )

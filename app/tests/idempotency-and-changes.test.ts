@@ -123,7 +123,7 @@ describe('item 3.17 — idempotent retries and list_changes', () => {
     const { ctx } = await setUpTenant()
     const scopedCtx: ToolContext = { ...ctx, actorId: 'token:test-token-id' }
 
-    const supplier = (await executeTool(scopedCtx, 'create_supplier', { name: 'Actor Attributed Supplier' })) as any
+    const supplier = (await executeTool(scopedCtx, 'create_supplier', { name: 'Actor Attributed Supplier', __full_result__: true })) as any
     expect(supplier.proposedBy).toBe('token:test-token-id')
 
     const mine = (await executeTool(ctx, 'list_changes', { proposed_by: 'token:test-token-id' })) as any[]

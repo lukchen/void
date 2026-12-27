@@ -131,7 +131,16 @@ describe('item 3.28 — approving a pending change that contains a date', () => 
     })) as { id: string; rowId: string }
     await s.writer.approve(record.id, 'owner')
     const [file] = await db.select().from(rawFiles).where(eq(rawFiles.id, record.rowId))
-    expect(file!.content.equals(content)).toBe(true)
+    expect(file!.content!.equals(content)).toBe(true)
+  })
+
+  test('a pending row and the pending row it refers to can be approved together, in either order (item 3.32)', async () => {
+    const s = await setUp()
+    const created = (await executeTool(s.ctx, 'create_ingredient', { name_zh: '新料', base_unit: 'lb', __low_confidence__: true })) as { id: string; rowId: string }
+    const quote = await proposeQuote(s, { ingredient_id: created.rowId })
+    const response = await s.post('/change-records/bulk-approve', { ids: [quote.id, created.id] })
+    const { results } = (await response.json()) as { results: { id: string; status: string }[] }
+    expect(results).toMatchObject([{ id: quote.id, status: 'ok' }, { id: created.id, status: 'ok' }])
   })
 
   test('one bad record in a bulk request reports its own error and does not fail the rest', async () => {

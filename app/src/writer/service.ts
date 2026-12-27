@@ -124,6 +124,7 @@ export class Writer {
       parsed.operation,
       parsed.patch,
       parsed.lowConfidence ?? false,
+      parsed.dependsOnPending ?? false,
     )
     if (riskTier === 'confirm' && parsed.confidenceNote) reasons.push(`caller_note: ${parsed.confidenceNote}`)
     const rowId = parsed.operation === 'create' ? (parsed.rowId ?? randomUUID()) : parsed.rowId
@@ -347,6 +348,7 @@ export class Writer {
     operation: 'create' | 'update',
     patch: Record<string, unknown>,
     lowConfidence: boolean,
+    dependsOnPending: boolean,
   ): Promise<{ riskTier: 'auto' | 'confirm'; reasons: string[] }> {
     const entityType = await this.catalog.getEntityType(entityTypeKey)
     if (!entityType) throw new WriterError(`catalog has no entity type "${entityTypeKey}"`)
@@ -356,15 +358,16 @@ export class Writer {
         ? entityType.createRiskTier === 'confirm'
         : Object.keys(patch).some((key) => entityType.fields.find((f) => f.key === key)?.riskTier === 'confirm')
 
-    if (!catalogSaysConfirm && !lowConfidence) return { riskTier: 'auto', reasons: [] }
+    if (!catalogSaysConfirm && !lowConfidence && !dependsOnPending) return { riskTier: 'auto', reasons: [] }
 
     const reasons: string[] = []
     if (catalogSaysConfirm) reasons.push('catalog_risk_tier')
     if (lowConfidence) reasons.push('caller_flagged_low_confidence')
+    if (dependsOnPending) reasons.push('refers_to_pending_row')
     return { riskTier: 'confirm', reasons }
   }
 
-  private async findByIdempotencyKey(entityTypeKey: string, idempotencyKey: string): Promise<ChangeRecord | undefined> {
+  async findByIdempotencyKey(entityTypeKey: string, idempotencyKey: string): Promise<ChangeRecord | undefined> {
     const [existing] = await this.db
       .select()
       .from(changeRecords)

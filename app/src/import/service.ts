@@ -20,6 +20,7 @@ export interface ImportFileSummary {
   originalName: string
   mimeType: string
   kind: string
+  url: string | null
   receivedAt: string
   status: FileImportStatus
   totalRows: number
@@ -70,6 +71,7 @@ export async function getImportFiles(db: Database, tenantId: string): Promise<Im
       originalName: rawFiles.originalName,
       mimeType: rawFiles.mimeType,
       kind: rawFiles.kind,
+      url: rawFiles.url,
       receivedAt: rawFiles.receivedAt,
     })
     .from(rawFiles)
@@ -116,7 +118,7 @@ export interface ImportFileRow {
 }
 
 export interface ImportFileDetail {
-  file: { id: string; originalName: string; mimeType: string; kind: string; receivedAt: string; status: FileImportStatus }
+  file: { id: string; originalName: string; mimeType: string; kind: string; url: string | null; receivedAt: string; status: FileImportStatus }
   rows: ImportFileRow[]
 }
 
@@ -127,6 +129,7 @@ export async function getImportFileDetail(db: Database, tenantId: string, rawFil
       originalName: rawFiles.originalName,
       mimeType: rawFiles.mimeType,
       kind: rawFiles.kind,
+      url: rawFiles.url,
       receivedAt: rawFiles.receivedAt,
     })
     .from(rawFiles)

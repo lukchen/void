@@ -24,7 +24,8 @@ export interface ResolvedProvenance {
     kind: string
     originalName: string
     mimeType: string
-    content: Buffer
+    content: Buffer | null
+    url: string | null
     receivedAt: Date
   }
   locator?: string
@@ -110,6 +111,7 @@ export class Provenance {
             originalName: row.rawFile.originalName,
             mimeType: row.rawFile.mimeType,
             content: row.rawFile.content,
+            url: row.rawFile.url,
             receivedAt: row.rawFile.receivedAt,
           }
         : undefined,

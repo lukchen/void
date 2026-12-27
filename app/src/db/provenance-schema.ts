@@ -15,13 +15,18 @@ const bytea = customType<{ data: Buffer; driverData: Buffer }>({
 // `kind` is deliberately free text, not a hardcoded enum (rule 3): a new
 // kind of raw file (a photo, a chat export, a voice memo) should never
 // need a migration.
-export const rawFiles = pgTable('raw_files', {
+export const rawFiles = pgTable(
+  'raw_files',
+  {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),
   kind: text('kind').notNull(),
   originalName: text('original_name').notNull(),
   mimeType: text('mime_type').notNull(),
-  content: bytea('content').notNull(),
+  // Null for a link (item 3.32): the document stays where it is, `url`
+  // points at it.
+  content: bytea('content'),
+  url: text('url'),
   // Item 3.16: sha256 of `content`, hex-encoded — lets the Import page
   // warn about a re-upload of the same file. Only the Import page's own
   // upload path computes this (nullable, so a raw_file the AI creates
@@ -33,7 +38,13 @@ export const rawFiles = pgTable('raw_files', {
   supersedesId: uuid('supersedes_id'),
   receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+  },
+  (table) => [
+    check('raw_files_content_or_url', sql`${table.content} IS NOT NULL OR ${table.url} IS NOT NULL`),
+    // The UI opens this on click, so never `javascript:` or the like.
+    check('raw_files_url_http', sql`${table.url} IS NULL OR ${table.url} ~* '^https?://'`),
+  ],
+)
 
 // Where a business value came from: either a line within a raw file, or a
 // human who typed it in directly. Every business value is meant to carry
