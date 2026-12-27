@@ -1301,7 +1301,7 @@ what it is for and what she would press.
 
 ---
 
-## 3.42 — "Needs your OK" replaces Pending · `in review`
+## 3.42 — "Needs your OK" replaces Pending · `done`
 
 Depends on 3.41. With 168 changes waiting there were only three decisions to make (158 prices,
 4 platform fees, 6 estimated ingredient prices), and the page showed 168 rows.
