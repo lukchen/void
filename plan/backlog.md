@@ -921,7 +921,7 @@ by hand or by the AI.
 
 ---
 
-## 3.21 — Hand photos and files to the AI · `todo`
+## 3.21 — Hand photos and files to the AI · `in review`
 
 - `list_files_to_import` exists but appears in neither `GET /tools` nor the MCP tool list, so
   no AI can discover it. Keep one shared list of fixed tools for both surfaces

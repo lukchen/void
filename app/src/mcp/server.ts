@@ -5,12 +5,15 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
-import { BATCH_CREATE_TOOL_DEFINITION } from '../tools/batch.js'
-import { LIST_CHANGES_TOOL_DEFINITION } from '../tools/changes.js'
 import { executeTool, ToolError, type ToolContext } from '../tools/execute.js'
+import { FIXED_TOOL_DEFINITIONS } from '../tools/fixed.js'
 import { generateToolDefinitions } from '../tools/generate.js'
-import { INDEX_ENTITY_TOOL_DEFINITION, RESOLVE_ENTITY_TOOL_DEFINITION } from '../tools/resolve.js'
+import { buildRawFileContent } from './file-content.js'
 import { generateConnectionGuide } from './guide.js'
+
+function isRawFileReadResult(name: string, result: unknown): result is { mimeType: unknown; content: unknown } {
+  return name === 'read_raw_file' && typeof result === 'object' && result !== null
+}
 
 const GUIDE_URI = 'void://guide'
 
@@ -28,13 +31,7 @@ export function createMcpServer(ctx: ToolContext): Server {
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const generated = await generateToolDefinitions(ctx.catalog)
-    const tools = [
-      ...generated,
-      BATCH_CREATE_TOOL_DEFINITION,
-      RESOLVE_ENTITY_TOOL_DEFINITION,
-      INDEX_ENTITY_TOOL_DEFINITION,
-      LIST_CHANGES_TOOL_DEFINITION,
-    ]
+    const tools = [...generated, ...FIXED_TOOL_DEFINITIONS]
     return {
       tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
     }
@@ -44,6 +41,14 @@ export function createMcpServer(ctx: ToolContext): Server {
     const { name, arguments: args } = request.params
     try {
       const result = await executeTool(ctx, name, (args ?? {}) as Record<string, unknown>)
+      // Item 3.21: "reading an uploaded image returns an MCP image the AI
+      // can look at ... PDFs and spreadsheets come back in a form an AI
+      // can read" — every other tool keeps returning its result as plain
+      // JSON text, unchanged.
+      if (isRawFileReadResult(name, result)) {
+        const fileContent = await buildRawFileContent(result)
+        if (fileContent) return { content: fileContent }
+      }
       return { content: [{ type: 'text', text: JSON.stringify(result) }] }
     } catch (error) {
       // Item 3.17: "errors say what was wrong and what would be accepted,

@@ -16,6 +16,61 @@
 
 ---
 
+## 2026-12-26 — 3.21：把照片和文件交给 AI
+
+**改了什么**：`list_files_to_import`（3.16 留下的工具）之前只注册在 HTTP 的 `GET /tools` 里，
+MCP 的工具列表（`src/mcp/server.ts`）没有它——两个入口各自手写了一份"固定工具"列表，容易像这次
+一样悄悄分叉。新增 `src/tools/fixed.ts`，把 `batch_create`/`resolve_entity`/`index_entity`/
+`list_changes`/`list_files_to_import` 合并成唯一一份 `FIXED_TOOL_DEFINITIONS`，`index.ts` 和
+`mcp/server.ts` 都从这一份数组拼出各自的工具列表，不再各写一遍。
+
+`src/mcp/file-content.ts`（新）：MCP 的 `read_raw_file` 现在把文件内容转成 AI 能直接用的形式，
+而不是一串 base64——图片变成真正的 MCP image block（长边超过 1568px 才缩放，这个阈值就是
+Claude 自己的视觉管线早就会做的下采样上限，缩放不会丢掉模型本来就用不到的细节，用 `sharp`
+重新编码成 JPEG）；PDF 用 `pdfjs-dist` 提取纯文本；CSV/Excel 用 `xlsx`（SheetJS）转成纯文本。
+`src/mcp/server.ts` 的 `CallToolRequestSchema` 处理器在 `read_raw_file` 返回后调用这个函数，
+拿到内容块就直接用，拿不到（文件内容和声明的 mime type 对不上之类）就照旧退回 JSON 文本，不会
+让整次调用失败。
+
+`src/tools/execute.ts` 新增 `omitBinaryFields`（和已有的 `encodeBinaryFields` 并列）：
+`search`/`list` 结果把二进制字段整个去掉，而不是转成 base64 塞进去——backlog 原文
+「`search_raw_file` 和列表结果永远不包含文件内容，只有细节」。这个改动命中两条独立的代码
+路径：AI 的 `search_<entity>` 工具（`executeCoreTool` 的 `search` 分支），和人看的
+`GET /entities/:entityTypeKey` 列表路由（`index.ts`，`web` 的 `listEntities` 用的就是它）——
+两边都要修，因为它们各自直接查数据库、没有共用同一段"去掉二进制"的代码。单行读取
+（`read_<entity>`／前端的 `readEntityRow`）不受影响，仍然按原样返回完整内容。
+
+导入页（`ImportPage.tsx`）：文件选择框加了 `multiple`，页面本身变成一个拖放区，一次拖进多个
+文件会排队依次上传（遇到重复文件暂停、确认或跳过后继续处理队列里剩下的，不会因为一个文件卡住
+整批）。
+一批上传完（没有正在处理、没有卡在重复确认）会出现一句话——「接下来对你的 AI 说」＋一句可
+直接复制的话（"Read the new file in Void" / 中文对应句，按文件数量自动换单复数），附一个复制
+按钮。
+
+**为什么**：backlog 验收案例是「老板把一张超过 3 MB 的手机拍发票照片拖到导入页，对 Claude
+Desktop 说"读一下 Void 里新的文件"，AI 能找到它、看到图、把各行录进去，而且都能追溯回这张
+照片」——这需要三件事同时成立：AI 能发现这个工具（之前 MCP 那边发现不了）、AI 拿到的是真正
+能看懂的图片/文字而不是一串编码过的字节、以及一个人类好操作的拖放入口加上不用自己去想该跟 AI
+说什么的提示句。三条缺一都走不完这条验收路径。
+
+`pdf-parse`（最初选的 PDF 库）被换成了 `pdfjs-dist`：`pdf-parse` 自己的 `index.js` 顶层代码
+会在 `module.parent` 是假值时跑一个读磁盘上内置示例 PDF 的"调试自测"——动态 `import()` 下
+`module.parent` 正好总是假值，于是每次都报一个看着像真的、其实无关的 `ENOENT`。绕过它直接导入
+`pdf-parse/lib/pdf-parse.js` 能避开这段代码，但它绑的 pdf.js 是 2016 年的老版本，实测对本次
+新写的测试用的最小合法 PDF 仍然不稳定地报"bad XRef entry"（同样的字节，脚本里单独跑能过，
+在 vitest worker 里跑不过）——于是直接换成它背后真正维护的库 `pdfjs-dist`，两种环境下都稳定
+通过。
+
+**推翻 / 取代**：无——这次动的是 MCP 怎么包装 `read_raw_file`/`search_raw_file` 已有的结果，
+以及把两份重复的固定工具列表合并成一份，没有改动 `tools/execute.ts` 的核心读写逻辑。
+
+**影响**：`plan/backlog.md` 3.21 → `done`（合并后补上提交号）；3.22（AI 和人都能看懂的错误）
+接下来要做。
+
+**提交**：（合并后补上）
+
+---
+
 ## 2026-12-26 — 3.20：单位换算与出成率，人和 AI 都能用
 
 **改了什么**：`registerUnitConversion`/`registerYieldRatio`（2.1/2.3 留下的积木）之前只有测试在

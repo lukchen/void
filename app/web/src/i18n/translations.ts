@@ -268,6 +268,13 @@ const dictionary = {
     'import.duplicate.body': '内容与下面这个已有文件相同。仍要上传吗？',
     'import.duplicate.confirm': '仍要上传',
     'import.duplicate.cancel': '取消',
+    'import.dropHint': '把文件拖到这里，或者一次选择多个',
+    'import.dropActive': '松开即可上传',
+    'import.sayToAi.title': '接下来对你的 AI 说',
+    'import.sayToAi.one': '在 Void 里读取新上传的文件',
+    'import.sayToAi.many': '在 Void 里读取刚上传的 {count} 个新文件',
+    'import.sayToAi.copy': '复制',
+    'import.sayToAi.copied': '已复制',
   },
   en: {
     'app.title': 'Void',
@@ -531,6 +538,13 @@ const dictionary = {
     'import.duplicate.body': 'The content matches an existing file below. Upload anyway?',
     'import.duplicate.confirm': 'Upload anyway',
     'import.duplicate.cancel': 'Cancel',
+    'import.dropHint': 'Drop files here, or pick several at once',
+    'import.dropActive': 'Drop to upload',
+    'import.sayToAi.title': 'Say this to your AI next',
+    'import.sayToAi.one': 'Read the new file in Void',
+    'import.sayToAi.many': 'Read the {count} new files in Void',
+    'import.sayToAi.copy': 'Copy',
+    'import.sayToAi.copied': 'Copied',
   },
 } as const satisfies Record<Locale, Record<string, string>>
 

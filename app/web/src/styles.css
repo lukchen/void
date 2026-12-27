@@ -535,6 +535,14 @@ select {
 
 .import-upload {
   margin-bottom: 1rem;
+  border: 2px dashed #ccc;
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.import-upload-drag-active {
+  border-color: #666;
+  background: #f5f5f5;
 }
 
 .import-upload-hint {
@@ -549,6 +557,27 @@ select {
   border-radius: 6px;
   padding: 0.75rem 1rem;
   margin-top: 0.75rem;
+}
+
+.import-say-to-ai {
+  background: #eef6ff;
+  border: 1px solid #b6d9fa;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  margin-top: 0.75rem;
+}
+
+.import-say-to-ai-sentence {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.import-say-to-ai-sentence code {
+  background: #fff;
+  border: 1px solid #b6d9fa;
+  border-radius: 4px;
+  padding: 0.25rem 0.5rem;
 }
 
 .import-status {

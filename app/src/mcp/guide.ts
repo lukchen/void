@@ -104,6 +104,23 @@ when you propose a change to one that already exists.
 应该显式登记，而不是放着不管。第一次创建换算或出成率都会自动通过；修改已有的一条则
 始终需要 owner 确认（规则 8）——提出修改已有记录时要告诉用户这一点。
 
+## Files the owner hands you / 用户交给你的文件（item 3.21）
+
+Call \`list_files_to_import\` to see what's waiting. For each one, \`read_raw_file\` gives
+you the file itself in a form you can actually use: a photo comes back as an image you
+can look at directly (scaled down if it's large — nothing is lost, the model never used
+the extra pixels anyway); a PDF or spreadsheet comes back as plain extracted text. You
+never get raw base64 bytes to decode yourself. \`search_raw_file\` and other list results
+never include the file's content, only its name/kind/mime type/when it arrived — call
+\`read_raw_file\` on the specific one you need to actually see it.
+
+调用 \`list_files_to_import\` 查看有哪些文件在等待处理。对每一个文件，\`read_raw_file\`
+会把文件本身转成你能直接用的形式：照片会变成你可以直接看的图片（如果很大会先缩小——
+不会丢细节，反正模型本来也用不到多出来的像素）；PDF 或表格会变成提取出来的纯文本。
+你拿到的从来不是需要自己解码的 base64 原始字节。\`search_raw_file\` 和其他列表结果都不
+包含文件内容，只有名称、种类、mime 类型和到达时间——要真正看到内容，对那一个文件调用
+\`read_raw_file\`。
+
 ## Retrying safely / 安全重试
 
 If a call times out or the connection drops, it's safe to retry it with the exact same
