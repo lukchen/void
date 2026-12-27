@@ -1067,6 +1067,181 @@ there, merely invisible.
 
 ---
 
+## Findings from the first real data entry — read before 3.28–3.38
+
+> 2026-12-27. The owner's Claude entered NoodleFan's legacy Google Drive data through the MCP
+> tools: 8 suppliers, 80 ingredients, 108 quotes, 16 recipes with 134 lines, 6 channels, 8
+> dishes, every row traced to a source. The mechanism works. These items are what got in the
+> way, most urgent first. **That data is real: never wipe, reseed or rewrite it.**
+
+---
+
+## 3.28 — Approving a pending change that contains a date fails · `todo`
+
+Bug, blocks the owner now. Approving any pending create or update with a date field returns
+500: `value.toISOString is not a function`. `change_records.patch` is JSON, so the date comes
+back as a string and `Writer.approve` passes it straight to a timestamp column. Affects quotes,
+dish prices, orders and expenses, singly and in bulk.
+
+- Convert stored values by catalog field type on approve, and on undo and conflict checks,
+  which read the same JSON. Check binary fields too
+- Six real quotes are waiting in the owner's queue (小米辣, 大葱, 蒜苗, 腌萝卜, 山楂, 白芷). They must
+  become approvable as they are, without being re-entered
+- One bad record in a bulk request reports its own error and does not fail the rest
+
+**Acceptance:** a low-confidence quote and a dish price, both proposed over MCP, are approved in
+the UI and take effect. Undoing a change to a dated field restores the original date.
+
+---
+
+## 3.29 — A dish made from a batch recipe costs one portion, not the batch · `todo`
+
+Bug. `GET /dishes/:id/cost` defaults to the recipe's whole yield. 茶叶蛋 (a pot of 15) shows
+$1.64 instead of about $0.11, on every page that shows dish cost.
+
+- A dish states how much of its recipe one sale uses; default 1 of the recipe's yield unit
+- Every caller uses it: dish page, overview, views, triggers
+
+**Acceptance:** 茶叶蛋 costs 1/15 of the batch. Dishes whose recipe yields 1 serving are unchanged.
+
+---
+
+## 3.30 — The AI connection follows the current business · `todo`
+
+After the database was wiped and set up again, the running MCP process kept its old business id.
+Every tool answered `no entity type "store" in the catalog`, and only quitting and reopening
+Claude Desktop fixed it. Nothing said so.
+
+- Resolve the business per call in local mode, not once at startup. Starting before setup must
+  work too: tools answer "finish setup in the browser first" and then start working by themselves
+- If the connected business no longer exists or changes, say so in the tool result
+- A tool that says which business and store the AI is connected to
+
+**Acceptance:** with Claude Desktop left running, wipe a test database, set up again and switch
+business in Settings; the next tool call works against the right business without a restart.
+
+---
+
+## 3.31 — Let the AI check its own work · `todo`
+
+- Tools to read a dish's cost line by line, and the overview's needed-attention list. Today the
+  AI can enter everything but cannot see whether any cost computes
+- Results and errors use names, not ids: `no preferred quote for ingredient fd9aa036-…` must say
+  小米辣. The overview shows the same raw id to the owner; fix both
+- `search_*` stops silently at 100 rows (there are 108 quotes and 134 recipe lines). Return the
+  total and allow paging. Match partial names
+- `resolve_entity` returned nothing for "BEEF BRISKET BNLS" although 牛腩 / beef brisket exists,
+  because nothing is indexed until `index_entity` is called per field. Index names automatically
+  on create and update, and backfill existing rows. Without an API key, fall back to text matching
+  and say so
+
+**Acceptance:** after entering a dish, the AI alone reports its cost and names exactly what is
+missing. "BEEF BRISKET BNLS" resolves to 牛腩 for data already in the database.
+
+---
+
+## 3.32 — Enter related rows in one go, with a precise source · `todo`
+
+- Rows can refer to each other by name or by a temporary key, within and across entity types in
+  one call. Today every quote and recipe line needs ids copied from an earlier response. An
+  ambiguous name is an error listing the candidates, never a guess
+- A recipe can be created together with its lines, all or nothing
+- A row can state where in the source it came from (sheet, row, section). `batch_create` now
+  records its own position in the call as "row N", which is not the row in the sheet
+- A source can be a link (Google Drive and others) with a title, opened from the UI, instead of a
+  small text file containing the link
+- Short results: ids and status by default, not the full stored record
+
+**Acceptance:** a recipe with 15 ingredients and one sub-recipe is entered in one call using names
+only, and each line opens its Google Doc.
+
+---
+
+## 3.33 — Review many new prices at once · `todo`
+
+Every platform price must be confirmed one at a time. Eight dishes on four platforms is about 30
+clicks before the owner has a menu; the full menu is over 100.
+
+- Refines rule 8: *first* prices, where none existed, can be reviewed as one table (dish ×
+  channel) and approved together after an explicit confirmation. *Changing* an existing price or
+  an allergen stays individual. Record this in `CLAUDE.md`
+- The table highlights what looks wrong: below cost, or far from the same dish elsewhere
+
+**Acceptance:** 30 new prices from an import are approved in one reviewed step; a later change to
+one of them still needs its own confirmation.
+
+---
+
+## 3.34 — Unknown amounts are visible, not silently missing · `todo`
+
+The recipes say "适量" or "待定" for lard, onion, dried chili and others. A line needs a quantity,
+so they could only be left out, and the cost looks complete while being too low.
+
+- A recipe line may have an unknown quantity, with a note ("适量", "半块")
+- Cost shows the total so far, marked incomplete, and lists what is missing: unknown amounts and
+  ingredients without a quote. Never presented as the final cost; other blocks receive it as
+  incomplete
+- An ingredient can be marked as costing nothing (water), instead of the $0 quote from a supplier
+  called 自备 used now
+
+**Acceptance:** adding 猪油 "适量" to 江西香辣牛肉泡粉 keeps its partial cost, marks it incomplete
+and names 猪油.
+
+---
+
+## 3.35 — Ingredient categories and fuller quotes · `todo`
+
+- User-defined ingredient categories (nothing preset by cuisine). Food, packaging, drinks and
+  cleaning supplies currently share one list; cleaning supplies were held back for this reason
+- On a quote: brand and specification, pack size and pack price (per-unit price calculated from
+  them), minimum order, whether it is an estimate, and a note. `quoted_at` may be unknown: the
+  old sheet had no dates, so all 108 quotes carry the sheet's last-modified date
+
+**Acceptance:** "US Foods, Ibp Choice 120 Deckle Off, #6996065, $5.31/lb" is stored in full. The
+ingredient page filters by category. "50 lb, $8.51" yields $0.1702/lb.
+
+---
+
+## 3.36 — Dish details, and dishes without a recipe · `todo`
+
+- Menu category, Chinese and English descriptions, active or paused
+- Allergens shown per dish, derived from its ingredients through sub-recipes, plus ones stated by
+  hand; a difference between the two is shown, never resolved silently
+- A dish can exist without a recipe (cost "not known yet"), and a bought-in item such as a canned
+  drink can be sold without inventing a one-line recipe
+
+**Acceptance:** 兰州牛肉拉面 is entered with its price and no recipe. 可乐 is sold directly from the
+ingredient. A dish using 生抽 lists soy and wheat.
+
+---
+
+## 3.37 — Choices, add-ons and combos · `todo`
+
+The old menu has required choices (thick, wide or udon noodles; tea egg or fried egg; spice level),
+removals, paid add-ons, combos for one and combos for two. None fits today's model.
+
+- **Write the data model as a proposal in the PR first and stop for the owner's answer** — a wrong
+  model here is expensive
+- It must answer: cost and price of a dish for a given choice, the default choice, add-ons with
+  their own cost and price, a combo as existing dishes plus a drink choice at its own price
+
+**Acceptance:** agreed in the proposal, using 天津黄汤牛肉拉面, 加牛肉 and 江西兄弟套餐 as cases.
+
+---
+
+## 3.38 — Channel fees · `todo`
+
+A channel stores only names. The old data has rates (Fantuan 30%, DoorDash 30%, Uber Eats 23%,
+direct pickup 2.6%) that have nowhere to go.
+
+- Commission percentage and flat fee per channel, optionally per store, with an effective date.
+  Old orders keep the fees they were charged (rule 6). Changing one is confirm-tier
+- Storage only: margin per channel stays in Stage 4
+
+**Acceptance:** a rate change next month does not alter what is recorded for this month.
+
+---
+
 ## Stage 3 acceptance — done by the user with their own AI, not a task for Claude Code
 
 > Replaces item 3.5 (removed 2026-12-25 at the user's request). There is deliberately no
