@@ -1278,6 +1278,121 @@ allergen leaves only that row pending. Undoing one row leaves the others as they
 
 ---
 
+## 3.41 — Owner screens: agree on the layout first · `todo`
+
+Found 2026-12-27, the first time the owner opened Void with real data in it. She could not tell what
+"待处理" meant, or whether the page was meant for her or for developers. It is for her. The
+functions are right; the pages are organised around our tables instead of her questions.
+Rule 13 in `CLAUDE.md` is the standard for this item and for 3.42–3.45.
+
+- Write `plan/proposals/3.41-owner-screens.md` and one clickable HTML mock-up covering Home,
+  Needs your OK, Menu, one dish, Ingredients, Import and Settings, in Chinese, with NoodleFan's
+  real dish names and amounts, at desktop and phone width
+- For each page: the one question it answers, the main action, what is behind "details"
+- Starting point for the navigation, to be improved on: 首页 · 等你确认 · 菜单 · 原料和供应商 ·
+  订单和支出 · 导入 · 设置
+- No production code in this item. **Stop and wait for the owner's approval**
+
+**Acceptance:** the owner opens the mock-up without an explanation and can say, for each page,
+what it is for and what she would press.
+
+---
+
+## 3.42 — "Needs your OK" replaces Pending · `todo`
+
+Depends on 3.41. With 168 changes waiting there were only three decisions to make (158 prices,
+4 platform fees, 6 estimated ingredient prices), and the page showed 168 rows.
+
+- Name: 等你确认 / Needs your OK. One line says what it is: AI entered these, they take effect
+  once you confirm, leaving them does no harm
+- One card per decision, not per row: "158 个平台售价", "4 个平台抽成", "6 个估价的原料". The
+  badge in the navigation counts decisions too
+- Opening a card shows the table to check and one main button. Rule 8 stands: first prices are
+  approved from the side-by-side table; replacing a price in force, or anything on allergens,
+  is still one confirmation each, showing old → new
+- Every change appears once. Today first prices are in the table and again below it, labelled
+  "不能批量处理", which contradicts the table. The table also loads later than the list, so for a
+  moment only the contradiction is visible
+- Who, when, source, history and reject reasons go behind "详情"
+- Say why something is flagged and what to do. A free drink swap inside a combo (extra price 0)
+  is normal and must not be flagged "低于成本"; look at the whole combo's price instead
+- An estimate can be corrected on the spot: type the real price, then confirm
+
+**Acceptance:** with the real data as of 2026-12-27 the page shows 3 cards. The owner clears all
+of them without scrolling a list of single changes and without asking what a word means.
+
+---
+
+## 3.43 — Home shows what matters, once · `todo`
+
+Depends on 3.41. Home listed 32 dishes with incomplete cost, about 150 lines, nearly all of them
+the same dozen or so gaps repeated in every combo.
+
+- Group by cause: "牛油没有价格 — 影响 N 道菜", most dishes affected first, first five shown, the
+  rest behind "全部". Pressing one goes straight to where it is filled in
+- A dish with only small unknown amounts ("适量") is shown as "约 $1.49，还差 3 样", never as if
+  nothing were known, and never as a final cost
+- Recent activity in plain words, one line per action: "AI 录入了 134 个平台售价", not
+  `dish_price · create · local-ai`, and no `provenance` lines
+- Database, job queue and live connection are hidden while they work. If one fails, say what
+  the owner should do. The details live in Settings
+- Counts update live like the badge does: on 2026-12-27 the badge said 168 while Home still
+  said 164
+- `get_needed_attention` returns the same grouping, so the owner's AI and the page agree
+
+**Acceptance:** with the real data, everything that needs work fits on one screen, each cause
+listed once with the number of dishes it affects.
+
+---
+
+## 3.44 — Find things the way an owner looks for them · `todo`
+
+Depends on 3.41. "Data" opens on 17 type names (选项组, 渠道费用, 报价…), which is our schema.
+
+- Menu: dishes by menu category; opening a dish shows cost, price per channel, recipe, choices
+  and add-ons together on one page
+- Ingredients and suppliers: opening an ingredient shows its price at each supplier, which one
+  is used, and the dishes it goes into
+- One search box finds a dish, ingredient or supplier by Chinese or English name
+- Option groups, fees, conversions and the like are reached from the thing they belong to. The
+  generic browser stays, under Settings, for everything else
+
+**Acceptance:** starting from Home, the owner finds "天津黄汤牛肉拉面 on DoorDash" and "who sells 牛腩
+cheapest" in at most three presses each.
+
+---
+
+## 3.45 — Plain words everywhere · `todo`
+
+Depends on 3.41. Apply rule 13 to what 3.42–3.44 did not touch.
+
+- Import: "部分录入 285/443" reads as if something failed. Say "158 条等你确认" and link there
+- Settings: currency, time zone and language are lists to choose from, not text boxes with
+  `America/New_York` and `en`; developer details in a closed section
+- Dates and times in the display language (2026年9月25日). No time of day on a date-only value
+- A test fails when an entity key, status code or untranslated string reaches an owner page
+
+**Acceptance:** no internal key, code or English status on any owner page in Chinese, and the
+other way round in English.
+
+---
+
+## 3.46 — Start without hunting, and say when it is not started · `todo`
+
+Can be done before 3.41. After an update, Claude Desktop ran the new code against a database
+that had not been migrated yet. Several tools answered only "Something went wrong". Starting Void
+fixed it, but nothing said so, and the owner had to find `Start Void.cmd` in `C:\void`.
+
+- First start offers a desktop shortcut and "start with Windows"
+- No black window that must stay open: run it out of sight, with a clear way to stop it
+- When the database is behind the code, every AI tool says so in both languages: Void was
+  updated, start it once, then try again. The AI process never migrates by itself
+
+**Acceptance:** after a restart of the PC Void is one double-click on the desktop, or already
+running. With an un-migrated database every tool gives that message.
+
+---
+
 ## Stage 3 acceptance — done by the user with their own AI, not a task for Claude Code
 
 > Replaces item 3.5 (removed 2026-12-25 at the user's request). There is deliberately no

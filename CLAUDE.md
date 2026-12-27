@@ -188,6 +188,24 @@ Do not store delivery-platform logins. The user always authenticates themselves;
 only inside an already-authenticated session. Prefer official report exports over live
 page scraping.
 
+### 13. Every screen is for the owner, and explains itself
+
+The user is a busy restaurant owner, not a developer. UI, layout and functions must be
+intuitive without instructions:
+
+- **Conclusion and next step first.** A page answers one question and has one obvious main
+  action. Details open on demand
+- **Her words, not ours.** No table names, entity keys, status codes, actor names or system
+  health on an owner page
+- **Group by decision.** 158 prices from one sheet are one thing to check, not 158 rows. The
+  same problem is never listed twice
+- **Say what happens** when she presses, and when she does nothing. A warning says why and what
+  to do; never warn about something normal
+- **Never contradict** another part of the same page
+
+A page that needs explaining in chat is a bug. This governs how things are shown; it relaxes
+nothing in rules 8 and 9.
+
 ---
 
 ## Picking up work
