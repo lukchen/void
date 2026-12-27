@@ -312,6 +312,15 @@ select {
   color: #1a7a1a;
 }
 
+.checklist-next {
+  margin: 0 0 0.6rem;
+  font-weight: 600;
+}
+
+.checklist-item-next button {
+  font-weight: 600;
+}
+
 .nav-badge {
   display: inline-block;
   margin-left: 0.35rem;
