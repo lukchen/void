@@ -196,7 +196,7 @@ describe('item 3.26 — existing businesses pick up default catalog changes', ()
       name_en: 'soy sauce',
       base_unit: 'ml',
       allergens: ['soy', 'wheat'],
-    })) as { id: string }
+    })) as { rowId: string }
 
     // Simulate a tenant whose catalog row for `ingredient.allergens` was
     // registered before this field's type was corrected to 'array' (the
@@ -210,13 +210,13 @@ describe('item 3.26 — existing businesses pick up default catalog changes', ()
     const staleType = (await ctx.catalog.getEntityType('ingredient'))?.fields.find((f) => f.key === 'allergens')?.type
     expect(staleType).toBe('string')
 
-    await syncCatalogDefaults(db)
+    await syncCatalogDefaults(db, [businessId])
 
     const fixedType = (await ctx.catalog.getEntityType('ingredient'))?.fields.find((f) => f.key === 'allergens')?.type
     expect(fixedType).toBe('array')
 
     // The actual data was never touched by the catalog-only fix above.
-    const [row] = await db.select().from(ingredients).where(eq(ingredients.id, ingredient.id))
+    const [row] = await db.select().from(ingredients).where(eq(ingredients.id, ingredient.rowId))
     expect(row?.allergens).toEqual(['soy', 'wheat'])
   })
 
@@ -229,8 +229,8 @@ describe('item 3.26 — existing businesses pick up default catalog changes', ()
       ownerPassword: 'idempotent-password-123',
     })
 
-    await syncCatalogDefaults(db)
-    await syncCatalogDefaults(db)
+    await syncCatalogDefaults(db, [businessId])
+    await syncCatalogDefaults(db, [businessId])
 
     const catalog = new Catalog(db, businessId)
     const entityType = await catalog.getEntityType('ingredient')
@@ -257,7 +257,7 @@ describe('item 3.26 — existing businesses pick up default catalog changes', ()
       name: { zh: '租金', en: 'rent' },
     })
 
-    await syncCatalogDefaults(db)
+    await syncCatalogDefaults(db, [businessId])
 
     const entityType = await catalog.getEntityType('farmers_market_stall')
     expect(entityType?.fields.find((f) => f.key === 'rent')?.type).toBe('number')
