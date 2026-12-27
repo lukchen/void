@@ -305,9 +305,9 @@ function RecentActivitySection() {
     // Reuses the existing list_changes tool (item 3.17) rather than a
     // second near-identical endpoint — see src/index.ts's comment above
     // the /overview routes.
-    queryFn: () => listChanges(tenantId, {}),
+    queryFn: () => listChanges(tenantId),
   })
-  const rows = (query.data ?? []).slice(0, 20)
+  const rows = (query.data?.changes ?? []).slice(0, 20)
 
   return (
     <section className="overview-section">

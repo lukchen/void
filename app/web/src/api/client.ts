@@ -284,14 +284,12 @@ export interface ChangeRecordRow {
   createdAt: string
 }
 
-export async function listChanges(
-  tenantId: string,
-  filters: { status?: ChangeRecordRow['status']; entityTypeKey?: string } = {},
-): Promise<ChangeRecordRow[]> {
-  const { result } = await request<{ result: ChangeRecordRow[] }>('/tools/list_changes', {
-    method: 'POST',
+// What each id on the changes stands for (src/entities/describe.ts).
+export type ChangeLabels = Record<string, string>
+
+export async function listChanges(tenantId: string, status?: ChangeRecordRow['status']): Promise<{ changes: ChangeRecordRow[]; labels: ChangeLabels }> {
+  const { result } = await request<{ result: { changes: ChangeRecordRow[]; labels: ChangeLabels } }>(`/change-records${status ? `?status=${status}` : ''}`, {
     headers: { 'x-tenant-id': tenantId },
-    body: JSON.stringify({ status: filters.status, entity_type_key: filters.entityTypeKey, limit: 200 }),
   })
   return result
 }
@@ -376,12 +374,12 @@ export async function bulkRejectChanges(tenantId: string, ids: string[]): Promis
   return results
 }
 
-export async function getChangeHistory(tenantId: string, entityTypeKey: string, rowId: string): Promise<ChangeRecordRow[]> {
-  const { result } = await request<{ result: ChangeRecordRow[] }>(
+export async function getChangeHistory(tenantId: string, entityTypeKey: string, rowId: string): Promise<{ changes: ChangeRecordRow[]; labels: ChangeLabels }> {
+  const { result, labels } = await request<{ result: ChangeRecordRow[]; labels: ChangeLabels }>(
     `/change-records/history?entity_type_key=${encodeURIComponent(entityTypeKey)}&row_id=${encodeURIComponent(rowId)}`,
     { headers: { 'x-tenant-id': tenantId } },
   )
-  return result
+  return { changes: result, labels }
 }
 
 // Item 3.14: "browse and edit data". A field's shape, straight off the

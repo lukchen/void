@@ -7,12 +7,17 @@ import {
   getChangeHistory,
   getPriceReview,
   listChanges,
+  listEntityTypeDefs,
   rejectChange,
   undoChange,
+  type ChangeLabels,
   type ChangeRecordRow,
+  type EntityFieldDef,
 } from '../api/client.js'
+import { localized, namesFirst } from './data/shared.js'
 import { FirstPrices } from './FirstPrices.js'
 import { useBusinessStore } from '../business/BusinessStoreContext.js'
+import { changeActor, changeReason, changeValue } from '../changes.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import type { TranslationKey } from '../i18n/translations.js'
 // Rule 2: this is the same predicate the Writer itself enforces at the
@@ -26,10 +31,28 @@ function formatDate(value: string): string {
   return new Date(value).toLocaleString()
 }
 
-function patchSummary(record: ChangeRecordRow): { key: string; oldValue: unknown; newValue: unknown }[] {
-  const keys = Object.keys(record.patch)
-  return keys.map((key) => ({
+// What the catalog calls each entity type and field, in the reader's
+// language (item 3.39). Same query key as DataPage: one shared fetch.
+function useChangeWords(labels: ChangeLabels) {
+  const { t, locale } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const typesQuery = useQuery({
+    queryKey: ['catalog-entity-types', tenantId],
+    queryFn: () => listEntityTypeDefs(tenantId),
+  })
+  const typeOf = (key: string) => typesQuery.data?.find((entityType) => entityType.key === key)
+  const typeName = (key: string) => localized(typeOf(key)?.name, locale) || key
+  return { words: { labels, t, typeName }, typeOf, locale }
+}
+
+// In the catalog's own order; a key it does not know keeps its place at
+// the end.
+function patchSummary(record: ChangeRecordRow, fields: EntityFieldDef[]) {
+  const known = namesFirst(fields).filter((field) => field.key in record.patch)
+  const rest = Object.keys(record.patch).filter((key) => !known.some((field) => field.key === key))
+  return [...known.map((field) => ({ key: field.key, field })), ...rest.map((key) => ({ key, field: undefined }))].map(({ key, field }) => ({
     key,
+    field,
     oldValue: record.previousValues ? record.previousValues[key] : undefined,
     newValue: record.patch[key],
   }))
@@ -44,7 +67,8 @@ export function ChangeHistory({ entityTypeKey, rowId }: { entityTypeKey: string;
     queryKey: ['pending-changes', 'history', tenantId, entityTypeKey, rowId],
     queryFn: () => getChangeHistory(tenantId, entityTypeKey, rowId),
   })
-  const history = historyQuery.data ?? []
+  const history = historyQuery.data?.changes ?? []
+  const labels = historyQuery.data?.labels ?? {}
 
   return (
     <div className="pending-history">
@@ -54,7 +78,7 @@ export function ChangeHistory({ entityTypeKey, rowId }: { entityTypeKey: string;
           {history.map((event) => (
             <li key={event.id}>
               {formatDate(event.proposedAt)} — {t(`pending.operation.${event.operation}` as TranslationKey)} (
-              {event.status}) {event.decidedBy ? `· ${event.decidedBy}` : ''}
+              {t(`pending.status.${event.status}` as TranslationKey)}) {event.decidedBy ? `· ${changeActor(event.decidedBy, { labels, t })}` : ''}
             </li>
           ))}
         </ul>
@@ -65,15 +89,20 @@ export function ChangeHistory({ entityTypeKey, rowId }: { entityTypeKey: string;
 
 function ChangeRow({
   record,
+  labels,
   selected,
   onToggleSelect,
 }: {
   record: ChangeRecordRow
+  labels: ChangeLabels
   selected: boolean
   onToggleSelect: () => void
 }) {
   const { t } = useLocale()
   const { tenantId } = useBusinessStore()
+  const { words, typeOf, locale } = useChangeWords(labels)
+  const typeName = words.typeName(record.entityTypeKey)
+  const rowName = labels[record.rowId]
   const queryClient = useQueryClient()
   const [showHistory, setShowHistory] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -113,31 +142,33 @@ function ChangeRow({
       <tr>
         <td>
           {record.status === 'pending' && !individualOnly && (
-            <input type="checkbox" checked={selected} onChange={onToggleSelect} aria-label={record.entityTypeKey} />
+            <input type="checkbox" checked={selected} onChange={onToggleSelect} aria-label={rowName ? `${typeName} ${rowName}` : typeName} />
           )}
         </td>
         <td>
-          {record.entityTypeKey}
+          {typeName}
+          <div className="pending-operation">{t(`pending.operation.${record.operation}` as TranslationKey)}</div>
           {individualOnly && record.status === 'pending' && (
             <div className="pending-individual-note">{t('pending.individualOnly')}</div>
           )}
         </td>
         <td>
+          {rowName && <div className="pending-row-name">{rowName}</div>}
           <div className="pending-patch">
-            {patchSummary(record).map(({ key, oldValue, newValue }) => (
+            {patchSummary(record, typeOf(record.entityTypeKey)?.fields ?? []).map(({ key, field, oldValue, newValue }) => (
               <div key={key}>
-                <strong>{key}</strong>:{' '}
-                {oldValue !== undefined && <span className="pending-patch-old">{JSON.stringify(oldValue)}</span>}{' '}
+                <strong>{localized(field?.name, locale) || key}</strong>:{' '}
+                {oldValue !== undefined && <span className="pending-patch-old">{changeValue(oldValue, field, words)}</span>}{' '}
                 {oldValue !== undefined && '→ '}
-                {JSON.stringify(newValue)}
+                {changeValue(newValue, field, words)}
               </div>
             ))}
             {record.riskReasons && record.riskReasons.length > 0 && (
-              <div className="pending-reason">{record.riskReasons.join(', ')}</div>
+              <div className="pending-reason">{record.riskReasons.map((reason) => changeReason(reason, t)).join(' · ')}</div>
             )}
           </div>
         </td>
-        <td>{record.proposedBy}</td>
+        <td>{changeActor(record.proposedBy, words)}</td>
         <td>{formatDate(record.proposedAt)}</td>
         <td>
           {record.status === 'pending' && (
@@ -184,7 +215,7 @@ export function PendingPage() {
 
   const changesQuery = useQuery({
     queryKey: ['pending-changes', tenantId, status],
-    queryFn: () => listChanges(tenantId, { status }),
+    queryFn: () => listChanges(tenantId, status),
   })
   const reviewQuery = useQuery({
     queryKey: ['pending-changes', 'first-prices', tenantId],
@@ -194,7 +225,7 @@ export function PendingPage() {
   const review = status === 'pending' ? reviewQuery.data : undefined
   // Shown once: in the price table, not again below it.
   const inReview = new Set(review?.rows.flatMap((row) => row.cells.map((cell) => cell.changeId)))
-  const changes = (changesQuery.data ?? []).filter((record) => !inReview.has(record.id))
+  const changes = (changesQuery.data?.changes ?? []).filter((record) => !inReview.has(record.id))
 
   const toggleSelect = (id: string) => {
     setSelected((prev) => {
@@ -283,6 +314,7 @@ export function PendingPage() {
               <ChangeRow
                 key={record.id}
                 record={record}
+                labels={changesQuery.data?.labels ?? {}}
                 selected={selected.has(record.id)}
                 onToggleSelect={() => toggleSelect(record.id)}
               />

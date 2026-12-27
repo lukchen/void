@@ -66,6 +66,8 @@ import {
 } from './import/service.js'
 import { getDataSummary, getNeededAttention, getSystemStatus } from './overview/service.js'
 import { Provenance } from './provenance/service.js'
+import { listChangeRecords } from './tools/changes.js'
+import { describeChanges } from './entities/describe.js'
 import { coerceFieldTypes, executeTool, isPostgresError, omitBinaryFields, withRefNames, ToolError, toToolError } from './tools/execute.js'
 import { generateToolDefinitions } from './tools/generate.js'
 import { executeBatchCreate } from './tools/batch.js'
@@ -669,6 +671,29 @@ app.post('/change-records/bulk-reject', async (c) => {
   return c.json({ results })
 })
 
+// The Pending page's list (item 3.39): the changes, and a name for every
+// id on them. A file's bytes stay out of it.
+app.get('/change-records', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const catalog = new Catalog(db, actor.tenantId)
+  try {
+    const { records, labels } = await listChangeRecords({ db, tenantId: actor.tenantId, catalog }, { status: c.req.query('status'), limit: 200 })
+    const changes = records.map(({ patch, ...record }) => ({
+      ...record,
+      patch: record.entityTypeKey === 'raw_file' ? { ...(patch as Record<string, unknown>), content: null } : patch,
+    }))
+    return c.json({ result: { changes, labels: Object.fromEntries(labels) } })
+  } catch (error) {
+    if (error instanceof ToolError) return c.json({ error: error.message }, 400)
+    throw error
+  }
+})
+
 // Item 3.13: "history per record and overall" — read-only, any signed-in
 // member (not owner-gated like deciding one is) can see what happened to
 // a row over time.
@@ -686,7 +711,8 @@ app.get('/change-records/history', async (c) => {
   }
   const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
   const records = await writer.history(entityTypeKey, rowId)
-  return c.json({ result: records })
+  const labels = await describeChanges(db, actor.tenantId, new Catalog(db, actor.tenantId), records)
+  return c.json({ result: records, labels: Object.fromEntries(labels) })
 })
 
 // Item 3.14: "lists and forms are generated from the catalog, so a newly

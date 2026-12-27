@@ -1246,6 +1246,20 @@ direct pickup 2.6%) that have nowhere to go.
 
 ---
 
+## 3.39 — The Pending page shows names, not ids · `in review`
+
+Whoever confirms a change could not see what it was about: references were raw ids, types and
+fields were catalog keys, reasons were internal codes. Requested by the owner 2026-12-27.
+
+- Every entity type and field by its catalog name, in the reader's language
+- Every id by what it stands for: the row itself, old and new references, ids inside
+  definitions, who proposed or decided it — including rows that are themselves still waiting
+
+**Acceptance:** no id and no internal code on the page, for any entity type; a price change on a
+quote says which ingredient and supplier it is.
+
+---
+
 ## Stage 3 acceptance — done by the user with their own AI, not a task for Claude Code
 
 > Replaces item 3.5 (removed 2026-12-25 at the user's request). There is deliberately no
@@ -1393,10 +1407,8 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   happens to, so the generic form shows them shuffled (来源 first, 中文名称 last), and the order can
   change after a sync. Found while adding eight quote fields in item 3.35. The list now puts
   names first, but a real fix needs a `position` column on `catalog_fields`.
-- The Pending page shows a change's references as raw ids and its type as a catalog key: a new
-  channel fee reads `channel_id: "ba53d2be-…"`, `channel_fee`, so whoever confirms it cannot see
-  which channel it is for. It should show names (`withRefNames` already resolves them for rows)
-  and catalog labels. Found while checking 3.38 in the browser; affects every entity type.
+- The Overview page's recent activity still shows catalog keys (`quote · create · local-ai`) rather
+  than names. `GET /change-records` now returns the names (3.39); only that list has to use them.
 - A date-only value in a date field other than `effective_at` (e.g. `quote.quoted_at`) is still
   read as midnight UTC, which shows as the evening before in Boston. 3.38 fixed `effective_at`,
   where it decides which orders a price or fee applies to; the rest needs a look at existing rows.

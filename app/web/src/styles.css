@@ -339,6 +339,16 @@ select {
   margin-bottom: 0.75rem;
 }
 
+.pending-row-name {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.pending-operation {
+  font-size: 0.8rem;
+  color: #666;
+}
+
 .pending-patch {
   font-size: 0.85rem;
   display: flex;
