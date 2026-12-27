@@ -12,14 +12,22 @@ product code — see root `CLAUDE.md` for the repo layout and engineering rules)
 
 ```bash
 npm install
-npm test          # unit tests; brings up Postgres + migrates itself
+npm test          # unit tests; brings up Postgres + migrates its OWN database, never the real one
 npm run seed       # idempotent NoodleFan fixture data for tenant 11111111-1111-1111-1111-111111111111
 npm run dev        # Hono server on :3000; brings up Postgres + migrates itself
 ```
 
-`npm run dev` and `npm test` both run `scripts/ensure-db.mjs` first (via the `predev`/
-`pretest` → `premigrate` hooks). It tries, in order, and is idempotent/fast once
-something's already up:
+`npm test` never touches `DATABASE_URL` — it runs against `TEST_DATABASE_URL` (same
+Postgres server, a separate database, `void_test` by default) instead, via the
+`pretest` → `migrate:test` → `premigrate:test` hook chain. `src/env.ts` refuses to even
+start if the two are ever set to the same database. See `plan/history.md` 2026-12-27
+(item 3.27) if you need the detail.
+
+`npm run dev` and `npm test` both bring their own database up first (`scripts/ensure-db.mjs`
+for the Postgres *server*, via the `predev`/`premigrate`/`premigrate:test` hooks — `npm
+test` additionally runs `scripts/ensure-test-db.mjs` to create `void_test` itself, since
+Postgres' own `POSTGRES_DB` only auto-creates the main database). Bringing the server up
+tries, in order, and is idempotent/fast once something's already up:
 
 1. Connect directly to `DATABASE_URL` (from `.env`, created from `.env.example` on
    `npm install` if missing) — if that already works, do nothing.
@@ -69,7 +77,7 @@ wsl --install -d Ubuntu-24.04 --no-launch
 wsl -d Ubuntu-24.04 -u root -- bash -c "printf '[boot]\nsystemd=true\n' > /etc/wsl.conf"
 wsl --shutdown
 wsl -d Ubuntu-24.04 -u root -- bash -c "apt-get update -qq && apt-get install -y -qq postgresql postgresql-contrib postgresql-16-pgvector"
-wsl -d Ubuntu-24.04 -u root -- bash -c "systemctl enable postgresql; systemctl start postgresql; su postgres -c \"psql -c \\\"ALTER USER postgres WITH PASSWORD 'postgres';\\\"\"; su postgres -c 'psql -c \"CREATE DATABASE void;\"'; su postgres -c 'psql -d void -c \"CREATE EXTENSION IF NOT EXISTS vector;\"'"
+wsl -d Ubuntu-24.04 -u root -- bash -c "systemctl enable postgresql; systemctl start postgresql; su postgres -c \"psql -c \\\"ALTER USER postgres WITH PASSWORD 'postgres';\\\"\"; su postgres -c 'psql -c \"CREATE DATABASE void;\"'; su postgres -c 'psql -d void -c \"CREATE EXTENSION IF NOT EXISTS vector;\"'; su postgres -c 'psql -c \"CREATE DATABASE void_test;\"'; su postgres -c 'psql -d void_test -c \"CREATE EXTENSION IF NOT EXISTS vector;\"'"
 ```
 
 Why each piece matters, if something needs debugging:

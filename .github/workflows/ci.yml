@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/void
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/void_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

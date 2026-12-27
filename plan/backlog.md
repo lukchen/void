@@ -1031,12 +1031,48 @@ business's own custom entity type survives unchanged.
 
 ---
 
+## 3.27 — Tests get their own database, never the real one · `done`
+
+Found by the user: an automated test run and `npm run dev` resolved the same `DATABASE_URL`
+— tests freely created and left behind thousands of businesses (4756 found in the real `void`
+database) in exactly the database the user's own real NoodleFan data lives in. No separate
+test database ever existed; `npm test`'s `pretest` hook ran `npm run migrate` against the
+same database `npm run dev` serves.
+
+- New `TEST_DATABASE_URL` (`.env`/`.env.example`), a separate database on the same Postgres
+  server (`void_test` by default)
+- `src/env.ts` refuses to start at all — for `npm run dev` too, not just tests — if
+  `TEST_DATABASE_URL` is ever set to the same database as `DATABASE_URL`; under Vitest
+  (`process.env.VITEST`), the effective `DATABASE_URL` it exports is silently
+  `TEST_DATABASE_URL` instead, so every existing test file needs no code change
+  to pick this up — src/db/client.ts and everything built on it already goes through
+  `env.DATABASE_URL`
+- `scripts/ensure-test-db.mjs` creates `void_test` if it doesn't exist yet (Postgres' own
+  `POSTGRES_DB` only auto-creates the main database); `scripts/migrate-test-db.ts` migrates
+  it. `pretest` now runs these instead of migrating the real database
+- CI (`.github/workflows/ci.yml`) sets `TEST_DATABASE_URL` alongside `DATABASE_URL`
+
+**Acceptance:** `npm test`'s own tests confirm the effective `DATABASE_URL` under Vitest is
+`TEST_DATABASE_URL`, and that starting with the two set equal throws immediately. Running
+the full suite leaves the real database's row counts exactly unchanged (checked directly:
+4756 businesses before and after) while the test database gains the test-created rows.
+
+One pre-existing flakiness this surfaced, not introduced by it: `tests/local-ai-settings.test.ts`
+depends on being the *only* "real owner" (`resolveLocalModeUser`, src/auth/local-owner.ts) in
+whatever database it runs against — true by sheer numbers in the old, 4756-business database,
+not guaranteed in a smaller one when other test files' leftover owners happen to total exactly
+one at the moment it runs. Logged below under Unsorted rather than fixed here — it's a test
+hygiene gap across many files, not something this item's scope covers, and it was already
+there, merely invisible.
+
+---
+
 ## Stage 3 acceptance — done by the user with their own AI, not a task for Claude Code
 
 > Replaces item 3.5 (removed 2026-12-25 at the user's request). There is deliberately no
 > status here: "next" must never pick this up.
 
-Once 3.6–3.26 are done, **the owner feeds NoodleFan's real kitchen data in through their own
+Once 3.6–3.27 are done, **the owner feeds NoodleFan's real kitchen data in through their own
 AI**, connected as in 3.17: suppliers, ingredients, quotes, recipes, dishes
 and prices, channels, orders and expenses. They watch it arrive, correct it and approve it in
 the UI. The session implementing this backlog does not enter, invent or seed real data.
@@ -1162,3 +1198,18 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   verified instead with order lines inserted by hand, then removed). Sits next to the
   already-logged missing-unit-conversions gap above — picking realistic line items for the
   two fixture dishes is a data decision, not fixed here.
+- `tests/local-ai-settings.test.ts`'s "status starts out not connected" test (item 3.19)
+  intermittently gets a 403 instead of 200 during a full `npm test` run, though it always
+  passes alone. Cause: `resolveLocalModeUser` (src/auth/local-owner.ts) falls back to the
+  sentinel local-owner account only when *zero or two-or-more* distinct "real" owners exist
+  anywhere in the database; many other test files (`business.test.ts` and others) create real
+  owners via `initialiseBusiness` and never clean them up, so whenever the running total
+  across every file happens to be exactly one at the moment this test fires, it resolves to
+  some unrelated test's owner instead of the sentinel, and that owner has no membership on
+  this test's brand-new tenant. Found while verifying item 3.27 (tests/real-database
+  isolation) — before that item, the real database's 4756 accumulated businesses made
+  "exactly one real owner" astronomically unlikely, which accidentally hid this; the much
+  smaller `void_test` makes it a real, if still occasional, failure. Correct for production
+  (a real local install has at most one real owner by construction) — this is test hygiene,
+  not fixed here since cleaning it up properly means auditing every test file that creates a
+  real owner and never removes it, not a one-line change to 3.19 or 3.27.
