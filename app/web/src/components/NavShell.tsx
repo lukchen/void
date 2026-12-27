@@ -28,9 +28,9 @@ export function NavShell({ children }: { children: ReactNode }) {
   // (useLiveUpdates.ts's change_record mapping) refreshes both together.
   const pendingCountQuery = useQuery({
     queryKey: ['pending-changes', tenantId, 'pending'],
-    queryFn: () => listChanges(tenantId, { status: 'pending' }),
+    queryFn: () => listChanges(tenantId, 'pending'),
   })
-  const pendingCount = pendingCountQuery.data?.length ?? 0
+  const pendingCount = pendingCountQuery.data?.changes.length ?? 0
 
   return (
     <div className="shell">
