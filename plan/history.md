@@ -12,8 +12,71 @@
 | `plan/history.md` | **生效** —— 本文件 |
 | `CLAUDE.md` | **生效** —— 2026-12-23 按 v1.3 重写；同日追加「Claude 自己合并 PR」规则；2026-12-24 记下 AI 工具协议形式的决定 |
 | `plan/backlog.md` | **生效** —— 2026-12-23 按新阶段 1（数据底座）重写；2026-12-25 加上 Stage 2（积木引擎）的条目，同日 2.1-2.9 全部合并，Stage 2 完成；同日加上 Stage 3（低摩擦录入）的条目（3.1-3.5）；同日 1.7（向量索引与实体归一，OpenAI embeddings）做完合并，3.3 解除阻塞；同日 3.1-3.4 全部做完合并（raw_file/provenance 接回 Writer；batch_create 批量录入工具；resolve_entity/index_entity 把 1.7 暴露成工具；低置信度可以把写操作推去 pending）——用户指示不用逐条确认，直接把 Stage 3 剩下的做完；3.5（粉面王真实数据录入）确认机制已通但卡在真实数据，留 todo，原因见下方条目；同日加入 3.6–3.17（基础界面与多门店），并删除 3.5，改由用户用自带的 AI 喂入真实数据，作为阶段验收；同日 3.6（商户/门店/用户模型与初始化）做完合并（`063b9b3`）；同日 3.7（订单明细与各渠道售价）做完合并（`76ccb98`）；2026-12-26 3.8（每张核心表都有 provenance）做完合并（`96e038d`），3.9（登录与权限）做完合并（`ed867e3`），3.17（AI 接入：接自己的 AI）做完合并（`f4aef2d`），3.10（Web 界面骨架）做完合并（`d72fbee`），3.11（商户/门店/成员管理）做完合并（`b16ed99`），3.12（实时更新）做完合并（`bf094b9`），3.13（待处理队列、历史与撤销）做完合并（`7e31c74`），3.14（浏览与编辑数据）做完合并（`690aa7e`），3.15（总览页）做完合并（`3c54f0f`），3.16（导入页）做完合并（`fa0af3c`），3.18（本机建店与启动脚本）做完合并（`bf59fde`），3.19（本机接入 AI 免令牌）做完合并（`34aec72`），3.20（单位换算与出成率）做完合并（`3f54cfd`），
-3.21（把照片和文件交给 AI）做完合并（`9656523`） |
+3.21（把照片和文件交给 AI）做完合并（`9656523`）；3.22（AI 和人都能看懂的错误）做完，等合并 |
 | `plan/features.md` | 生效 —— 功能想法清单，不分阶段 |
+
+---
+
+## 2026-12-26 — 3.22：AI 和人都能看懂的错误
+
+**改了什么**：之前任何写入工具（`create_<entity>`/`update_<entity>`/`batch_create`）都不检查
+`patch` 里的字段是否真的在目录里登记过、类型对不对，直接扔给 Writer/Drizzle/Postgres——出了
+问题就是原样把底层报错抛出来：`"source" is not a column of this entity type"`（未知字段名，
+`writer/registry.ts` 的 `toColumnValues` 抛的裸 `Error`）、`value.map is not a function`
+（`allergens` 目录里登记成 `type: 'string'`，但真实列是 Postgres `text[]`，工具 schema 让 AI
+传字符串，Drizzle 的数组列序列化器拿到字符串去调 `.map` 直接崩）、以及裸的数据库 constraint
+名字。
+
+新增 `src/tools/validate.ts` 的 `validatePatchAgainstCatalog`：在 `create`/`update`（以及
+`batch_create` 每一行）写入之前，对照目录登记的字段逐个检查——未知字段名报错且列出所有合法
+字段名；每种目录字段类型（`string`/`number`/`boolean`/`date`/`ref`/`binary`/`array`）对应一条
+清楚说明"应该是什么样"的消息。`number` 类型的检查刻意要求十进制字符串（如 `"3.00"`），不接受
+JS 浮点数——这不只是形状检查，是规则 1（"金额和重量永远是 numeric，绝不是 float"）在工具边界
+上的直接体现：现有代码库里所有金额/数量字段本来就全部传字符串，这里只是把隐含约定变成显式报错。
+不检查"必填字段缺失"——目录的 `required` 表示数据库列 NOT NULL，不等于"调用方必须传"：好几个
+必填列（比如 `raw_file.received_at`）有数据库默认值，真缺了默认值的必填列最终还是会在数据库层
+报 `23502`，被下面这层翻译接住。
+
+`schemas.ts` 的 `fieldType` 枚举新增 `'array'`（一列文本值，对应真实的 Postgres `text[]`
+列）——和 `'json'`（无约束的 jsonb，view/trigger 自己定义形状，比如 `view.fields` 本身就是个
+数组，不该被当成"必须是对象"）区分开。`catalog_fields.type` 在数据库里是不带 CHECK 约束的裸
+`text` 列，所以加这个新类型不需要迁移。`core-entities.ts` 的 `ingredient.allergens` 从
+`type: 'string'` 改成 `type: 'array'`；`tools/generate.ts` 的 `jsonSchemaType` 给 `'array'`
+生成 `{type: 'array', items: {type: 'string'}}`，同时把 `'number'` 对外的 JSON schema 类型从
+`{type: 'number'}` 改成 `{type: 'string'}`——工具定义本身如实说明"这是十进制字符串"，比事后
+报错更早地堵住 AI 发错形状的路。
+
+`src/tools/execute.ts` 新增 `toToolError`：`executeTool` 现在整体包一层 try/catch，把任何逃出
+来的错误都转成 `ToolError` 再抛出——调用方（HTTP 的 `POST /tools/:name`、MCP 的
+`CallToolRequestSchema` 处理器）本来就已经在用 `instanceof ToolError` 判断该不该把消息原样返回
+给调用者，这一层改动不用碰那两处代码，直接让这个判断在所有情况下都成立。转换规则：已经是
+`ToolError` 的直接放行；带 5 位 SQLSTATE `code` 的真实 Postgres 错误，先按 constraint 名字查一张
+`CONSTRAINT_MESSAGES` 映射表（目前覆盖 backlog 点名的两个——`orders_store_channel_
+platform_order_id_unique` → "这个订单已经导入过了"，`recipe_lines_exactly_one_reference` →
+"配方行需要恰好一个原料或子配方"——以及另外几个已知约束），查不到就按 SQLSTATE 代码给一句通用
+但安全的话（`23505`/`23503`/`23514`/`23502`）；这个库里每个自定义错误类（`WriterError`、
+`CostAggregationError` 等）都在构造函数里设了自己的 `.name`，消息本来就是写给调用方看的，原样
+放行；只有 `.name` 是内建 JS 错误名（`Error`/`TypeError`/...）或完全未知的东西，才落到最保险的
+通用兜底文案，同时在服务端 `console.error` 记一笔方便调试。`batch_create` 的逐行 catch 块也换成
+同一个 `toToolError`，不再自己拼 `error.message`——原来那行同样会把裸错误文本泄出去。
+
+新增 `tests/tool-errors.test.ts`：覆盖未知字段名（报字段名+列出合法字段）、`allergens` 传成
+字符串被拒绝、传成数组成功、数组里混进非字符串元素被拒绝、金额字段传浮点数被拒绝、`ref` 字段
+类型检查、`update` 只校验实际传的字段、两个具名 constraint 的翻译、以及"没有任何裸 Postgres
+错误/TypeError/堆栈文本泄漏出来"——这几条分别在直接调用 `executeTool`、HTTP
+（`POST /tools/create_ingredient`、重复下单订单）、MCP（`create_ingredient` 未知字段/坏
+`allergens`）三层各验证一遍，对应 backlog 原文"分别在两种接口上测过"。
+
+**为什么**：backlog 原文点名的三个真实报错，根因各不相同（一个是目录和真实列类型不一致、一个
+是完全没有字段校验、一个是没有错误翻译层），所以修法也分三块，但共享同一条原则——规则 8/9 要求
+AI 的每次写入都可追溯、可审计，一个调用方看不懂的报错等于逼人去猜，猜错了就是脏数据或者干脆
+放弃用这套工具。
+
+**推翻 / 取代**：无。`tests/provenance.test.ts` 里两处原来断言 `update_raw_file`/
+`update_provenance` 抛出 `WriterError` 实例的测试，改成断言 `ToolError`（消息不变）——这是本条
+目特意要的行为变化：`executeTool` 现在保证只抛 `ToolError`，不是测试写错。
+
+**影响**：`plan/backlog.md` 3.22 → `in review`（合并后补上提交哈希，标 `done`）。
 
 ---
 

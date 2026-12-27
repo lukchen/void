@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { importRunRows, importRuns } from '../db/import-schema.js'
 import { rawFiles } from '../db/schema.js'
 import { notifyChange } from '../events/notify.js'
-import { Writer, WriterError } from '../writer/service.js'
+import { Writer } from '../writer/service.js'
 import { writeRegistry } from '../writer/registry.js'
 import {
   attachProvenance,
@@ -11,10 +11,12 @@ import {
   extractConfidenceSignal,
   extractIdempotencySignal,
   extractProvenanceSignal,
+  toToolError,
 } from './execute.js'
 import type { ToolContext } from './execute.js'
 import type { ToolDefinition } from './generate.js'
 import { ToolError } from './execute.js'
+import { validatePatchAgainstCatalog } from './validate.js'
 
 // Item 3.2: the actual low-friction ingestion mechanism. One fixed tool,
 // not generated per entity type — a batch of rows is the same shape
@@ -116,6 +118,11 @@ export async function executeBatchCreate(ctx: ToolContext, input: Record<string,
       // connection partway through a batch shouldn't force resubmitting
       // the whole thing to risk duplicating the rows that did land.
       const { rest, idempotencyKey } = extractIdempotencySignal(afterProvenance)
+      // Item 3.22: same catalog validation a single create_<entity> call
+      // gets — one bad row (an unknown field, a float where a decimal
+      // string belongs) fails just that row with a message naming the
+      // fix, not the other 49 in the batch.
+      validatePatchAgainstCatalog(entityType, rest)
       const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), {
         rawFileId: parsed.raw_file_id,
         locator: `row ${index + 1}`,
@@ -133,8 +140,10 @@ export async function executeBatchCreate(ctx: ToolContext, input: Record<string,
       })
       results.push({ index, status: record.status as 'approved' | 'pending', rowId: record.rowId })
     } catch (error) {
-      const message = error instanceof WriterError || error instanceof Error ? error.message : String(error)
-      results.push({ index, status: 'error', error: message })
+      // Item 3.22: same translation executeTool's wrapper applies to a
+      // single create_<entity> call — a raw constraint name or JS error
+      // text must not reach the caller here either, per row.
+      results.push({ index, status: 'error', error: toToolError(error).message })
     }
   }
 

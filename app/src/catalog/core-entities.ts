@@ -41,7 +41,7 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   await catalog.addField({
     entityTypeKey: 'ingredient',
     key: 'allergens',
-    type: 'string',
+    type: 'array',
     riskTier: 'confirm',
     name: { zh: '过敏原', en: 'allergens' },
   })
