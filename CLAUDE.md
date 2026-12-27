@@ -202,6 +202,10 @@ intuitive without instructions:
 - **Say what happens** when she presses, and when she does nothing. A warning says why and what
   to do; never warn about something normal
 - **Never contradict** another part of the same page
+- **Simple, and easy to use.** Few blocks, no decoration, nothing shown that has no data yet.
+  What is there must work well: fill in and fix things in place, see that it was saved, undo it
+- **Use the width.** On a wide screen related blocks sit side by side; no long single column
+  beside empty space. On a phone they stack, most urgent first, with no sideways scrolling
 
 A page that needs explaining in chat is a bug. This governs how things are shown; it relaxes
 nothing in rules 8 and 9.

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Void 首页样稿</title>
+<style>
+:root{--ink:#1b1b1a;--mute:#6b6a66;--line:#e4e2dd;--bg:#f6f5f2;--card:#fff;--red:#a8071a;--redbg:#fdf1f1;--amber:#8a5a00;--amberbg:#fff5dd;--green:#1f6b3a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Microsoft YaHei UI","PingFang SC","Noto Sans SC","Noto Sans CJK SC",system-ui,sans-serif}
+button{font:inherit;cursor:pointer}
+header{background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:4px;padding:10px 24px;flex-wrap:wrap}
+header b{font-size:17px;margin-right:14px}nav{display:flex;gap:2px;flex-wrap:wrap}nav a{padding:6px 12px;border-radius:7px;color:var(--ink);text-decoration:none;white-space:nowrap}nav a.on{background:var(--ink);color:#fff}
+.dot{background:var(--red);color:#fff;border-radius:9px;font-size:12px;padding:1px 7px;margin-left:5px}
+.search{margin-left:auto;flex:0 1 280px;min-width:180px;font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:7px;background:var(--bg)}
+main{padding:18px 24px 28px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;min-width:0}
+h2{font-size:17px;margin:0}.sub{color:var(--mute);font-size:13px;margin:1px 0 8px}
+.ok{grid-column:span 12;background:none;border:0;padding:0}.ok .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:13px 18px;display:flex;align-items:center;gap:14px}
+.card strong{display:block;font-size:16px}.card span{color:var(--mute);font-size:13px}.card button{margin-left:auto;white-space:nowrap}
+.btn{background:var(--ink);color:#fff;border:0;border-radius:7px;padding:7px 14px}.btn2{background:#fff;color:var(--ink);border:1px solid #c9c6bf;border-radius:7px;padding:4px 12px;white-space:nowrap}
+.dishes{grid-column:span 7}.gaps{grid-column:span 5}
+table{width:100%;border-collapse:collapse}th{font-weight:400;font-size:13px;color:var(--mute);text-align:left;padding:3px 8px 5px 0}td{border-top:1px solid var(--line);padding:9px 8px 9px 0}
+.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}th.n{padding-right:22px}td.n{padding-right:22px}
+.tag{font-size:13px;padding:1px 8px;border-radius:6px;white-space:nowrap}.warn{background:var(--amberbg);color:var(--amber)}.bad{background:var(--redbg);color:var(--red)}.good{color:var(--green);padding-left:0}
+ul{list-style:none;margin:0;padding:0}.gaps li{border-top:1px solid var(--line);padding:7px 0;display:flex;align-items:center;gap:12px}.gaps li div{flex:1;min-width:0}.gaps small{display:block;color:var(--mute);font-size:13px}
+@media(max-width:1000px){.dishes,.gaps{grid-column:span 12}.gaps{order:1}.ok{order:0}.dishes{order:2}}
+@media(max-width:700px){main{padding:14px;gap:12px}header{padding:10px 14px}.search{flex-basis:100%;margin:6px 0 0}nav{flex-wrap:nowrap;overflow-x:auto;width:100%}.ok .cards{grid-template-columns:1fr;gap:10px}td.n,th.n{padding-right:10px}}
+.gaps li{flex-wrap:wrap}form{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:4px 0 6px}form input{font:inherit;width:84px;padding:5px 8px;border:1px solid #a9a69f;border-radius:7px;margin:0 5px}
+.dishes tbody tr{cursor:pointer}.dishes tbody tr:hover{background:var(--bg)}.dishes td:first-child{text-decoration:underline;text-decoration-color:#c9c6bf;text-underline-offset:4px}:focus-visible{outline:2px solid var(--red);outline-offset:2px}.done{color:var(--green);font-size:14px;white-space:nowrap}
+</style></head><body>
+<header><b>Noodlefan</b><nav><a class="on">首页</a><a>等你确认<span class="dot">3</span></a><a>菜单</a><a>原料</a><a>导入</a><a>设置</a></nav><input class="search" placeholder="搜菜名、原料、供应商" aria-label="搜索"></header>
+<main>
+<section class="ok"><h2>等你确认</h2><p class="sub">AI 录入了这些，你确认后才生效。先不管也没关系。</p>
+<div class="cards">
+<div class="card"><div><strong>158 个售价和加价</strong><span>4 个外卖平台，加上加料</span></div><button class="btn">核对</button></div>
+<div class="card"><div><strong>6 种原料的估价</strong><span>小米辣、大葱、白芷等，来自旧表</span></div><button class="btn">核对</button></div>
+<div class="card"><div><strong>4 个渠道的抽成</strong><span>来自 7 月的文档，可能过时</span></div><button class="btn">核对</button></div>
+</div></section>
+<section class="dishes"><h2>每道菜的成本</h2><p class="sub">一份的原料成本，对比自取售价</p>
+<table><thead><tr><th>菜</th><th class="n">售价</th><th class="n">成本</th><th>准不准</th></tr></thead><tbody>
+<tr><td>天津羊杂汤（含烧饼）</td><td class="n">$23.99</td><td class="n">$9.99</td><td><span class="tag good">完整</span></td></tr>
+<tr><td>天津黄汤牛肉拉面</td><td class="n">$17.99</td><td class="n">至少 $3.68</td><td><span class="tag warn">还差 3 样</span></td></tr>
+<tr><td>江西香辣牛肉泡粉</td><td class="n">$17.99</td><td class="n">至少 $3.38</td><td><span class="tag warn">还差 8 样</span></td></tr>
+<tr><td>台式牛肉面</td><td class="n">$17.99</td><td class="n">至少 $2.71</td><td><span class="tag warn">还差 4 样</span></td></tr>
+<tr><td>台北夜市卤肉饭</td><td class="n">$15.99</td><td class="n">至少 $2.00</td><td><span class="tag warn">还差 1 样</span></td></tr>
+<tr><td>招牌江西炒粉</td><td class="n">$15.99</td><td class="n">至少 $1.71</td><td><span class="tag warn">还差 1 样</span></td></tr>
+<tr><td>江西三鲜脊骨泡粉</td><td class="n">$13.99</td><td class="n">至少 $1.49</td><td><span class="tag warn">还差 3 样</span></td></tr>
+<tr><td>兰州牛肉拉面</td><td class="n">$17.99</td><td class="n">不知道</td><td><span class="tag bad">没有配方</span></td></tr>
+</tbody></table></section>
+<section class="gaps"><h2>补上这些，成本才准</h2><p class="sub">影响菜最多的排在前面，套餐也算在内</p>
+<ul>
+<li data-f="牛油:$:每磅"><div>牛油多少钱一磅？<small>影响 12 道菜</small></div><button class="btn2">填价格</button></li>
+<li data-f="洋葱::克/锅|冬菜::克/锅"><div>泡粉骨汤里放多少洋葱、冬菜？<small>影响 12 道菜，配方写的是“适量”</small></div><button class="btn2">填用量</button></li>
+<li data-f="猪油::克/碗"><div>泡粉每碗放多少猪油？<small>影响 12 道菜，配方写的是“适量”</small></div><button class="btn2">填用量</button></li>
+<li data-f="姜::克/锅|干辣椒::克/锅|豆瓣酱::克/锅|火锅底料::克/锅"><div>香辣牛肉浇头里的 4 样调料放多少？<small>影响 8 道菜：姜、干辣椒、豆瓣酱、火锅底料</small></div><button class="btn2">填用量</button></li>
+<li><div>兰州牛肉拉面怎么做？<small>影响 4 道菜，还没有配方</small></div><button class="btn2">加配方</button></li>
+<li data-f="火腿肠:$:每根|瓶装水:$:每瓶"><div>火腿肠、瓶装水多少钱？<small>影响 3 道菜</small></div><button class="btn2">填价格</button></li>
+</ul></section>
+</main><script>
+document.querySelectorAll('.gaps li[data-f]').forEach(li=>{const b=li.querySelector('button');b.onclick=()=>{
+ const f=document.createElement('form');f.innerHTML=li.dataset.f.split('|').map(x=>{const[n,p,u]=x.split(':');return `<label>${n} ${p}<input inputmode="decimal" aria-label="${n}">${u}</label>`}).join('')+'<button class="btn">保存</button><button type="button" class="btn2">取消</button>';
+ b.hidden=true;li.append(f);f.querySelector('input').focus();
+ f.querySelector('[type=button]').onclick=()=>{f.remove();b.hidden=false;b.focus()};
+ f.onsubmit=e=>{e.preventDefault();if(![...f.querySelectorAll('input')].some(i=>i.value.trim()))return f.querySelector('input').focus();f.remove();const d=document.createElement('span');d.className='done';d.innerHTML='已保存 <button class="btn2">撤销</button>';li.append(d);d.querySelector('button').onclick=()=>{d.remove();b.hidden=false}}}})
+</script></body></html>

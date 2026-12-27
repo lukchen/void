@@ -1285,12 +1285,15 @@ Found 2026-12-27, the first time the owner opened Void with real data in it. She
 functions are right; the pages are organised around our tables instead of her questions.
 Rule 13 in `CLAUDE.md` is the standard for this item and for 3.42–3.45.
 
-- Write `plan/proposals/3.41-owner-screens.md` and one clickable HTML mock-up covering Home,
-  Needs your OK, Menu, one dish, Ingredients, Import and Settings, in Chinese, with NoodleFan's
-  real dish names and amounts, at desktop and phone width
+- **Home is drawn: `plan/proposals/3.41-home.html`.** It sets the style for the rest: layout,
+  spacing, wording, filling in place. Improve details, keep it this simple
+- Mock up the others the same way, linked from it: Needs your OK, Menu, one dish, Ingredients,
+  Import, Settings. In Chinese, with NoodleFan's real dish names and amounts, checked at
+  1920, 1366 and 390 px wide
+- Plain is right at this stage; unusable is not. No charts, icons or animation for their own sake
 - For each page: the one question it answers, the main action, what is behind "details"
-- Starting point for the navigation, to be improved on: 首页 · 等你确认 · 菜单 · 原料和供应商 ·
-  订单和支出 · 导入 · 设置
+- Starting point for the navigation, to be improved on: 首页 · 等你确认 · 菜单 · 原料 · 导入 ·
+  设置. Orders and expenses appear once there are any
 - No production code in this item. **Stop and wait for the owner's approval**
 
 **Acceptance:** the owner opens the mock-up without an explanation and can say, for each page,
@@ -1328,6 +1331,12 @@ of them without scrolling a list of single changes and without asking what a wor
 Depends on 3.41. Home listed 32 dishes with incomplete cost, about 150 lines, nearly all of them
 the same dozen or so gaps repeated in every combo.
 
+- Three blocks as in `plan/proposals/3.41-home.html`: needs your OK across the top, dish costs on
+  the left, what is missing on the right. On 2026-12-27 everything sat in one column with the
+  right 45% of a wide screen empty
+- A missing price or amount is filled in on Home itself and saved with undo. Ask for the
+  supplier only if it cannot be told; leaving it out must not block saving
+- Sales appears only once there are orders; recent activity sits behind a link
 - Group by cause: "牛油没有价格 — 影响 N 道菜", most dishes affected first, first five shown, the
   rest behind "全部". Pressing one goes straight to where it is filled in
 - A dish with only small unknown amounts ("适量") is shown as "约 $1.49，还差 3 样", never as if
