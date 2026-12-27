@@ -1006,12 +1006,37 @@ Outside local mode, Members still works exactly as before.
 
 ---
 
+## 3.26 — Existing businesses pick up default catalog field/type changes · `in review`
+
+`registerAllEntityTypes` (src/business/service.ts) only ever ran once, at business creation.
+A tenant created before a default field's type or description changed in one of the
+`registerXEntityTypes` functions kept the stale catalog row forever — the actual 3.22 bug
+(`ingredient.allergens` registered as `'string'` when the column was always `text[]`) only got
+fixed for *new* businesses; every business created before that fix still has the wrong catalog
+row today, with no way to notice short of a developer manually checking.
+
+- `Catalog.registerEntityType`/`addField`/`addRelation`/`registerUnit` upsert by
+  `(tenant, key)` instead of plain-inserting, so re-running registration for a tenant that
+  already has these rows updates them to match the current code instead of erroring
+- `syncCatalogDefaults(db)`: re-runs `registerAllEntityTypes` for every existing business,
+  called once at server startup (src/index.ts), before serving traffic
+- Catalog metadata only — never touches a core table's actual data, so there is nothing to
+  lose. A business's own custom entity types/fields (its own keys) are never touched, since
+  this only re-registers the kernel's own fixed list of default keys
+
+**Acceptance:** a tenant's stale `ingredient.allergens` catalog row (simulated in the test by
+writing the old type directly) is corrected after `syncCatalogDefaults` runs, while the
+ingredient's actual stored allergen data is untouched. Running it twice is a no-op. A
+business's own custom entity type survives unchanged.
+
+---
+
 ## Stage 3 acceptance — done by the user with their own AI, not a task for Claude Code
 
 > Replaces item 3.5 (removed 2026-12-25 at the user's request). There is deliberately no
 > status here: "next" must never pick this up.
 
-Once 3.6–3.25 are done, **the owner feeds NoodleFan's real kitchen data in through their own
+Once 3.6–3.26 are done, **the owner feeds NoodleFan's real kitchen data in through their own
 AI**, connected as in 3.17: suppliers, ingredients, quotes, recipes, dishes
 and prices, channels, orders and expenses. They watch it arrive, correct it and approve it in
 the UI. The session implementing this backlog does not enter, invent or seed real data.
