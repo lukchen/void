@@ -27,7 +27,7 @@
 - 导入页也显示这些修改，标明「新建」或「更新」；失败的修改重试时仍是修改。
 - 迁移 `0033`：`import_runs.operation`（默认 `create`）和 `import_run_rows.change_record_id`，只加列。
 **说明**：改报价的包装数量或包装价仍须确认，和单条修改一样（3.35 的规则，因为会影响单价）。
-**影响**：`plan/backlog.md` 3.40（提交 `3.40-HASH`）。
+**影响**：`plan/backlog.md` 3.40（提交 `2d15b4e`）。
 
 ---
 
