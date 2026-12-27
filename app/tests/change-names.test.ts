@@ -117,13 +117,13 @@ describe('item 3.39 — how the Pending page words a change', () => {
     expect(changeValue('3.460000', field('number'), words)).toBe('3.460000')
     expect(changeValue('0', field('number'), words)).toBe('0')
     expect(changeValue(['egg', 'soy'], field('array'), words)).toBe('egg, soy')
-    expect(changeValue([], field('array'), words)).toBe('空')
+    expect(changeValue([], field('array'), words)).toBe('没填')
     expect(changeValue(true, field('boolean'), words)).toBe('是')
     expect(changeValue('dish', field('string', 'entity_type_key'), words)).toBe('菜品')
   })
 
   test('reasons and actors are words; the note stays as written', () => {
-    expect(changeReason('caller_flagged_low_confidence', t)).toBe('提出者不确定')
+    expect(changeReason('caller_flagged_low_confidence', t)).toBe('录入的人不确定')
     expect(changeReason('caller_note: 请核实', t)).toBe('备注: 请核实')
     expect(changeActor('system:auto-approve', words)).toBe('自动批准')
   })

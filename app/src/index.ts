@@ -53,7 +53,8 @@ import { SalesSummaryError } from './blocks/sales.js'
 import { scaleToYield } from './blocks/yield-loss.js'
 import { Catalog } from './catalog/service.js'
 import { db, pool } from './db/client.js'
-import { rawFiles } from './db/schema.js'
+import { rawFiles, users } from './db/schema.js'
+import { PackPriceError } from './blocks/pack-price.js'
 import { env } from './env.js'
 import { listEntityRows } from './entities/service.js'
 import { runCalculationBlock, CalculationBlockError } from './features/calculation.js'
@@ -74,8 +75,11 @@ import { executeBatchUpdate } from './tools/batch-update.js'
 import { executeBatchCreate } from './tools/batch.js'
 import { FIXED_TOOL_DEFINITIONS } from './tools/fixed.js'
 import { importRunRows, importRuns } from './db/import-schema.js'
-import { Writer, WriterConflictError, WriterError, requiresIndividualConfirmation } from './writer/service.js'
-import { approveFirstPricesInput, bulkIdsInput } from './writer/schemas.js'
+import { Writer, WriterConflictError, WriterError } from './writer/service.js'
+import { approveFirstPricesInput, bulkIdsInput, reviseInput } from './writer/schemas.js'
+import { getNeedsYourOk } from './writer/decisions.js'
+import { needsItsOwnConfirmation } from './blocks/price-in-force.js'
+import { pendingPriceEffects } from './blocks/price-effects.js'
 import { isFirstPrice, reviewFirstPrices } from './blocks/price-review.js'
 import { startBoss } from './jobs/boss.js'
 import { registerTriggerWorker } from './jobs/triggers.js'
@@ -615,25 +619,38 @@ app.post('/change-records/bulk-approve', async (c) => {
   if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
 
   const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
-  const results: BulkDecisionResult[] = []
-  // Item 3.32: a row and the row it refers to can be approved together,
-  // in whichever order they were selected — one that failed for that
-  // reason is tried again once others have gone through.
-  let queue = parsed.data.ids
-  while (queue.length > 0) {
-    const waiting: BulkDecisionResult[] = []
-    const approvedBefore = results.length
-    for (const id of queue) {
-      try {
-        const existing = await writer.get(id)
-        if (!existing) throw new WriterError(`change record "${id}" not found`)
-        // Rule 8: "changing a price, changing allergens... always requires
-        // explicit human confirmation" — never as part of a bulk selection.
-        if (requiresIndividualConfirmation(existing.entityTypeKey, existing.patch as Record<string, unknown>)) {
+  const now = new Date()
+  const results = await decideEach(parsed.data.ids, (id) =>
+    // Rule 8: "changing a price, changing allergens... always requires
+    // explicit human confirmation" — never as part of a bulk selection.
+    // Checked with the change locked: of two first prices for one
+    // ingredient, the second finds the first in force.
+    writer.approve(
+      id,
+      actor.userId,
+      async (tx, pending) => {
+        if (await needsItsOwnConfirmation(tx, actor.tenantId, pending, { lock: true })) {
           throw new WriterError('this change must be approved individually, not as part of a bulk selection')
         }
-        const record = await writer.approve(id, actor.userId)
-        results.push({ id, status: 'ok', record })
+      },
+      now,
+    ),
+  )
+  return c.json({ results })
+})
+
+// Each id is decided on its own. Item 3.32: a row and the row it refers
+// to can go together, in whichever order they were given — one that failed
+// for that reason is tried again once others have gone through.
+async function decideEach(ids: string[], decide: (id: string) => Promise<unknown>): Promise<BulkDecisionResult[]> {
+  const results: BulkDecisionResult[] = []
+  let queue = ids
+  while (queue.length > 0) {
+    const waiting: BulkDecisionResult[] = []
+    const decidedBefore = results.length
+    for (const id of queue) {
+      try {
+        results.push({ id, status: 'ok', record: await decide(id) })
       } catch (error) {
         // Item 3.28: whatever went wrong belongs to this one record — the
         // others in the request are still decided.
@@ -643,14 +660,88 @@ app.post('/change-records/bulk-approve', async (c) => {
         else results.push(failed)
       }
     }
-    const progressed = results.slice(approvedBefore).some((result) => result.status === 'ok')
+    const progressed = results.slice(decidedBefore).some((result) => result.status === 'ok')
     if (!progressed) results.push(...waiting)
     queue = progressed ? waiting.map((result) => result.id) : []
   }
   // Answered in the order asked.
-  const position = new Map(parsed.data.ids.map((id, i) => [id, i]))
+  const position = new Map(ids.map((id, i) => [id, i]))
   results.sort((a, b) => position.get(a.id)! - position.get(b.id)!)
-  return c.json({ results })
+  return results
+}
+
+// Item 3.42: what waits for the owner, as decisions (writer/decisions.ts).
+app.get('/change-records/decisions', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  return c.json({ result: await getNeedsYourOk(db, actor.tenantId, new Catalog(db, actor.tenantId)) })
+})
+
+app.get('/change-records/price-effects', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  return c.json({ result: await pendingPriceEffects(db, actor.tenantId) })
+})
+
+// Item 3.42: the owner corrects a number before confirming it.
+app.post('/change-records/:id/revise', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const parsed = reviseInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input: values, each a plain decimal like "3.46"' }, 400)
+  const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
+  try {
+    const [person] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, actor.userId))
+    const record = await writer.revise(c.req.param('id'), parsed.data, actor.userId, person?.name || person?.email || actor.userId)
+    return c.json({ result: record })
+  } catch (error) {
+    if (error instanceof PackPriceError) return c.json({ error: error.message }, 400)
+    return handleWriterError(c, error)
+  }
+})
+
+// Item 3.42: undo a decision. Each change waits to be confirmed again.
+app.post('/change-records/put-back', async (c) => {
+  let actor: Actor
+  try {
+    actor = await requireActor(c)
+    requireOwner(actor)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  const parsed = bulkIdsInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
+  const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
+  // What refers to another change of the same step goes first: taking a
+  // row out takes out the rows that refer to it, before they are recorded.
+  const records = (await Promise.all(parsed.data.ids.map((id) => writer.get(id)))).filter((record) => record !== null)
+  const rowOf = new Map(records.map((record) => [record.rowId, record.id]))
+  const ordered: string[] = []
+  const visit = (id: string, seen: Set<string>) => {
+    if (ordered.includes(id) || seen.has(id)) return
+    seen.add(id)
+    for (const other of records) {
+      if (other.id !== id && Object.values(other.patch as Record<string, unknown>).some((value) => typeof value === 'string' && rowOf.get(value) === id)) visit(other.id, seen)
+    }
+    ordered.push(id)
+  }
+  for (const id of parsed.data.ids) visit(id, new Set())
+  const results = await decideEach(ordered, (id) => writer.putBack(id, actor.userId))
+  const position = new Map(parsed.data.ids.map((id, i) => [id, i]))
+  return c.json({ results: results.sort((x, y) => position.get(x.id)! - position.get(y.id)!) })
 })
 
 // Item 3.33: every pending first price as one dish x channel table.
@@ -677,13 +768,19 @@ app.post('/change-records/bulk-approve-first-prices', async (c) => {
 
   const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
   const results: BulkDecisionResult[] = []
+  const now = new Date()
   for (const id of parsed.data.ids) {
     try {
-      const record = await writer.approve(id, actor.userId, async (tx, pending) => {
-        if (!(await isFirstPrice(tx, actor.tenantId, pending))) {
-          throw new WriterError('this changes a price that is already in force, so it must be approved individually')
-        }
-      })
+      const record = await writer.approve(
+        id,
+        actor.userId,
+        async (tx, pending) => {
+          if (!(await isFirstPrice(tx, actor.tenantId, pending))) {
+            throw new WriterError('this changes a price that is already in force, so it must be approved individually')
+          }
+        },
+        now,
+      )
       results.push({ id, status: 'ok', record })
     } catch (error) {
       results.push({ id, status: 'error', error: toToolError(error).message })
@@ -705,9 +802,10 @@ app.post('/change-records/bulk-reject', async (c) => {
 
   const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
   const results: BulkDecisionResult[] = []
+  const now = new Date()
   for (const id of parsed.data.ids) {
     try {
-      const record = await writer.reject(id, actor.userId)
+      const record = await writer.reject(id, actor.userId, now)
       results.push({ id, status: 'ok', record })
     } catch (error) {
       // Item 3.28: whatever went wrong belongs to this one record — the

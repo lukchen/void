@@ -1,9 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { listChanges } from '../api/client.js'
 import { useAuth } from '../auth/AuthContext.js'
 import { useBusinessStore } from '../business/BusinessStoreContext.js'
 import { useLiveUpdates } from '../events/useLiveUpdates.js'
+import { useNeedsYourOk } from '../pages/ok/shared.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import type { TranslationKey } from '../i18n/translations.js'
 import { useRouter, type Page } from '../router/Router.js'
@@ -23,14 +22,8 @@ export function NavShell({ children }: { children: ReactNode }) {
   const { logout, localMode } = useAuth()
   const { tenantId } = useBusinessStore()
   const { live } = useLiveUpdates(tenantId)
-  // Item 3.13: a live-updating pending count — shares its query key with
-  // PendingPage's own "pending" filter, so one SSE "changed" event
-  // (useLiveUpdates.ts's change_record mapping) refreshes both together.
-  const pendingCountQuery = useQuery({
-    queryKey: ['pending-changes', tenantId, 'pending'],
-    queryFn: () => listChanges(tenantId, 'pending'),
-  })
-  const pendingCount = pendingCountQuery.data?.changes.length ?? 0
+  // Counts what there is to decide, as the page does (item 3.42).
+  const pendingCount = useNeedsYourOk().data?.decisions.length ?? 0
 
   return (
     <div className="shell">

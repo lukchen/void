@@ -54,9 +54,9 @@ export interface CostResult {
 // (item 2.8, src/features/calculation.ts) — a Condition trigger watching
 // "this ingredient's cost crossing a threshold" reads the same current
 // price this already computes, rather than a second lookup.
-async function findPreferredQuote(db: Database, tenantId: string, ingredientId: string): Promise<CurrentPrice | undefined> {
+export async function findPreferredQuote(db: Database, tenantId: string, ingredientId: string): Promise<(CurrentPrice & { quotedAt: Date | null }) | undefined> {
   const [row] = await db
-    .select({ id: quotes.id, unit: quotes.unit, pricePerUnit: quotes.pricePerUnit })
+    .select({ id: quotes.id, unit: quotes.unit, pricePerUnit: quotes.pricePerUnit, quotedAt: quotes.quotedAt })
     .from(quotes)
     .where(and(eq(quotes.tenantId, tenantId), eq(quotes.ingredientId, ingredientId), eq(quotes.preferred, true)))
     // A quote of unknown date never beats a dated one (item 3.35); between

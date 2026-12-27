@@ -99,7 +99,7 @@ describe('item 3.33 — first prices reviewed together', () => {
 
     const { rows, columns } = await s.review()
     expect(rows.map((r) => r.name)).toEqual(['菜1'])
-    expect(columns).toEqual([{ key: '|', channel: null, store: null }])
+    expect(columns).toEqual([{ key: '|', channel: null, store: null, usualDifference: null }])
     const [own] = await s.approve([rows[0]!.cells[0]!.changeId])
     expect(own!.status).toBe('ok')
 

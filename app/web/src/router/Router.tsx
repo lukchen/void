@@ -5,8 +5,10 @@ const PAGES: Page[] = ['overview', 'pending', 'data', 'import', 'settings']
 
 interface RouterContextValue {
   page: Page
+  // What is open within the page: /pending/<sub>.
+  sub: string | null
   params: URLSearchParams
-  navigate: (page: Page) => void
+  navigate: (page: Page, sub?: string) => void
   setParams: (updater: (params: URLSearchParams) => void) => void
 }
 
@@ -32,11 +34,14 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const page = pageFromPath(window.location.pathname)
+  const segment = window.location.pathname.split('/')[2]
+  const sub = segment ? decodeURIComponent(segment) : null
   const params = new URLSearchParams(window.location.search)
 
-  const navigate = (nextPage: Page) => {
+  const navigate = (nextPage: Page, nextSub?: string) => {
     const search = window.location.search
-    window.history.pushState(null, '', `/${nextPage}${search}`)
+    window.history.pushState(null, '', `/${nextPage}${nextSub ? `/${encodeURIComponent(nextSub)}` : ''}${search}`)
+    window.scrollTo(0, 0)
     rerender()
   }
 
@@ -48,7 +53,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     rerender()
   }
 
-  return <RouterContext.Provider value={{ page, params, navigate, setParams }}>{children}</RouterContext.Provider>
+  return <RouterContext.Provider value={{ page, sub, params, navigate, setParams }}>{children}</RouterContext.Provider>
 }
 
 export function useRouter(): RouterContextValue {

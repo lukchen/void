@@ -146,8 +146,11 @@ describe('item 3.28 — approving a pending change that contains a date', () => 
   test('one bad record in a bulk request reports its own error and does not fail the rest', async () => {
     const s = await setUp()
     const before = await proposeQuote(s)
-    const bad = await proposeQuote(s, { supplier_id: randomUUID() })
-    const after = await proposeQuote(s)
+    // Each for its own ingredient: a second first price for the same one
+    // is confirmed on its own (item 3.42).
+    const another = async (name: string) => ((await executeTool(s.ctx, 'create_ingredient', { name_zh: name, base_unit: 'lb' })) as { rowId: string }).rowId
+    const bad = await proposeQuote(s, { ingredient_id: await another('第二样'), supplier_id: randomUUID() })
+    const after = await proposeQuote(s, { ingredient_id: await another('第三样') })
 
     const response = await s.post('/change-records/bulk-approve', { ids: [before.id, bad.id, after.id] })
     expect(response.status).toBe(200)

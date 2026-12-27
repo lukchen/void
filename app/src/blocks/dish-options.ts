@@ -37,7 +37,7 @@ export interface OfferedGroup {
 
 // Cost of what an option puts in, less what it takes out — on its own, so
 // an ingredient missing elsewhere in the dish does not hide it.
-async function costEffect(db: Database, tenantId: string, dishId: string, option: DishOption): Promise<{ amount: string | null; missing: MissingCostInput[] }> {
+async function costEffect(db: Database, tenantId: string, dishId: string, option: DishOption): Promise<{ amount: string | null; missing: MissingCostInput[]; gained: string | null }> {
   const base = await loadDishBase(db, tenantId, dishId)
   const applied = applyChanges(base.lines, [{ option, quantity: 1 }])
   const added = await partsFromAdded(db, tenantId, applied.added, undefined, [dishId])
@@ -47,7 +47,15 @@ async function costEffect(db: Database, tenantId: string, dishId: string, option
     calculatePartsCost(db, tenantId, applied.removed.length > 0 ? partsFromLines(base, applied.removed) : []),
   ])
   const missing = [...gained.missing, ...saved.missing]
-  return { amount: missing.length === 0 ? new Decimal(gained.totalCost!).minus(saved.totalCost!).toString() : null, missing }
+  return { amount: missing.length === 0 ? new Decimal(gained.totalCost!).minus(saved.totalCost!).toString() : null, missing, gained: gained.costSoFar }
+}
+
+// What choosing an option puts into one of this dish, as far as it is
+// known, leaving aside what it takes out: with it, the dish costs at most
+// this much more than without.
+export async function optionGainOnDish(db: Database, tenantId: string, dishId: string, optionId: string): Promise<string | null> {
+  const changes = (await loadOptionChanges(db, tenantId, [optionId])).get(optionId) ?? []
+  return (await costEffect(db, tenantId, dishId, { id: optionId, name: optionId, isDefault: false, paused: false, changes })).gained
 }
 
 // Item 3.37: everything that can be chosen on a dish, and what each option

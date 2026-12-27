@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull, lte, or, sql } from 'drizzle-orm'
+import { Decimal } from 'decimal.js'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { channelFees } from '../db/schema.js'
 
@@ -17,6 +18,12 @@ export interface ChannelFee {
   commissionPercent: string
   flatFee: string
   effectiveAt: Date
+}
+
+// What a channel keeps of one sale at `amount`: the one place that is
+// worked out (rule 5), in exact decimals (rule 1).
+export function feeOn(amount: string, fee: { commissionPercent: string; flatFee?: string | null }): string {
+  return new Decimal(amount).times(fee.commissionPercent).dividedBy(100).plus(fee.flatFee ?? 0).toString()
 }
 
 // The fee in force at `asOf` (item 3.38): the store's own if it has one,
