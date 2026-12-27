@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { indexEntity, resolveEntity } from '../vector/service.js'
+import { type EntityNames, labelOf, loadEntityNames, NAME_FIELD_KEYS } from '../entities/names.js'
+import { GraphLayer } from '../graph/service.js'
+import { resolveByName } from '../vector/resolve-names.js'
+import { indexEntity } from '../vector/service.js'
+import { writeRegistry } from '../writer/registry.js'
 import type { ToolContext } from './execute.js'
 import { ToolError } from './execute.js'
 import type { ToolDefinition } from './generate.js'
@@ -31,7 +35,7 @@ export const RESOLVE_ENTITY_TOOL_DEFINITION: ToolDefinition = {
   entityTypeKey: '*',
   operation: 'read',
   description:
-    'Given free text (e.g. a name read off an invoice), return existing rows of one entity type ranked by how likely they mean the same thing, with a similarity score. Never creates or merges anything — a low-confidence result is a decision for the caller to make, not an automatic action. To act on a match, create the row normally and reuse its id, or record a merge by creating an entity_alias (item 1.7).',
+    'Given free text (e.g. a name read off an invoice), return existing rows of one entity type ranked by how likely they mean the same thing, with a similarity score. Every name already in the database is searchable, nothing has to be indexed first. `method` says whether meaning was compared or only spelling. Never creates or merges anything — a low-confidence result is a decision for the caller to make, not an automatic action. To act on a match, create the row normally and reuse its id, or record a merge by creating an entity_alias (item 1.7).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -48,7 +52,7 @@ export const INDEX_ENTITY_TOOL_DEFINITION: ToolDefinition = {
   entityTypeKey: '*',
   operation: 'create',
   description:
-    'Make one field of one existing row resolvable by resolve_entity — embeds the given text and stores it against (entity_type_key, entity_id, field_key). Not automatic on create_<entity_type>/batch_create: call this explicitly for whichever field is worth matching against later (usually a name field).',
+    'Make extra text about one existing row findable by resolve_entity. Names never need this — they are indexed automatically; use it for other text worth matching on, such as the product description on an invoice.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -67,10 +71,25 @@ async function requireEntityType(ctx: ToolContext, entityTypeKey: string) {
   return entityType
 }
 
+// Core rows and rows of a user-defined type (graph layer) resolve alike.
+async function loadNames(ctx: ToolContext, entityTypeKey: string): Promise<Map<string, EntityNames>> {
+  if (entityTypeKey in writeRegistry) return loadEntityNames(ctx.db, ctx.tenantId, entityTypeKey)
+  const nodes = await new GraphLayer(ctx.pool, ctx.tenantId).findNodesByLabel(entityTypeKey)
+  return new Map(
+    nodes.map((node) => {
+      const names = Object.fromEntries(
+        Object.entries(node.properties).filter((entry): entry is [string, string] => NAME_FIELD_KEYS.has(entry[0]) && typeof entry[1] === 'string' && entry[1] !== ''),
+      )
+      return [node.nodeId, { id: node.nodeId, names, label: labelOf(names) }]
+    }),
+  )
+}
+
 export async function executeResolveEntity(ctx: ToolContext, input: Record<string, unknown>) {
   const parsed = resolveEntityInput.parse(input)
   await requireEntityType(ctx, parsed.entity_type_key)
-  return resolveEntity(ctx.db, ctx.tenantId, parsed.entity_type_key, parsed.text, parsed.limit)
+  const rows = await loadNames(ctx, parsed.entity_type_key)
+  return resolveByName(ctx.db, ctx.tenantId, parsed.entity_type_key, rows, parsed.text, parsed.limit)
 }
 
 export async function executeIndexEntity(ctx: ToolContext, input: Record<string, unknown>) {

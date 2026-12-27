@@ -49,7 +49,7 @@ describe('item 3.17 — idempotent retries and list_changes', () => {
     expect(second.id).toBe(first.id)
     expect(second.rowId).toBe(first.rowId)
 
-    const rows = await (await executeTool(ctx, 'search_supplier', { name: 'Retry Supplier' })) as any[]
+    const rows = ((await executeTool(ctx, 'search_supplier', { name: 'Retry Supplier' })) as any).rows as any[]
     expect(rows).toHaveLength(1)
   })
 
@@ -64,7 +64,7 @@ describe('item 3.17 — idempotent retries and list_changes', () => {
     ])
 
     expect(a.rowId).toBe(b.rowId)
-    const rows = await (await executeTool(ctx, 'search_supplier', { name: 'Race Supplier' })) as any[]
+    const rows = ((await executeTool(ctx, 'search_supplier', { name: 'Race Supplier' })) as any).rows as any[]
     expect(rows).toHaveLength(1)
   })
 
@@ -76,7 +76,7 @@ describe('item 3.17 — idempotent retries and list_changes', () => {
     const second = (await executeTool(ctx, 'create_supplier', { name: 'Tool Retry Supplier', __idempotency_key__: key })) as any
     expect(second.rowId).toBe(first.rowId)
 
-    const rows = (await executeTool(ctx, 'search_supplier', { name: 'Tool Retry Supplier' })) as any[]
+    const rows = ((await executeTool(ctx, 'search_supplier', { name: 'Tool Retry Supplier' })) as any).rows as any[]
     expect(rows).toHaveLength(1)
   })
 

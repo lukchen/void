@@ -1,20 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { ApiError, getDishCost, listEntities, readEntityRow, updateEntityRow, type EntityTypeDef } from '../../api/client.js'
+import { ApiError, getDishCost, listEntities, readEntityRow, updateEntityRow, type EntityTypeDef, type MissingCostInput } from '../../api/client.js'
 import { EntityForm } from '../../components/EntityForm.js'
+import { MissingCostList } from '../../components/MissingCostList.js'
 import { useBusinessStore } from '../../business/BusinessStoreContext.js'
 import { useLocale } from '../../i18n/LocaleContext.js'
 import { useRouter } from '../../router/Router.js'
 import { ChangeHistory } from '../PendingPage.js'
 import { ProvenancePanel, toCamel, toPatchShape } from './shared.js'
 
-const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
-
 // Item 3.14's purpose-made Dish layout: "recipe, price per channel,
 // current cost broken down line by line" (item 2.4) on top of the
 // generic name/price fields. "A dish whose cost cannot be computed must
-// say which ingredient has no quote" — CostAggregationError already
-// names the ingredient id; this resolves it to a name when it can.
+// say which ingredient has no quote".
 export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: string }) {
   const { t } = useLocale()
   const { tenantId } = useBusinessStore()
@@ -34,16 +32,11 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
     queryKey: ['entities', tenantId, 'channel', 'all'],
     queryFn: () => listEntities(tenantId, 'channel', { limit: 200 }),
   })
-  const ingredientsQuery = useQuery({
-    queryKey: ['entities', tenantId, 'ingredient', 'all'],
-    queryFn: () => listEntities(tenantId, 'ingredient', { limit: 200 }),
-  })
   const recipesQuery = useQuery({
     queryKey: ['entities', tenantId, 'recipe', 'all'],
     queryFn: () => listEntities(tenantId, 'recipe', { limit: 200 }),
   })
   const channelNames = new Map((channelsQuery.data?.rows ?? []).map((c) => [String(c.id), String(c.nameZh || c.nameEn || c.id)]))
-  const ingredientNames = new Map((ingredientsQuery.data?.rows ?? []).map((i) => [String(i.id), String(i.nameZh || i.nameEn || i.id)]))
   const recipeNames = new Map((recipesQuery.data?.rows ?? []).map((r) => [String(r.id), String(r.nameZh || r.nameEn || r.id)]))
 
   const costQuery = useQuery({
@@ -69,22 +62,9 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
   const recipeId = row[toCamel('recipe_id')] as string | null
   const prices = pricesQuery.data?.rows ?? []
 
-  // "Say exactly what is missing and link to where to add it" (item 3.20):
-  // both CostAggregationError ("no preferred quote for ingredient <id>")
-  // and UnitConversionError ("no conversion path from X to Y for
-  // ingredient <id>") already name the exact missing piece in their
-  // message, with the ingredient's id embedded in it — this resolves that
-  // id to a name and a link to the one place to fix it (the ingredient's
-  // own page, where both quotes and 3.20's new unit-conversion/yield
-  // sections live), rather than leaving the human to go find it.
-  const costErrorMessage = (): string => {
-    if (!(costQuery.error instanceof ApiError)) return costQuery.error instanceof Error ? costQuery.error.message : String(costQuery.error)
-    return costQuery.error.message
-  }
-  const costErrorIngredientId = (): string | null => {
-    if (!(costQuery.error instanceof ApiError)) return null
-    return UUID_PATTERN.exec(costQuery.error.message)?.[0] ?? null
-  }
+  // "Say exactly what is missing and link to where to add it" (item 3.20).
+  const costError = costQuery.error
+  const missing = (costError instanceof ApiError ? (costError.body.missing as MissingCostInput[] | undefined) : undefined) ?? []
 
   return (
     <div className="data-detail">
@@ -147,27 +127,7 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
         {costQuery.isError && (
           <div className="settings-error">
             <p>{t('data.dish.costError')}</p>
-            <p>{costErrorMessage()}</p>
-            {costErrorIngredientId() ? (
-              <p className="data-cost-hint">
-                {t('data.dish.costErrorHint')}:{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const ingredientId = costErrorIngredientId()
-                    if (!ingredientId) return
-                    setParams((p) => {
-                      p.set('type', 'ingredient')
-                      p.set('id', ingredientId)
-                    })
-                  }}
-                >
-                  {ingredientNames.get(costErrorIngredientId() ?? '') ?? costErrorIngredientId()}
-                </button>
-              </p>
-            ) : (
-              <p className="data-cost-hint">{t('data.dish.costErrorHint')}</p>
-            )}
+            {missing.length > 0 ? <MissingCostList missing={missing} /> : <p>{costError?.message}</p>}
           </div>
         )}
         {costQuery.data && (
@@ -188,7 +148,7 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
               <tbody>
                 {costQuery.data.lines.map((line, i) => (
                   <tr key={`${line.ingredientId}-${i}`}>
-                    <td>{ingredientNames.get(line.ingredientId) ?? line.ingredientId}</td>
+                    <td>{line.ingredientName}</td>
                     <td>
                       {line.quantity} {line.unit}
                     </td>

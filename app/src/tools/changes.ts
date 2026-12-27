@@ -1,6 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { changeRecords } from '../db/schema.js'
+import { groupBy, loadEntityNames, loadRefNames } from '../entities/names.js'
 import { ToolError, type ToolContext } from './execute.js'
 import type { ToolDefinition } from './generate.js'
 
@@ -10,6 +11,8 @@ import type { ToolDefinition } from './generate.js'
 // the queue page. Reads `change_records` directly: there's no catalog
 // entity type for it (it isn't business data), so this is a fixed tool
 // like batch_create/resolve_entity, not a generated one.
+type ChangeRecord = typeof changeRecords.$inferSelect
+
 const listChangesInput = z.object({
   status: z.enum(['pending', 'approved', 'rejected', 'undone']).optional(),
   entity_type_key: z.string().optional(),
@@ -45,10 +48,27 @@ export async function executeListChanges(ctx: ToolContext, input: Record<string,
   if (entityTypeKey) conditions.push(eq(changeRecords.entityTypeKey, entityTypeKey))
   if (proposedBy) conditions.push(eq(changeRecords.proposedBy, proposedBy))
 
-  return ctx.db
+  const records = await ctx.db
     .select()
     .from(changeRecords)
     .where(and(...conditions))
     .orderBy(desc(changeRecords.proposedAt))
     .limit(limit)
+
+  // Item 3.31: say what each change is about by name — the row's own, and
+  // whatever its ids refer to.
+  const names = new Map<ChangeRecord, Record<string, string>>()
+  for (const [key, group] of groupBy(records, (record) => record.entityTypeKey)) {
+    const entityType = await ctx.catalog.getEntityType(key)
+    if (!entityType) continue
+    const [rowNames, refNames] = await Promise.all([
+      loadEntityNames(ctx.db, ctx.tenantId, key, group.map((record) => record.rowId)),
+      loadRefNames(ctx.db, ctx.tenantId, entityType.fields, group.map((record) => record.patch as Record<string, unknown>)),
+    ])
+    group.forEach((record, i) => {
+      const own = rowNames.get(record.rowId)?.label
+      names.set(record, { ...(own ? { row: own } : {}), ...refNames[i] })
+    })
+  }
+  return records.map((record) => ({ ...record, names: names.get(record) ?? {} }))
 }

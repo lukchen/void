@@ -53,6 +53,17 @@ document (an invoice photo, a platform report) — store the source first
 如果这批数据来自同一份原始文件（发票照片、平台报表），先存源文件
 (\`create_raw_file\`)，再把它的 id 传给 \`batch_create\`，这样每一行都能追溯回去。
 
+Names already in the database are searchable by \`resolve_entity\` with nothing to index
+first. A search result gives \`total\` and one page of \`rows\` — compare them before
+concluding something is missing. 数据库里已有的名字都能直接用 \`resolve_entity\` 查；搜索结果
+带 \`total\` 和当前页 \`rows\`，先比较两者再判断有没有。
+
+## Check your own work / 自查
+
+After entering a dish, call \`get_dish_cost\`; after a batch, call
+\`get_needed_attention\`. Tell the user what is missing by name. 录完一道菜就调用
+\`get_dish_cost\`，录完一批就调用 \`get_needed_attention\`，按名字告诉用户还缺什么。
+
 ## Uncertain values / 不确定的值
 
 Never invent a missing value. If something is unreadable or you're unsure, set

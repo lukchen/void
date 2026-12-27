@@ -398,7 +398,7 @@ describe('item 3.11 — business, store and member management', () => {
         body: JSON.stringify({}),
       }),
     )
-    expect(storesInFirst.result.map((s: any) => s.name)).toEqual(['Main'])
+    expect(storesInFirst.result.rows.map((s: any) => s.name)).toEqual(['Main'])
 
     const storesInSecond = await asJson(
       await app.request('/tools/search_store', {
@@ -407,7 +407,7 @@ describe('item 3.11 — business, store and member management', () => {
         body: JSON.stringify({}),
       }),
     )
-    expect(storesInSecond.result.map((s: any) => s.name)).toEqual(['West Store'])
+    expect(storesInSecond.result.rows.map((s: any) => s.name)).toEqual(['West Store'])
   })
 
   test('an owner reads and edits their business; a staff user cannot edit', async () => {

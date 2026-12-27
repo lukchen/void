@@ -157,7 +157,7 @@ describe('item 3.6 — businesses, stores and users', () => {
     await executeTool(ctxA, 'create_ingredient', { name_zh: '盐', name_en: 'salt', base_unit: 'g' })
 
     const ctxB = await ctxFor(second.businessId)
-    const resultsInB = await executeTool(ctxB, 'search_ingredient', {})
+    const resultsInB = ((await executeTool(ctxB, 'search_ingredient', {})) as any).rows
     expect(resultsInB).toEqual([])
   })
 

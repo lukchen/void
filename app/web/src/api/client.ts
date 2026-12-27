@@ -21,6 +21,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    public readonly body: Record<string, unknown> = {},
   ) {
     super(message)
     this.name = 'ApiError'
@@ -35,7 +36,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   })
   const body = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new ApiError(typeof body.error === 'string' ? body.error : `request failed (${response.status})`, response.status)
+    throw new ApiError(typeof body.error === 'string' ? body.error : `request failed (${response.status})`, response.status, body)
   }
   return body as T
 }
@@ -85,12 +86,12 @@ export interface StoreRow {
 // (item 1.8/3.6) rather than a page-specific endpoint — "features are
 // composed, never hardcoded" (rule 10) applies to the web shell too.
 export async function listStores(tenantId: string): Promise<StoreRow[]> {
-  const { result } = await request<{ result: StoreRow[] }>('/tools/search_store', {
+  const { result } = await request<{ result: { rows: StoreRow[] } }>('/tools/search_store', {
     method: 'POST',
     headers: { 'x-tenant-id': tenantId },
     body: JSON.stringify({}),
   })
-  return result
+  return result.rows
 }
 
 // Item 3.11: "add, edit and deactivate stores" reuses the same generic
@@ -249,16 +250,14 @@ export async function disconnectClaudeDesktop(tenantId: string): Promise<void> {
 
 // Item 3.11's first-run checklist: ">0 rows" for each step, via the same
 // generic search_<entity> tools everything else here uses — no new
-// endpoint, and good enough for a yes/no check even though search's
-// 100-row cap (flagged in 3.14's backlog text) would matter for anything
-// that needed an exact count.
+// endpoint.
 export async function hasAnyRows(tenantId: string, entityTypeKey: string): Promise<boolean> {
-  const { result } = await request<{ result: unknown[] }>(`/tools/search_${entityTypeKey}`, {
+  const { result } = await request<{ result: { total: number } }>(`/tools/search_${entityTypeKey}`, {
     method: 'POST',
     headers: { 'x-tenant-id': tenantId },
-    body: JSON.stringify({}),
+    body: JSON.stringify({ __limit__: 1 }),
   })
-  return result.length > 0
+  return result.total > 0
 }
 
 // Item 3.13: the pending queue. `patch`/`previousValues` are untyped —
@@ -407,7 +406,7 @@ export interface ListEntitiesResult {
 }
 
 // The human-facing counterpart to search_<entity> (partial match, real
-// pagination) — search_<entity> itself keeps its exact-match/100-cap
+// pagination) — search_<entity> itself keeps its exact-match-by-default
 // contract (entities/service.ts).
 export async function listEntities(tenantId: string, entityTypeKey: string, options: ListEntitiesOptions = {}): Promise<ListEntitiesResult> {
   const params = new URLSearchParams()
@@ -475,8 +474,19 @@ export async function scaleRecipe(tenantId: string, recipeId: string, quantity: 
   return result
 }
 
+// What stops a cost from being computed (src/blocks/missing.ts).
+export interface MissingCostInput {
+  kind: 'quote' | 'conversion'
+  entityTypeKey: 'ingredient' | 'recipe'
+  id: string
+  name: string
+  fromUnit?: string
+  toUnit?: string
+}
+
 export interface CostLine {
   ingredientId: string
+  ingredientName: string
   quantity: string
   unit: string
   quoteId: string
@@ -538,7 +548,7 @@ export async function fetchProvenanceFile(tenantId: string, provenanceId: string
 // Item 3.15's Overview page.
 export interface NeededAttention {
   pendingChanges: number
-  dishesWithUncomputableCost: Array<{ id: string; nameZh: string | null; nameEn: string | null; error: string }>
+  dishesWithUncomputableCost: Array<{ id: string; nameZh: string | null; nameEn: string | null; error: string; missing: MissingCostInput[] }>
   ingredientsWithoutPreferredQuote: Array<{ id: string; nameZh: string | null; nameEn: string | null }>
   unmatchedOrderLines: number
 }

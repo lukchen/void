@@ -69,7 +69,7 @@ describe('overview/service — getNeededAttention', () => {
 
     expect(result.dishesWithUncomputableCost).toHaveLength(1)
     expect(result.dishesWithUncomputableCost[0]?.id).toBe(brokenDish.id)
-    expect(result.dishesWithUncomputableCost[0]?.error).toContain(ingredientB.id)
+    expect(result.dishesWithUncomputableCost[0]?.error).toBe('no preferred quote for unquoted')
   })
 
   test('finds ingredients with no preferred quote, counts pending changes and unmatched order lines', async () => {
