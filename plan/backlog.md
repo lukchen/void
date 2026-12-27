@@ -992,7 +992,7 @@ Opening "Advanced" reveals the rest. A record under a hidden type is still direc
 
 ---
 
-## 3.25 — Local mode hides members and permissions · `in review`
+## 3.25 — Local mode hides members and permissions · `done`
 
 Local mode (3.18/3.19) resolves every request to the one local owner regardless of session —
 there is no real multi-user access control to configure. The Settings page still shows the
