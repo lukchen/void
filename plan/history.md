@@ -18,6 +18,30 @@
 
 ---
 
+## 2026-12-27 — 3.27：测试用自己的数据库，再也碰不到真实数据
+
+**改了什么**：用户发现 `npm test` 和 `npm run dev` 走的是同一个 `DATABASE_URL`——自动测试
+随手创建、从不清理的商户，一直写进用户自己真正在用的那个 `void` 数据库里；实测发现里面已经
+堆了 4756 个商户。新增 `TEST_DATABASE_URL`（同一台 Postgres、不同库名，默认 `void_test`），
+`src/env.ts` 新增一道检查：只要 `TEST_DATABASE_URL` 和 `DATABASE_URL` 指向同一个库就直接
+抛错拒绝启动——`npm run dev` 也不例外，不只是测试时才查。Vitest 自己给每个测试进程设的
+`process.env.VITEST` 被用作开关：是测试时，`env.ts` 对外导出的 `DATABASE_URL` 悄悄换成
+`TEST_DATABASE_URL` 的值，`src/db/client.ts` 和建立在它之上的一切（所有测试文件的 `db`）
+不用改一行代码就自动连到测试库。新增 `scripts/ensure-test-db.mjs`（Postgres 自带的
+`POSTGRES_DB` 只会自动建主库，`void_test` 得自己建）和 `scripts/migrate-test-db.ts`，
+`pretest` 钩子换成先跑这两个再 `vitest run`，不再碰真实数据库的 migrate。
+
+**为什么**：用户直接指出的数据安全问题——测试绝不能碰生产/真实数据这条线此前完全没有。
+
+**推翻 / 取代**：无——是补一道此前完全没有的隔离，不是改已有设计。
+
+**影响**：`plan/backlog.md` 3.27 → `in review`（合并后补上提交哈希）。跑测试前后直接核对
+真实库的 `businesses` 行数（4756 → 4756，不变）验证过隔离确实生效。顺带发现一个被大数据量
+掩盖的既有测试间污染问题（`tests/local-ai-settings.test.ts` 偶发 403），记在 backlog 的
+Unsorted 里，不在这条里顺手修。
+
+---
+
 ## 2026-12-27 — 3.25：本机模式隐藏成员和权限
 
 **改了什么**：`SettingsPage.tsx` 原来不分模式一律渲染 `MembersSection`（邀请成员、设置
