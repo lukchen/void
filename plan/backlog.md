@@ -1301,7 +1301,7 @@ what it is for and what she would press.
 
 ---
 
-## 3.42 — "Needs your OK" replaces Pending · `todo`
+## 3.42 — "Needs your OK" replaces Pending · `in review`
 
 Depends on 3.41. With 168 changes waiting there were only three decisions to make (158 prices,
 4 platform fees, 6 estimated ingredient prices), and the page showed 168 rows.
@@ -1558,3 +1558,16 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   and tests that walk every business get slower with each run. Found 2026-12-27 during 3.46,
   when some tests passed their 5-second limit on a busy PC. Recreate the test database (never
   `DATABASE_URL`) at the start of a run.
+- **A supplier price entered by the AI takes effect at once, even when it replaces the one in
+  use.** Creating a `quote` has risk tier `auto`; a newer `preferred` quote becomes the price in
+  force, and setting `preferred` on an existing quote is `auto` too. Only an unsure entry waits.
+  Rule 8 says changing a price always needs explicit confirmation. Found 2026-12-27 during 3.42,
+  whose page already shows such a change on its own, now → new, once it does wait. To decide:
+  confirm only when a price in force is replaced (a first price may still go in directly), and
+  whether an owner typing the price in herself must confirm it again.
+- Undoing the creation of a row also removes the rows that refer to it (undoing a supplier takes
+  its quotes along) without recording that, so those changes still read as approved. 3.42's undo
+  of a whole step avoids it by undoing the dependent rows first; undoing one change does not.
+- `GET /change-records/first-prices` takes about 2 s on the real data (58 rows): it costs every dish
+  one by one. Fine while the page reads it ahead of time; Home and Menu (3.43, 3.44) need every
+  dish's cost as well, so a way to cost many dishes in one go is worth having then.

@@ -15,7 +15,10 @@ import {
   type CreateBusinessInput,
   type UpdateBusinessInput,
 } from '../../../src/business/schemas.js'
-import { bulkIdsInput } from '../../../src/writer/schemas.js'
+import { bulkIdsInput, reviseInput } from '../../../src/writer/schemas.js'
+import type { PriceReview } from '../../../src/blocks/price-review.js'
+import type { PriceEffects } from '../../../src/blocks/price-effects.js'
+import type { Decision as ServerDecision, DecisionItem as ServerDecisionItem, NeedsYourOk as ServerNeedsYourOk } from '../../../src/writer/decisions.js'
 
 export class ApiError extends Error {
   constructor(
@@ -334,14 +337,6 @@ export async function rejectChange(tenantId: string, id: string): Promise<Change
   return result
 }
 
-export async function undoChange(tenantId: string, id: string): Promise<ChangeRecordRow> {
-  const { result } = await request<{ result: ChangeRecordRow }>(`/change-records/${id}/undo`, {
-    method: 'POST',
-    headers: { 'x-tenant-id': tenantId },
-  })
-  return result
-}
-
 export interface BulkDecisionResult {
   id: string
   status: 'ok' | 'error'
@@ -360,19 +355,7 @@ export async function bulkApproveChanges(tenantId: string, ids: string[]): Promi
 }
 
 // Item 3.33 (src/blocks/price-review.ts).
-export interface PriceReviewCell {
-  changeId: string
-  columnKey: string
-  price: string
-  effectiveAt: string | null
-  provenanceId: string | null
-  warnings: Array<'below_cost' | 'far_from_others' | 'proposed_twice'>
-}
-
-export interface PriceReview {
-  columns: Array<{ key: string; channel: string | null; store: string | null }>
-  rows: Array<{ kind: 'dish' | 'option'; id: string; name: string; cost: { amount: string; complete: boolean } | null; currentPrices: string[]; cells: PriceReviewCell[] }>
-}
+export type { PriceReview, PriceReviewCell, PriceReviewRow } from '../../../src/blocks/price-review.js'
 
 export async function getPriceReview(tenantId: string): Promise<PriceReview> {
   const { result } = await request<{ result: PriceReview }>('/change-records/first-prices', { headers: { 'x-tenant-id': tenantId } })
@@ -394,6 +377,41 @@ export async function bulkRejectChanges(tenantId: string, ids: string[]): Promis
     method: 'POST',
     headers: { 'x-tenant-id': tenantId },
     body: JSON.stringify(parsed),
+  })
+  return results
+}
+
+// Item 3.42 (src/writer/decisions.ts), as JSON carries it.
+export type NeedsYourOk = Omit<ServerNeedsYourOk, 'decisions'> & { decisions: Decision[] }
+export type Decision = Omit<ServerDecision, 'items'> & { items: DecisionItem[] }
+export type DecisionItem = Omit<ServerDecisionItem, 'change'> & { change: ChangeRecordRow }
+
+export type { RecentDecision } from '../../../src/writer/decisions.js'
+
+export async function getNeedsYourOk(tenantId: string): Promise<NeedsYourOk> {
+  const { result } = await request<{ result: NeedsYourOk }>('/change-records/decisions', { headers: { 'x-tenant-id': tenantId } })
+  return result
+}
+
+export async function getPriceEffects(tenantId: string): Promise<PriceEffects> {
+  const { result } = await request<{ result: PriceEffects }>('/change-records/price-effects', { headers: { 'x-tenant-id': tenantId } })
+  return result
+}
+
+export async function reviseChange(tenantId: string, id: string, values: Record<string, string>): Promise<ChangeRecordRow> {
+  const { result } = await request<{ result: ChangeRecordRow }>(`/change-records/${id}/revise`, {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+    body: JSON.stringify(reviseInput.parse({ values })),
+  })
+  return result
+}
+
+export async function putBackChanges(tenantId: string, ids: string[]): Promise<BulkDecisionResult[]> {
+  const { results } = await request<{ results: BulkDecisionResult[] }>('/change-records/put-back', {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+    body: JSON.stringify(bulkIdsInput.parse({ ids })),
   })
   return results
 }

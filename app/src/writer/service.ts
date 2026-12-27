@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, gte, ne } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { DERIVED_FIELDS } from './derived-fields.js'
 import { Decimal } from 'decimal.js'
 import type { Catalog, FieldRecord } from '../catalog/service.js'
-import { changeRecords } from '../db/schema.js'
+import { changeRecords, provenance } from '../db/schema.js'
 import { notifyChange } from '../events/notify.js'
 import { idColumn, resolveTable, tenantIdColumn, toColumnValues, toPatch } from './registry.js'
-import { type ProposeInput, proposeInput } from './schemas.js'
+import { type ProposeInput, proposeInput, type ReviseInput } from './schemas.js'
 
 export { requiresIndividualConfirmation } from './individual-confirmation.js'
 
@@ -209,6 +209,9 @@ export class Writer {
     changeRecordId: string,
     decidedBy: string,
     check?: (database: Database, record: ChangeRecord) => Promise<void>,
+    // Changes decided in one step share this time, which is what makes them
+    // one line, undone together, afterwards (item 3.42, decisions.ts).
+    now: Date = new Date(),
   ): Promise<ChangeRecord> {
     const fields = await this.fieldsOfChange(changeRecordId)
     return this.db.transaction(async (tx) => {
@@ -237,7 +240,6 @@ export class Writer {
         hydrateStoredValues(fields, record.patch as Record<string, unknown>),
       )
 
-      const now = new Date()
       const [updated] = await database
         .update(changeRecords)
         .set({ status: 'approved', decidedBy, decidedAt: now, appliedAt: now })
@@ -248,7 +250,7 @@ export class Writer {
     })
   }
 
-  async reject(changeRecordId: string, decidedBy: string): Promise<ChangeRecord> {
+  async reject(changeRecordId: string, decidedBy: string, now: Date = new Date()): Promise<ChangeRecord> {
     return this.db.transaction(async (tx) => {
       const database = tx as Database
       const record = await this.lockChangeRecord(database, changeRecordId)
@@ -258,7 +260,7 @@ export class Writer {
 
       const [updated] = await database
         .update(changeRecords)
-        .set({ status: 'rejected', decidedBy, decidedAt: new Date() })
+        .set({ status: 'rejected', decidedBy, decidedAt: now })
         .where(eq(changeRecords.id, changeRecordId))
         .returning()
       await notifyChange(database, { tenantId: this.tenantId, entityTypeKey: 'change_record', operation: 'update' })
@@ -274,54 +276,160 @@ export class Writer {
     return this.db.transaction(async (tx) => {
       const database = tx as Database
       const record = await this.lockChangeRecord(database, changeRecordId)
-      if (record.status !== 'approved') {
-        throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not approved`)
-      }
+      return this.undoInTx(database, record, fields, undoneBy)
+    })
+  }
 
-      // Item 3.13: "undoing an old change after a newer one reports a
-      // conflict" — the row must still hold exactly what *this* change set
-      // (`record.patch`, true for both `create` and `update`) or something
-      // newer has touched it since, and undoing would silently discard
-      // that newer value.
-      await this.assertNoConflict(database, record.entityTypeKey, fields, record.rowId, record.patch as Record<string, unknown>)
+  // Item 3.42: undoing a decision, not only its effect. The change waits
+  // for a decision again, as it was proposed: a refused one simply reopens;
+  // a confirmed one is undone, and a copy of it waits.
+  async putBack(changeRecordId: string, by: string): Promise<ChangeRecord> {
+    const fields = await this.fieldsOfChange(changeRecordId)
+    return this.db.transaction(async (tx) => {
+      const database = tx as Database
+      const record = await this.lockChangeRecord(database, changeRecordId)
+      if (record.status === 'rejected') {
+        if (await this.wasRevised(database, record)) throw new WriterError(`change record "${changeRecordId}" was corrected, so another one stands in its place`)
+        const [reopened] = await database
+          .update(changeRecords)
+          .set({ status: 'pending', decidedBy: null, decidedAt: null })
+          .where(eq(changeRecords.id, changeRecordId))
+          .returning()
+        await notifyChange(database, { tenantId: this.tenantId, entityTypeKey: 'change_record', operation: 'update' })
+        return assertInserted(reopened)
+      }
+      await this.undoInTx(database, record, fields, by)
+      return this.insertPending(database, record, {})
+    })
+  }
+
+  // Item 3.42: the owner corrects a number before confirming it. What was
+  // proposed stays on record as it was, refused; the corrected change waits
+  // in its place, with the person who typed it as its source (rule 9).
+  async revise(changeRecordId: string, { values }: ReviseInput, by: string, byName: string): Promise<ChangeRecord> {
+    const fields = await this.fieldsOfChange(changeRecordId)
+    return this.db.transaction(async (tx) => {
+      const database = tx as Database
+      const record = await this.lockChangeRecord(database, changeRecordId)
+      if (record.status !== 'pending') {
+        throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not pending`)
+      }
+      let patch = { ...(record.patch as Record<string, unknown>) }
+      for (const [key, value] of Object.entries(values)) {
+        if (!(key in patch) || fields.find((field) => field.key === key)?.type !== 'number') {
+          throw new WriterError(`"${key}" is not a number this change sets`)
+        }
+        patch[key] = value
+      }
+      const derived = DERIVED_FIELDS[record.entityTypeKey]
+      if (derived) {
+        // What is calculated from a corrected number is calculated again,
+        // not compared with what it was.
+        for (const key of derived.outputs) if (!(key in values) && derived.reads.some((read) => read in values)) delete patch[key]
+        const current = record.operation === 'update' ? await this.snapshot(database, record.entityTypeKey, record.rowId, derived.reads) : undefined
+        patch = derived.derive(patch, current)
+      }
+      if (fields.some((field) => field.key === 'provenance_id')) {
+        const [source] = await database.insert(provenance).values({ tenantId: this.tenantId, source: 'manual', enteredBy: byName }).returning({ id: provenance.id })
+        patch.provenance_id = assertInserted(source).id
+      }
 
       const now = new Date()
-      let undoPatch: Record<string, unknown>
-
-      if (record.operation === 'create') {
-        await this.removeInTx(database, record.entityTypeKey, record.rowId)
-        undoPatch = {}
-      } else {
-        const previousValues = record.previousValues as Record<string, unknown> | null
-        if (!previousValues) throw new WriterError('no previous values recorded to restore')
-        await this.applyInTx(database, record.entityTypeKey, 'update', record.rowId, hydrateStoredValues(fields, previousValues))
-        undoPatch = previousValues
-      }
-
-      await database.update(changeRecords).set({ status: 'undone', undoneAt: now }).where(eq(changeRecords.id, changeRecordId))
-
-      const [undoRecord] = await database
-        .insert(changeRecords)
-        .values({
-          tenantId: this.tenantId,
-          entityTypeKey: record.entityTypeKey,
-          rowId: record.rowId,
-          operation: 'undo',
-          patch: undoPatch,
-          previousValues: record.patch,
-          riskTier: 'auto',
-          status: 'approved',
-          proposedBy: undoneBy,
-          proposedAt: now,
-          decidedBy: undoneBy,
-          decidedAt: now,
-          appliedAt: now,
-          undoes: changeRecordId,
-        })
-        .returning()
-      await notifyChange(database, { tenantId: this.tenantId, entityTypeKey: 'change_record', operation: 'create' })
-      return assertInserted(undoRecord)
+      await database.update(changeRecords).set({ status: 'rejected', decidedBy: by, decidedAt: now }).where(eq(changeRecords.id, changeRecordId))
+      return this.insertPending(database, record, { patch, proposedBy: `user:${by}`, proposedAt: now, riskReasons: ['catalog_risk_tier'] })
     })
+  }
+
+  // A refused change that another one of the same row took the place of, at
+  // that moment, was corrected by revise().
+  private async wasRevised(database: Database, record: ChangeRecord): Promise<boolean> {
+    const [later] = await database
+      .select({ id: changeRecords.id })
+      .from(changeRecords)
+      .where(
+        and(
+          eq(changeRecords.tenantId, this.tenantId),
+          eq(changeRecords.entityTypeKey, record.entityTypeKey),
+          eq(changeRecords.rowId, record.rowId),
+          ne(changeRecords.id, record.id),
+          gte(changeRecords.proposedAt, record.decidedAt!),
+        ),
+      )
+      .limit(1)
+    return later !== undefined
+  }
+
+  private async insertPending(database: Database, record: ChangeRecord, changed: Partial<typeof changeRecords.$inferInsert>): Promise<ChangeRecord> {
+    const [inserted] = await database
+      .insert(changeRecords)
+      .values({
+        tenantId: this.tenantId,
+        entityTypeKey: record.entityTypeKey,
+        rowId: record.rowId,
+        operation: record.operation,
+        patch: record.patch,
+        previousValues: record.previousValues,
+        riskTier: record.riskTier,
+        riskReasons: record.riskReasons,
+        status: 'pending',
+        proposedBy: record.proposedBy,
+        proposedAt: new Date(),
+        ...changed,
+      })
+      .returning()
+    await notifyChange(database, { tenantId: this.tenantId, entityTypeKey: 'change_record', operation: 'create' })
+    return assertInserted(inserted)
+  }
+
+  private async undoInTx(database: Database, record: ChangeRecord, fields: FieldRecord[], undoneBy: string): Promise<ChangeRecord> {
+    const changeRecordId = record.id
+    if (record.status !== 'approved') {
+      throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not approved`)
+    }
+
+    // Item 3.13: "undoing an old change after a newer one reports a
+    // conflict" — the row must still hold exactly what *this* change set
+    // (`record.patch`, true for both `create` and `update`) or something
+    // newer has touched it since, and undoing would silently discard
+    // that newer value.
+    await this.assertNoConflict(database, record.entityTypeKey, fields, record.rowId, record.patch as Record<string, unknown>)
+
+    const now = new Date()
+    let undoPatch: Record<string, unknown>
+
+    if (record.operation === 'create') {
+      await this.removeInTx(database, record.entityTypeKey, record.rowId)
+      undoPatch = {}
+    } else {
+      const previousValues = record.previousValues as Record<string, unknown> | null
+      if (!previousValues) throw new WriterError('no previous values recorded to restore')
+      await this.applyInTx(database, record.entityTypeKey, 'update', record.rowId, hydrateStoredValues(fields, previousValues))
+      undoPatch = previousValues
+    }
+
+    await database.update(changeRecords).set({ status: 'undone', undoneAt: now }).where(eq(changeRecords.id, changeRecordId))
+
+    const [undoRecord] = await database
+      .insert(changeRecords)
+      .values({
+        tenantId: this.tenantId,
+        entityTypeKey: record.entityTypeKey,
+        rowId: record.rowId,
+        operation: 'undo',
+        patch: undoPatch,
+        previousValues: record.patch,
+        riskTier: 'auto',
+        status: 'approved',
+        proposedBy: undoneBy,
+        proposedAt: now,
+        decidedBy: undoneBy,
+        decidedAt: now,
+        appliedAt: now,
+        undoes: changeRecordId,
+      })
+      .returning()
+    await notifyChange(database, { tenantId: this.tenantId, entityTypeKey: 'change_record', operation: 'create' })
+    return assertInserted(undoRecord)
   }
 
   // A non-locking read — used by the bulk-approve endpoint (index.ts) to

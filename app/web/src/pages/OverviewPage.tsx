@@ -15,6 +15,7 @@ import { MissingCostList } from '../components/MissingCostList.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import { useRouter } from '../router/Router.js'
 import { localized } from './data/shared.js'
+import { useNeedsYourOk } from './ok/shared.js'
 import type { TranslationKey } from '../i18n/translations.js'
 
 // Item 3.11's first-run checklist, shown instead of the dashboard below
@@ -52,6 +53,7 @@ function NeededAttentionSection({ storeId }: { storeId: string | undefined }) {
     queryFn: () => getNeededAttention(tenantId, storeId),
   })
   const data = query.data
+  const toDecide = useNeedsYourOk().data?.decisions.length ?? 0
   if (!data) return null
 
   const goToRecord = (entityTypeKey: string, id: string) => {
@@ -67,7 +69,7 @@ function NeededAttentionSection({ storeId }: { storeId: string | undefined }) {
   }
 
   const nothing =
-    data.pendingChanges === 0 &&
+    toDecide === 0 &&
     data.dishesWithIncompleteCost.length === 0 &&
     data.ingredientsWithoutPreferredQuote.length === 0 &&
     data.unmatchedOrderLines === 0
@@ -79,10 +81,10 @@ function NeededAttentionSection({ storeId }: { storeId: string | undefined }) {
         <p>{t('overview.needed.none')}</p>
       ) : (
         <ul className="overview-needed-list">
-          {data.pendingChanges > 0 && (
+          {toDecide > 0 && (
             <li>
               <button type="button" onClick={() => navigate('pending')}>
-                {t('overview.needed.pendingChanges')}: {data.pendingChanges}
+                {t('overview.needed.pendingChanges')}: {toDecide}
               </button>
             </li>
           )}
