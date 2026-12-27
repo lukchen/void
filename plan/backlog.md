@@ -1172,7 +1172,7 @@ one of them still needs its own confirmation.
 
 ---
 
-## 3.34 — Unknown amounts are visible, not silently missing · `in review`
+## 3.34 — Unknown amounts are visible, not silently missing · `done`
 
 The recipes say "适量" or "待定" for lard, onion, dried chili and others. A line needs a quantity,
 so they could only be left out, and the cost looks complete while being too low.
@@ -1189,7 +1189,7 @@ and names 猪油.
 
 ---
 
-## 3.35 — Ingredient categories and fuller quotes · `todo`
+## 3.35 — Ingredient categories and fuller quotes · `in review`
 
 - User-defined ingredient categories (nothing preset by cuisine). Food, packaging, drinks and
   cleaning supplies currently share one list; cleaning supplies were held back for this reason
@@ -1388,3 +1388,7 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   (a real local install has at most one real owner by construction) — this is test hygiene,
   not fixed here since cleaning it up properly means auditing every test file that creates a
   real owner and never removes it, not a one-line change to 3.19 or 3.27.
+- Catalog fields have no stored order: `Catalog.getEntityType` returns them however Postgres
+  happens to, so the generic form shows them shuffled (来源 first, 中文名称 last), and the order can
+  change after a sync. Found while adding eight quote fields in item 3.35. The list now puts
+  names first, but a real fix needs a `position` column on `catalog_fields`.

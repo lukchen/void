@@ -3,9 +3,11 @@ import { useState } from 'react'
 import { listEntities, type EntityFieldDef, type EntityTypeDef } from '../api/client.js'
 import { useBusinessStore } from '../business/BusinessStoreContext.js'
 import { useLocale } from '../i18n/LocaleContext.js'
+import { RefSelect } from './RefSelect.js'
 import { localized, toCamel } from '../pages/data/shared.js'
 
 const PAGE_SIZE = 20
+const NONE = 'none'
 
 const LIST_COLUMN_TYPES = new Set<EntityFieldDef['type']>(['string', 'number', 'date', 'boolean', 'ref'])
 
@@ -29,11 +31,22 @@ export function EntityTable({
   const [sort, setSort] = useState<string | undefined>(undefined)
   const [order, setOrder] = useState<'asc' | 'desc'>('asc')
 
-  const columns = entityType.fields.filter((f) => LIST_COLUMN_TYPES.has(f.type)).slice(0, 6)
+  // Every reference can be filtered by; `''` is any, NONE is rows without one.
+  const [refFilters, setRefFilters] = useState<Record<string, string>>({})
+
+  const refFields = entityType.fields.filter((f) => f.type === 'ref' && f.refEntityTypeKey !== 'provenance' && !(filters && f.key in filters))
+  // Names first; where a row came from is on its own page.
+  const listed = entityType.fields.filter((f) => LIST_COLUMN_TYPES.has(f.type) && f.refEntityTypeKey !== 'provenance')
+  const columns = [...listed.filter((f) => f.key.startsWith('name')), ...listed.filter((f) => !f.key.startsWith('name'))].slice(0, 6)
+
+  const allFilters = {
+    ...filters,
+    ...Object.fromEntries(Object.entries(refFilters).filter(([, value]) => value !== '').map(([key, value]) => [key, value === NONE ? '' : value])),
+  }
 
   const listQuery = useQuery({
-    queryKey: ['entities', tenantId, entityType.key, query, offset, sort, order, filters],
-    queryFn: () => listEntities(tenantId, entityType.key, { query: query || undefined, limit: PAGE_SIZE, offset, sort, order, filters }),
+    queryKey: ['entities', tenantId, entityType.key, query, offset, sort, order, allFilters],
+    queryFn: () => listEntities(tenantId, entityType.key, { query: query || undefined, limit: PAGE_SIZE, offset, sort, order, filters: allFilters }),
   })
   const rows = listQuery.data?.rows ?? []
   const total = listQuery.data?.total ?? 0
@@ -62,6 +75,26 @@ export function EntityTable({
         }}
       />
 
+      {refFields.length > 0 && (
+        <div className="data-filters">
+          {refFields.map((field) => (
+            <label key={field.key}>
+              {localized(field.name, locale)}{' '}
+              <RefSelect
+                entityTypeKey={field.refEntityTypeKey!}
+                value={refFilters[field.key] ?? ''}
+                emptyLabel={t('data.filter.any')}
+                extra={{ value: NONE, label: t('data.filter.none') }}
+                onChange={(value) => {
+                  setRefFilters((prev) => ({ ...prev, [field.key]: value }))
+                  setOffset(0)
+                }}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+
       {rows.length === 0 && !listQuery.isPending && <p>{t('data.noResults')}</p>}
 
       {rows.length > 0 && (
@@ -85,7 +118,7 @@ export function EntityTable({
               return (
                 <tr key={id}>
                   {columns.map((field) => (
-                    <td key={field.key}>{formatCellValue(row[toCamel(field.key)])}</td>
+                    <td key={field.key}>{(row.names as Record<string, string> | undefined)?.[field.key] ?? formatCellValue(row[toCamel(field.key)])}</td>
                   ))}
                   <td>
                     <button type="button" onClick={() => onSelectRow(id)}>

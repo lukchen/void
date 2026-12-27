@@ -249,20 +249,34 @@ export function IngredientDetail({ entityType, id }: { entityType: EntityTypeDef
             <thead>
               <tr>
                 <th>{t('data.ingredient.supplier')}</th>
+                <th>{t('data.ingredient.product')}</th>
                 <th>{t('data.ingredient.price')}</th>
                 <th>{t('data.ingredient.unit')}</th>
+                <th>{t('data.ingredient.pack')}</th>
+                <th>{t('data.ingredient.minimumOrder')}</th>
                 <th>{t('data.ingredient.quotedAt')}</th>
                 <th>{t('data.ingredient.preferred')}</th>
+                <th>{t('data.ingredient.note')}</th>
               </tr>
             </thead>
             <tbody>
               {quotes.map((quote) => (
                 <tr key={String(quote.id)}>
                   <td>{supplierNames.get(String(quote[toCamel('supplier_id')])) ?? ''}</td>
-                  <td>{String(quote.pricePerUnit ?? '')}</td>
+                  <td>{[quote.brand, quote.specification, quote.itemNumber && `#${String(quote.itemNumber)}`].filter(Boolean).join(', ')}</td>
+                  <td>
+                    {String(quote.pricePerUnit ?? '')}
+                    {Boolean(quote.isEstimate) && ` (${t('data.ingredient.estimate')})`}
+                  </td>
                   <td>{String(quote.unit ?? '')}</td>
-                  <td>{formatDate(quote.quotedAt)}</td>
+                  <td>
+                    {quote.packQuantity ? `${String(quote.packQuantity)} ${String(quote.unit)}` : ''}
+                    {quote.packPrice ? `, ${String(quote.packPrice)}` : ''}
+                  </td>
+                  <td>{String(quote.minimumOrder ?? '')}</td>
+                  <td>{quote.quotedAt ? formatDate(quote.quotedAt) : t('data.ingredient.dateUnknown')}</td>
                   <td>{quote.preferred ? '✓' : ''}</td>
+                  <td>{String(quote.note ?? '')}</td>
                 </tr>
               ))}
             </tbody>

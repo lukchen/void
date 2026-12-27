@@ -151,7 +151,7 @@ export async function generateToolDefinitions(catalog: Catalog): Promise<ToolDef
       name: `update_${entityTypeKey}`,
       entityTypeKey,
       operation: 'update',
-      description: `Update fields on an existing ${label}.`,
+      description: `Update fields on an existing ${label}. Pass null to clear one.`,
       inputSchema: {
         type: 'object',
         properties: { id: { type: 'string' }, ...properties, ...WRITE_SIGNAL_PROPERTIES },

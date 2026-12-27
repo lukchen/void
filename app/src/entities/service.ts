@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm'
+import { and, eq, ilike, isNull, or, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { EntityTypeRecord, FieldRecord } from '../catalog/service.js'
 import { NAME_FIELD_KEYS } from './names.js'
@@ -7,7 +7,7 @@ import { idColumn, resolveColumn, resolveTable, tenantIdColumn } from '../writer
 type Database = NodePgDatabase<Record<string, unknown>>
 
 export interface ListEntityRowsOptions {
-  // Exact-match filters, keyed by catalog field key — the same contract
+  // Null finds the rows without that value. Exact-match filters, keyed by catalog field key — the same contract
   // the search_<entity> AI tool has always had (tools/execute.ts).
   filters?: Record<string, unknown>
   // Item 3.14: "partial matching in both languages" — an ILIKE across
@@ -48,7 +48,8 @@ export async function listEntityRows(
   const conditions = [eq(tenantIdColumn(table), tenantId)]
 
   for (const [key, value] of Object.entries(options.filters ?? {})) {
-    conditions.push(eq(resolveColumn(table, key), value))
+    const column = resolveColumn(table, key)
+    conditions.push(value === null ? isNull(column) : eq(column, value))
   }
 
   if (options.query) {
@@ -70,7 +71,8 @@ export async function listEntityRows(
     .select()
     .from(table)
     .where(whereClause)
-    .orderBy(options.sortDir === 'desc' ? desc(sortColumn) : asc(sortColumn))
+    // Rows without the value come last either way; the id keeps pages stable.
+    .orderBy(options.sortDir === 'desc' ? sql`${sortColumn} desc nulls last` : sql`${sortColumn} asc nulls last`, idColumn(table))
     .limit(options.limit)
     .offset(options.offset)
 

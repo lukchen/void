@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { EntityFieldDef, EntityTypeDef } from '../api/client.js'
 import { useLocale } from '../i18n/LocaleContext.js'
+import { RefSelect } from './RefSelect.js'
 import { localized } from '../pages/data/shared.js'
 
 const FORM_FIELD_TYPES = new Set<EntityFieldDef['type']>(['string', 'number', 'date', 'boolean', 'ref', 'json'])
@@ -69,9 +70,7 @@ function patchFromDraft(fields: EntityFieldDef[], draft: Draft, arrayFields: Set
 
 // Item 3.14: "simple create/edit forms" (bulk entry stays the AI's job) —
 // driven entirely by each field's catalog type (rule 3, rule 10), so a
-// newly registered entity type gets a usable form with no code change. A
-// `ref` field is a plain id input in this v1 — no entity-resolution
-// picker yet, consistent with the backlog's "simple" scope.
+// newly registered entity type gets a usable form with no code change.
 export function EntityForm({
   entityType,
   initialValues,
@@ -114,6 +113,13 @@ export function EntityForm({
               required={field.required}
               value={String(draft[field.key] ?? '')}
               onChange={(e) => setField(field.key, e.target.value)}
+            />
+          ) : field.type === 'ref' && field.refEntityTypeKey && field.refEntityTypeKey !== 'provenance' ? (
+            <RefSelect
+              entityTypeKey={field.refEntityTypeKey}
+              required={field.required}
+              value={String(draft[field.key] ?? '')}
+              onChange={(value) => setField(field.key, value)}
             />
           ) : field.type === 'json' ? (
             <textarea

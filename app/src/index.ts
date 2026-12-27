@@ -62,7 +62,7 @@ import {
 } from './import/service.js'
 import { getDataSummary, getNeededAttention, getSystemStatus } from './overview/service.js'
 import { Provenance } from './provenance/service.js'
-import { coerceFieldTypes, executeTool, isPostgresError, omitBinaryFields, ToolError, toToolError } from './tools/execute.js'
+import { coerceFieldTypes, executeTool, isPostgresError, omitBinaryFields, withRefNames, ToolError, toToolError } from './tools/execute.js'
 import { generateToolDefinitions } from './tools/generate.js'
 import { executeBatchCreate } from './tools/batch.js'
 import { FIXED_TOOL_DEFINITIONS } from './tools/fixed.js'
@@ -743,7 +743,8 @@ app.get('/entities/:entityTypeKey', async (c) => {
   for (const [key, value] of Object.entries(rawQuery)) {
     if (LIST_ENTITIES_RESERVED_PARAMS.has(key)) continue
     if (!fieldKeys.has(key)) return c.json({ error: `"${key}" is not a field of "${entityTypeKey}"` }, 400)
-    filters[key] = value
+    // `?category_id=` finds the rows without one.
+    filters[key] = value === '' ? null : value
   }
 
   try {
@@ -758,7 +759,8 @@ app.get('/entities/:entityTypeKey', async (c) => {
     // Item 3.21: same reasoning as the AI's search_<entity> tool
     // (tools/execute.ts) — a binary field never belongs in a list result,
     // only in reading one specific row.
-    return c.json({ result: rows.map((row) => omitBinaryFields(entityType.fields, row as Record<string, unknown>)), total })
+    const visible = rows.map((row) => omitBinaryFields(entityType.fields, row as Record<string, unknown>))
+    return c.json({ result: await withRefNames({ db, tenantId: actor.tenantId }, entityType, visible), total })
   } catch (error) {
     if (error instanceof Error) return c.json({ error: error.message }, 400)
     throw error

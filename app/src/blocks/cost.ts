@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Decimal } from 'decimal.js'
 import { ingredients, quotes } from '../db/schema.js'
@@ -57,7 +57,9 @@ async function findPreferredQuote(db: Database, tenantId: string, ingredientId: 
     .select({ id: quotes.id, unit: quotes.unit, pricePerUnit: quotes.pricePerUnit })
     .from(quotes)
     .where(and(eq(quotes.tenantId, tenantId), eq(quotes.ingredientId, ingredientId), eq(quotes.preferred, true)))
-    .orderBy(desc(quotes.quotedAt))
+    // A quote of unknown date never beats a dated one (item 3.35); between
+    // two undated ones, the later entered.
+    .orderBy(sql`${quotes.quotedAt} desc nulls last`, desc(quotes.createdAt))
     .limit(1)
   return row
 }
