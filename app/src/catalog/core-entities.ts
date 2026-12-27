@@ -532,6 +532,61 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     name: { zh: '来源', en: 'provenance' },
   })
 
+  // Item 3.38: append-only, so creating a row is how a fee changes — hence
+  // confirm on create, as for dish_price.
+  await catalog.registerEntityType({
+    key: 'channel_fee',
+    name: { zh: '渠道费用', en: 'channel fee' },
+    description: { zh: '费率变动时新建一条并填生效日期，旧的保留', en: 'When a rate changes, add a row with the date it starts; old ones stay' },
+    createRiskTier: 'confirm',
+  })
+  await catalog.addField({
+    entityTypeKey: 'channel_fee',
+    key: 'channel_id',
+    type: 'ref',
+    refEntityTypeKey: 'channel',
+    required: true,
+    name: { zh: '渠道', en: 'channel' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'channel_fee',
+    key: 'store_id',
+    type: 'ref',
+    refEntityTypeKey: 'store',
+    name: { zh: '门店', en: 'store' },
+    description: { zh: '留空表示所有门店', en: 'Leave empty for every store' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'channel_fee',
+    key: 'commission_percent',
+    type: 'number',
+    required: true,
+    riskTier: 'confirm',
+    name: { zh: '抽成百分比', en: 'commission percent' },
+    description: { zh: '30% 填 30；没有抽成填 0', en: '30 for 30%; 0 if there is none' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'channel_fee',
+    key: 'flat_fee',
+    type: 'number',
+    riskTier: 'confirm',
+    name: { zh: '每单固定费用', en: 'flat fee per order' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'channel_fee',
+    key: 'effective_at',
+    type: 'date',
+    required: true,
+    name: { zh: '生效日期', en: 'effective at' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'channel_fee',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
+
   await catalog.registerEntityType({
     key: 'order',
     name: { zh: '订单', en: 'order' },

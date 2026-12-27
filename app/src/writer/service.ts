@@ -39,14 +39,18 @@ function assertInserted<T>(row: T | undefined): T {
   return row
 }
 
-// Rule 4 ("raw files... never mutate") and the Provenance service's own
-// comment (src/provenance/service.ts — "deliberately no delete method"):
-// both entity types are insert-only. Registering them in `writeRegistry`
-// (item 3.1) makes the generic `update_<entity_type>` tool technically
-// reach them unless this is checked — a hardcoded set here, not a catalog
-// flag, since exactly two entity types need it today; generalize into
-// catalog data if a third ever does.
-const IMMUTABLE_ENTITY_TYPES = new Set(['raw_file', 'provenance'])
+// Insert-only entity types, and what to do instead of an update. Rule 4
+// ("raw files... never mutate") and the Provenance service's own comment
+// (src/provenance/service.ts — "deliberately no delete method") for the
+// first two; for channel_fee, item 3.38: an edit in place would change
+// what past months were charged. Registering them in `writeRegistry`
+// makes the generic `update_<entity_type>` tool technically reach them
+// unless this is checked. A mistaken row can still be undone.
+const INSERT_ONLY: Record<string, string> = {
+  raw_file: 'rows are never mutated (rule 4/9) — store a new row with "supersedes_id" pointing at this one instead',
+  provenance: 'rows are never mutated (rule 4/9) — store a new row with "supersedes_id" pointing at this one instead',
+  channel_fee: 'rows are never changed, so past months keep their rate — create a new row with the date the new rate starts',
+}
 
 // Item 3.28: `change_records.patch`/`previous_values` are jsonb, which has
 // no date or binary type — a Date went in and an ISO string comes back, a
@@ -105,10 +109,8 @@ export class Writer {
 
   async propose(input: ProposeInput): Promise<ChangeRecord> {
     const parsed = proposeInput.parse(input)
-    if (parsed.operation === 'update' && IMMUTABLE_ENTITY_TYPES.has(parsed.entityTypeKey)) {
-      throw new WriterError(
-        `"${parsed.entityTypeKey}" rows are never mutated (rule 4/9) — store a new row with "supersedes_id" pointing at this one instead`,
-      )
+    if (parsed.operation === 'update' && INSERT_ONLY[parsed.entityTypeKey]) {
+      throw new WriterError(`"${parsed.entityTypeKey}" ${INSERT_ONLY[parsed.entityTypeKey]}`)
     }
 
     // Item 3.17: a retried call with the same key returns the change

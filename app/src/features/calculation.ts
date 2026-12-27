@@ -1,6 +1,7 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { z } from 'zod'
 import { calculateCost, loadPreferredQuote } from '../blocks/cost.js'
+import { resolveChannelFee } from '../blocks/channel-fee.js'
 import { calculateDishAllergens } from '../blocks/allergens.js'
 import { calculateDishCost } from '../blocks/dish-cost.js'
 import { describeAllMissing, type MissingCostInput } from '../blocks/missing.js'
@@ -25,6 +26,13 @@ const costAggregationParams = z.object({
 
 const dishCostParams = z.object({
   dishId: z.string().uuid(),
+})
+
+const channelFeeParams = z.object({
+  channelId: z.string().uuid(),
+  storeId: z.string().uuid().optional(),
+  // The moment to look at, e.g. when an order was placed. Default now.
+  asOf: z.coerce.date().optional(),
 })
 
 const preferredQuotePriceParams = z.object({
@@ -66,6 +74,11 @@ const calculationBlocks: Record<string, (db: Database, tenantId: string, params:
   dish_allergens: async (db, tenantId, params) => {
     const parsed = dishCostParams.parse(params)
     return calculateDishAllergens(db, tenantId, parsed.dishId)
+  },
+  // Item 3.38.
+  channel_fee: async (db, tenantId, params) => {
+    const { channelId, storeId, asOf } = channelFeeParams.parse(params)
+    return resolveChannelFee(db, tenantId, channelId, storeId, asOf)
   },
   // Item 2.8's Condition trigger needs *some* current numeric value to
   // compare against a threshold ("牛腩's cost crossing a threshold"); an

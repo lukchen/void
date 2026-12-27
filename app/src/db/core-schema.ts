@@ -284,6 +284,36 @@ export const dishPrices = pgTable(
   ],
 )
 
+// Item 3.38: what a channel keeps of each order. Append-only like
+// dishPrices: a new rate is a new row with its own date, so what applied
+// last month stays readable. Read through blocks/channel-fee.ts.
+export const channelFees = pgTable(
+  'channel_fees',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => channels.id),
+    // Null: every store. FK added by hand in the migration, like
+    // dishPrices.storeId.
+    storeId: uuid('store_id'),
+    // 30 means 30%.
+    commissionPercent: numeric('commission_percent').notNull(),
+    // Per order, in the business's currency.
+    flatFee: numeric('flat_fee').notNull().default('0'),
+    effectiveAt: timestamp('effective_at', { withTimezone: true }).notNull(),
+    provenanceId: uuid('provenance_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // Two rates from the same moment would leave no answer to "which one".
+    unique('channel_fees_place_and_time').on(table.tenantId, table.channelId, table.storeId, table.effectiveAt).nullsNotDistinct(),
+    check('channel_fees_percent_range', sql`${table.commissionPercent} >= 0 and ${table.commissionPercent} <= 100`),
+    check('channel_fees_flat_not_negative', sql`${table.flatFee} >= 0`),
+  ],
+)
+
 export const orders = pgTable(
   'orders',
   {

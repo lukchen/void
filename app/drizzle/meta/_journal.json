@@ -218,6 +218,13 @@
       "when": 1798402240267,
       "tag": "0030_dish_details",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798402638485,
+      "tag": "0031_channel_fees",
+      "breakpoints": true
     }
   ]
 }

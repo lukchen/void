@@ -7,6 +7,7 @@ import { type EntityNames, groupBy, isUuid, labelOf, loadEntityNames, NAME_FIELD
 import { notifyChange } from '../events/notify.js'
 import { writeRegistry } from '../writer/registry.js'
 import { Writer } from '../writer/service.js'
+import { effectiveFromLocalDay } from './effective-date.js'
 import { attachProvenance, coerceFieldTypes, extractSignals, type RowSignals, type ToolContext, ToolError, toToolError } from './execute.js'
 import { pickByNameOrId } from './reference.js'
 import { validatePatchAgainstCatalog } from './validate.js'
@@ -193,7 +194,7 @@ export async function createRecords(
           const tenantDb = tx as ToolContext['db']
           const writer = new Writer(tenantDb, ctx.tenantId, new Catalog(tenantDb, ctx.tenantId))
           const rawFileId = planned.signals.rawFileId ?? options.rawFileId
-          const patch = await attachProvenance(writer, planned.entityType, coerceFieldTypes(planned.entityType.fields, planned.patch), {
+          const patch = await attachProvenance(writer, planned.entityType, coerceFieldTypes(planned.entityType.fields, await effectiveFromLocalDay(ctx, planned.patch)), {
             rawFileId,
             locator: planned.signals.sourceLocation,
             enteredBy: planned.signals.enteredBy,
