@@ -35,7 +35,9 @@ async function loadRecipe(db: Database, tenantId: string, recipeId: string) {
   return row
 }
 
-async function loadLines(db: Database, tenantId: string, recipeId: string) {
+export type RecipeLine = Pick<typeof recipeLines.$inferSelect, 'ingredientId' | 'subRecipeId' | 'quantity' | 'unit' | 'quantityNote'>
+
+export async function loadRecipeLines(db: Database, tenantId: string, recipeId: string): Promise<RecipeLine[]> {
   return db
     .select({
       ingredientId: recipeLines.ingredientId,
@@ -76,7 +78,10 @@ async function loadIngredient(db: Database, tenantId: string, ingredientId: stri
 // A quantity that is unknown or cannot be converted throws, naming the
 // ingredient — unless `onMissing` is given: then it is reported there and left out, so
 // a caller can list everything missing instead of only the first.
-export async function expandRecipe(db: Database, tenantId: string, recipeId: string, onMissing?: OnMissing): Promise<ExpandedLine[]> {
+//
+// `ownLines` stands in for the recipe's own lines (not its sub-recipes'),
+// for a dish ordered with something swapped or left out (item 3.37).
+export async function expandRecipe(db: Database, tenantId: string, recipeId: string, onMissing?: OnMissing, ownLines?: RecipeLine[]): Promise<ExpandedLine[]> {
   const edges = await loadConversionEdges(db, tenantId)
   const totals = new Map<string, { quantity: Decimal; unit: string }>()
 
@@ -107,7 +112,7 @@ export async function expandRecipe(db: Database, tenantId: string, recipeId: str
     const nextAncestry = new Set(ancestry)
     nextAncestry.add(currentRecipeId)
 
-    const lines = await loadLines(db, tenantId, currentRecipeId)
+    const lines = ancestry.size === 0 && ownLines ? ownLines : await loadRecipeLines(db, tenantId, currentRecipeId)
     for (const line of lines) {
       if (line.ingredientId) {
         const existing = totals.get(line.ingredientId)

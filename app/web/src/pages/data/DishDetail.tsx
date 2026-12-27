@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { getDishCost, listEntities, readEntityRow, updateEntityRow, type EntityTypeDef } from '../../api/client.js'
+import { type DishChoice, getDishCost, listEntities, readEntityRow, updateEntityRow, type EntityTypeDef } from '../../api/client.js'
 import { EntityForm } from '../../components/EntityForm.js'
 import { DishAllergens } from '../../components/DishAllergens.js'
+import { DishOptions } from '../../components/DishOptions.js'
 import { MissingCostList } from '../../components/MissingCostList.js'
 import { useBusinessStore } from '../../business/BusinessStoreContext.js'
 import { useLocale } from '../../i18n/LocaleContext.js'
@@ -20,6 +21,8 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
   const { setParams } = useRouter()
   const queryClient = useQueryClient()
   const [error, setError] = useState<string | null>(null)
+  // Cost, price and allergens are all shown for this choice (item 3.37).
+  const [choices, setChoices] = useState<DishChoice[]>([])
 
   const rowQuery = useQuery({
     queryKey: ['entity-row', tenantId, 'dish', id],
@@ -41,8 +44,9 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
   const recipeNames = new Map((recipesQuery.data?.rows ?? []).map((r) => [String(r.id), String(r.nameZh || r.nameEn || r.id)]))
 
   const costQuery = useQuery({
-    queryKey: ['dish-cost', tenantId, id],
-    queryFn: () => getDishCost(tenantId, id),
+    queryKey: ['dish-cost', tenantId, id, choices],
+    queryFn: () => getDishCost(tenantId, id, choices),
+    placeholderData: keepPreviousData,
     retry: false,
   })
 
@@ -54,6 +58,7 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
       await queryClient.invalidateQueries({ queryKey: ['entities', tenantId, 'dish'] })
       await queryClient.invalidateQueries({ queryKey: ['dish-cost', tenantId, id] })
       await queryClient.invalidateQueries({ queryKey: ['dish-allergens', tenantId, id] })
+      await queryClient.invalidateQueries({ queryKey: ['dish-price', tenantId, id] })
     },
     onError: (e: Error) => setError(e.message),
   })
@@ -132,6 +137,8 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
         )}
       </section>
 
+      <DishOptions dishId={id} channels={channelsQuery.data?.rows ?? []} choices={choices} onChange={setChoices} />
+
       <section className="data-detail-section">
         <h3>{t('data.dish.cost')}</h3>
         {costQuery.isPending && <p>{t('common.loading')}</p>}
@@ -150,10 +157,10 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
                 <MissingCostList missing={costQuery.data.missing} />
               </div>
             )}
-            {costQuery.data.costSoFar !== null && costQuery.data.portion && (
+            {costQuery.data.costSoFar !== null && (
               <p>
-                {costQuery.data.complete ? t('data.dish.costTotal') : t('data.dish.costSoFar')}: {costQuery.data.costSoFar} ({t('data.dish.costPortion')} {costQuery.data.portion.quantity}{' '}
-                {costQuery.data.portion.unit})
+                {costQuery.data.complete ? t('data.dish.costTotal') : t('data.dish.costSoFar')}: {costQuery.data.costSoFar}
+                {costQuery.data.portion && ` (${t('data.dish.costPortion')} ${costQuery.data.portion.quantity} ${costQuery.data.portion.unit})`}
               </p>
             )}
             {costQuery.data.lines.length > 0 && (
@@ -186,7 +193,7 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
         )}
       </section>
 
-      <DishAllergens dishId={id} />
+      <DishAllergens dishId={id} choices={choices} />
 
       <section className="data-detail-section">
         <h3>{t('data.row.provenance')}</h3>

@@ -1,14 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
-import { getDishAllergens } from '../api/client.js'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { type DishChoice, getDishAllergens } from '../api/client.js'
 import { useBusinessStore } from '../business/BusinessStoreContext.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 
 // Item 3.36: derived and stated allergens side by side, with any
 // difference called out rather than resolved.
-export function DishAllergens({ dishId }: { dishId: string }) {
+export function DishAllergens({ dishId, choices }: { dishId: string; choices: DishChoice[] }) {
   const { t } = useLocale()
   const { tenantId } = useBusinessStore()
-  const { data } = useQuery({ queryKey: ['dish-allergens', tenantId, dishId], queryFn: () => getDishAllergens(tenantId, dishId) })
+  const { data } = useQuery({ queryKey: ['dish-allergens', tenantId, dishId, choices], queryFn: () => getDishAllergens(tenantId, dishId, choices), placeholderData: keepPreviousData })
   if (!data) return null
   return (
     <section className="data-detail-section">
@@ -35,6 +35,18 @@ export function DishAllergens({ dishId }: { dishId: string }) {
       <p>
         {t('allergens.stated')}: {data.stated.length > 0 ? data.stated.join(', ') : t('allergens.notStated')}
       </p>
+      {data.options.length > 0 && (
+        <>
+          <p>{t('allergens.options')}</p>
+          <ul>
+            {data.options.map((option) => (
+              <li key={`${option.componentId}-${option.optionId}`}>
+                {option.name} — {option.allergens.join(', ')}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   )
 }

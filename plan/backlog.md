@@ -1227,6 +1227,10 @@ removals, paid add-ons, combos for one and combos for two. None fits today's mod
 
 **Acceptance:** agreed in the proposal, using 天津黄汤牛肉拉面, 加牛肉 and 江西兄弟套餐 as cases.
 
+**Decided 2026-12-27:** all four recommendations in `plan/proposals/3.37-choices-add-ons-combos.md`.
+The amount and price of 加牛肉 and the contents of 江西兄弟套餐 are still to come from the owner; they are
+data to enter, not code.
+
 ---
 
 ## 3.38 — Channel fees · `done`
@@ -1295,11 +1299,8 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   independent, fully-quoted fixture instead, like every cost-related test already does, so
   this didn't block that item). Not fixed here: picking real-looking prices for
   water/rock sugar/salt/vinegar is a data decision, not a code change.
-- Order-line modifiers (spice level, add-ons): item 3.7 deliberately doesn't model these
-  structurally — `order_lines.modifier_text` just keeps the platform's own wording as free
-  text. Revisit once something actually needs to query or report by modifier (e.g. "how
-  often is 不要香菜 picked") — that's a real data-modelling decision (one row per modifier?
-  a fixed modifier catalog per dish?), not a one-line addition to 3.7.
+- ~~Order-line modifiers (spice level, add-ons) are free text only.~~ Done in 3.37:
+  `order_line_option` rows next to `order_lines.modifier_text`.
 - `tests/auth.test.ts`'s "login attempts are rate-limited" test (item 3.9) has occasionally
   timed out (default 5000ms) during a full `npm test` run, but always passes in isolation
   immediately after — looks like plain timing sensitivity (11 sequential password-hash

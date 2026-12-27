@@ -76,7 +76,7 @@ describe('item 3.33 — first prices reviewed together', () => {
       rows: [s.price('菜0', 'A', '12'), s.price('菜0', 'B', '15.60'), s.price('菜0', 'C', '120'), s.price('菜1', 'A', '2.99'), s.price('菜2', 'A', '3.00')],
     })
     const { rows } = await s.review()
-    const warnings = Object.fromEntries(rows.flatMap((r) => r.cells.map((c) => [`${r.dish} ${c.price}`, c.warnings])))
+    const warnings = Object.fromEntries(rows.flatMap((r) => r.cells.map((c) => [`${r.name} ${c.price}`, c.warnings])))
     expect(warnings).toEqual({ '菜0 12': [], '菜0 15.60': [], '菜0 120': ['far_from_others'], '菜1 2.99': ['below_cost'], '菜2 3.00': [] })
     expect(rows[0]!.cost).toEqual({ amount: '3', complete: true })
   })
@@ -98,7 +98,7 @@ describe('item 3.33 — first prices reviewed together', () => {
     await s.call('update_dish', { id: dish.id, price: '11' })
 
     const { rows, columns } = await s.review()
-    expect(rows.map((r) => r.dish)).toEqual(['菜1'])
+    expect(rows.map((r) => r.name)).toEqual(['菜1'])
     expect(columns).toEqual([{ key: '|', channel: null, store: null }])
     const [own] = await s.approve([rows[0]!.cells[0]!.changeId])
     expect(own!.status).toBe('ok')

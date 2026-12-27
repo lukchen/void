@@ -1,10 +1,12 @@
 import { and, eq, inArray, isNull, or } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Decimal } from 'decimal.js'
-import { changeRecords, dishes, dishPrices } from '../db/schema.js'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
+import { changeRecords, dishes, dishPrices, optionPrices, options } from '../db/schema.js'
 import { stores } from '../db/business-schema.js'
 import { loadEntityNames } from '../entities/names.js'
 import { calculateDishCost, DishCostError } from './dish-cost.js'
+import { describeOption } from './dish-options.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
 type ChangeRecord = typeof changeRecords.$inferSelect
@@ -34,9 +36,11 @@ export interface PriceReviewCell {
 }
 
 export interface PriceReviewRow {
-  dishId: string
-  dish: string
-  // `complete: false` is a lower bound: a price under it is below cost for
+  // A dish, or an option's extra price (item 3.37).
+  kind: 'dish' | 'option'
+  id: string
+  name: string
+  // What one costs. `complete: false` is a lower bound: a price under it is below cost for
   // certain, one above it may still be. Null: not even that is known.
   cost: { amount: string; complete: boolean } | null
   // Prices in force already (its own price, other channels).
@@ -45,15 +49,17 @@ export interface PriceReviewRow {
 }
 
 export interface PriceReview {
-  // One per channel (and store, when the price is for one); a dish's own
-  // price has neither.
+  // One per channel (and store, when the price is for one); a price that
+  // holds wherever there is no other has neither.
   columns: Array<{ key: string; channel: string | null; store: string | null }>
   rows: PriceReviewRow[]
 }
 
 interface ProposedPrice {
   record: ChangeRecord
-  dishId: string
+  kind: 'dish' | 'option'
+  // Of the dish or option.
+  id: string
   channelId: string | null
   storeId: string | null
   price: string
@@ -66,13 +72,17 @@ function proposedPrice(record: ChangeRecord): ProposedPrice | null {
   const patch = record.patch as Record<string, unknown>
   if (record.entityTypeKey === 'dish_price' && record.operation === 'create') {
     if (typeof patch.dish_id !== 'string' || typeof patch.channel_id !== 'string' || typeof patch.price !== 'string') return null
-    return { record, dishId: patch.dish_id, channelId: patch.channel_id, storeId: (patch.store_id as string | null) ?? null, price: patch.price }
+    return { record, kind: 'dish', id: patch.dish_id, channelId: patch.channel_id, storeId: (patch.store_id as string | null) ?? null, price: patch.price }
+  }
+  if (record.entityTypeKey === 'option_price' && record.operation === 'create') {
+    if (typeof patch.option_id !== 'string' || typeof patch.price !== 'string') return null
+    return { record, kind: 'option', id: patch.option_id, channelId: (patch.channel_id as string | null) ?? null, storeId: (patch.store_id as string | null) ?? null, price: patch.price }
   }
   // Giving a dish its own price for the first time — and nothing else with it.
   if (record.entityTypeKey === 'dish' && record.operation === 'update') {
     const onlyPrice = Object.keys(patch).every((key) => key === 'price' || key === 'provenance_id')
     if (!onlyPrice || typeof patch.price !== 'string') return null
-    return { record, dishId: record.rowId, channelId: null, storeId: null, price: patch.price }
+    return { record, kind: 'dish', id: record.rowId, channelId: null, storeId: null, price: patch.price }
   }
   return null
 }
@@ -81,8 +91,17 @@ function proposedPrice(record: ChangeRecord): ProposedPrice | null {
 // price counts for a store too, since it is what that store sells at now
 // (blocks/pricing.ts's lookup order).
 async function replacesPrice(db: Database, tenantId: string, proposed: ProposedPrice): Promise<boolean> {
+  if (proposed.kind === 'option') {
+    const orWider = (column: AnyPgColumn, id: string | null) => (id ? or(eq(column, id), isNull(column)) : isNull(column))
+    const [existing] = await db
+      .select({ id: optionPrices.id })
+      .from(optionPrices)
+      .where(and(eq(optionPrices.tenantId, tenantId), eq(optionPrices.optionId, proposed.id), orWider(optionPrices.channelId, proposed.channelId), orWider(optionPrices.storeId, proposed.storeId)))
+      .limit(1)
+    return existing !== undefined
+  }
   if (proposed.channelId === null) {
-    const [dish] = await db.select({ price: dishes.price }).from(dishes).where(and(eq(dishes.tenantId, tenantId), eq(dishes.id, proposed.dishId)))
+    const [dish] = await db.select({ price: dishes.price }).from(dishes).where(and(eq(dishes.tenantId, tenantId), eq(dishes.id, proposed.id)))
     return dish?.price != null
   }
   const [existing] = await db
@@ -91,7 +110,7 @@ async function replacesPrice(db: Database, tenantId: string, proposed: ProposedP
     .where(
       and(
         eq(dishPrices.tenantId, tenantId),
-        eq(dishPrices.dishId, proposed.dishId),
+        eq(dishPrices.dishId, proposed.id),
         eq(dishPrices.channelId, proposed.channelId),
         proposed.storeId ? or(eq(dishPrices.storeId, proposed.storeId), isNull(dishPrices.storeId)) : isNull(dishPrices.storeId),
       ),
@@ -100,13 +119,14 @@ async function replacesPrice(db: Database, tenantId: string, proposed: ProposedP
   return existing !== undefined
 }
 
-// For Writer.approve to run inside its own transaction. The dish row is
-// locked first, so two approvals of the same dish cannot both find it
+// For Writer.approve to run inside its own transaction. The dish (or
+// option) is locked first, so two approvals of the same one cannot both find it
 // unpriced.
 export async function isFirstPrice(db: Database, tenantId: string, record: ChangeRecord): Promise<boolean> {
   const proposed = proposedPrice(record)
   if (!proposed) return false
-  await db.select({ id: dishes.id }).from(dishes).where(and(eq(dishes.tenantId, tenantId), eq(dishes.id, proposed.dishId))).for('update')
+  const table = proposed.kind === 'dish' ? dishes : options
+  await db.select({ id: table.id }).from(table).where(and(eq(table.tenantId, tenantId), eq(table.id, proposed.id))).for('update')
   return !(await replacesPrice(db, tenantId, proposed))
 }
 
@@ -129,51 +149,61 @@ export async function reviewFirstPrices(db: Database, tenantId: string): Promise
   const pending = await db
     .select()
     .from(changeRecords)
-    .where(and(eq(changeRecords.tenantId, tenantId), eq(changeRecords.status, 'pending'), inArray(changeRecords.entityTypeKey, ['dish_price', 'dish'])))
+    .where(and(eq(changeRecords.tenantId, tenantId), eq(changeRecords.status, 'pending'), inArray(changeRecords.entityTypeKey, ['dish_price', 'dish', 'option_price'])))
     .orderBy(changeRecords.proposedAt)
   const candidates = pending.map(proposedPrice).filter((p): p is ProposedPrice => p !== null)
   if (candidates.length === 0) return { columns: [], rows: [] }
 
-  const dishIds = [...new Set(candidates.map((p) => p.dishId))]
-  const [dishNames, channelNames, storeRows, dishRows, priceRows] = await Promise.all([
+  const dishIds = [...new Set(candidates.filter((p) => p.kind === 'dish').map((p) => p.id))]
+  const optionIds = [...new Set(candidates.filter((p) => p.kind === 'option').map((p) => p.id))]
+  const [dishNames, channelNames, storeRows, dishRows, dishPriceRows, optionPriceRows] = await Promise.all([
     loadEntityNames(db, tenantId, 'dish', dishIds),
     loadEntityNames(db, tenantId, 'channel'),
     db.select({ id: stores.id, name: stores.name }).from(stores).where(eq(stores.tenantId, tenantId)),
     db.select({ id: dishes.id, price: dishes.price }).from(dishes).where(and(eq(dishes.tenantId, tenantId), inArray(dishes.id, dishIds))),
     db.select().from(dishPrices).where(and(eq(dishPrices.tenantId, tenantId), inArray(dishPrices.dishId, dishIds))).orderBy(dishPrices.effectiveAt),
+    db.select().from(optionPrices).where(and(eq(optionPrices.tenantId, tenantId), inArray(optionPrices.optionId, optionIds))).orderBy(optionPrices.effectiveAt),
   ])
   const storeNames = new Map(storeRows.map((row) => [row.id, row.name]))
 
-  const first: ProposedPrice[] = []
-  for (const candidate of candidates) {
-    // A dish that is itself still pending is approved first, on its own.
-    if (dishNames.has(candidate.dishId) && !(await replacesPrice(db, tenantId, candidate))) first.push(candidate)
+  // Name and cost of what is priced; null while it is itself still pending
+  // (that is approved first, on its own).
+  const describe = async (kind: 'dish' | 'option', id: string): Promise<Pick<PriceReviewRow, 'name' | 'cost'> | null> => {
+    if (kind === 'option') return describeOption(db, tenantId, id)
+    const name = dishNames.get(id)?.label
+    if (name === undefined) return null
+    try {
+      const { costSoFar, complete } = await calculateDishCost(db, tenantId, id)
+      return { name, cost: costSoFar === null ? null : { amount: costSoFar, complete } }
+    } catch (error) {
+      if (!(error instanceof DishCostError)) throw error
+      return { name, cost: null }
+    }
   }
 
   const columns = new Map<string, PriceReview['columns'][number]>()
   const rows: PriceReviewRow[] = []
-  for (const dishId of dishIds) {
-    const proposals = first.filter((p) => p.dishId === dishId)
+  for (const { kind, id } of [...dishIds.map((id) => ({ kind: 'dish' as const, id })), ...optionIds.map((id) => ({ kind: 'option' as const, id }))]) {
+    const proposals: ProposedPrice[] = []
+    for (const candidate of candidates) {
+      if (candidate.kind === kind && candidate.id === id && !(await replacesPrice(db, tenantId, candidate))) proposals.push(candidate)
+    }
     if (proposals.length === 0) continue
+    const described = await describe(kind, id)
+    if (!described) continue
+    const { cost } = described
 
     // The latest price of each channel and store, plus the dish's own.
-    const current = new Map(priceRows.filter((row) => row.dishId === dishId).map((row) => [columnKeyOf(row), row.price]))
-    const own = dishRows.find((row) => row.id === dishId)?.price
+    const priceRows = kind === 'dish' ? dishPriceRows.filter((row) => row.dishId === id) : optionPriceRows.filter((row) => row.optionId === id)
+    const current = new Map(priceRows.map((row) => [columnKeyOf(row), row.price]))
+    const own = kind === 'dish' ? dishRows.find((row) => row.id === id)?.price : null
     if (own != null) current.set('|', own)
     const currentPrices = [...current.values()]
 
-    let cost: PriceReviewRow['cost'] = null
-    try {
-      const { costSoFar, complete } = await calculateDishCost(db, tenantId, dishId)
-      if (costSoFar !== null) cost = { amount: costSoFar, complete }
-    } catch (error) {
-      if (!(error instanceof DishCostError)) throw error
-    }
-
     rows.push({
-      dishId,
-      dish: dishNames.get(dishId)!.label,
-      cost,
+      kind,
+      id,
+      ...described,
       currentPrices,
       cells: proposals.map((proposal) => {
         const columnKey = columnKeyOf(proposal)
