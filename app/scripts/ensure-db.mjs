@@ -5,14 +5,14 @@ import pg from 'pg'
 
 const { Client } = pg
 
-// Single place that knows how to get a healthy Postgres running. Wired as
-// the `premigrate` hook so `npm run migrate`, `npm test` and `npm run dev`
-// all bring the database up themselves instead of asking for a manual
-// step first. Idempotent and fast once it's already up, whatever is
-// actually serving DATABASE_URL — Docker, a native install, or (on a
-// Windows box with no Docker, see plan/history.md 2026-12-24) a Postgres
-// running inside WSL, which WSL2 forwards to Windows' own `localhost`
-// automatically.
+// Single place that knows how to get a healthy Postgres *server* running
+// — not any one database on it. Wired as the `premigrate` hook (`npm run
+// migrate`, `npm run dev`) and, via `premigrate:test`, ahead of
+// ensure-test-db.mjs too, so nothing has to ask for a manual step first.
+// Idempotent and fast once it's already up, whatever is actually serving
+// DATABASE_URL — Docker, a native install, or (on a Windows box with no
+// Docker, see plan/history.md 2026-12-24) a Postgres running inside WSL,
+// which WSL2 forwards to Windows' own `localhost` automatically.
 const databaseUrl = process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5432/void'
 
 async function isReachable() {
