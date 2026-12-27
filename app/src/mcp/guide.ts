@@ -69,6 +69,17 @@ with \`status: "pending"\` and tell the user what's waiting on them.
 owner 能）——做完一批工作后，用 \`status: "pending"\` 调一下 \`list_changes\`，把等待
 处理的内容告诉用户。
 
+## What one sale uses / 每份用量
+
+A dish costs **one sale**, not the whole recipe: \`recipe_quantity\` (default 1, in the
+recipe's yield unit) says how much of the recipe one sale uses. Tea eggs from a pot of 15
+sold singly: leave it at 1. A dish that uses 250 g of a 6500 g batch: \`recipe_quantity\`
+"250", \`recipe_unit\` "g".
+
+菜品成本算的是**卖出一份**，不是整锅：\`recipe_quantity\`（默认 1，单位同配方产出单位）表示
+一份用掉多少配方。一锅 15 个的茶叶蛋按个卖，保持 1；一份用掉 6500 克里的 250 克，就填
+\`recipe_quantity\` "250"、\`recipe_unit\` "g"。
+
 ## Unit conversions and yield loss / 单位换算与出成率（item 3.20）
 
 Every business already has the standard conversions (g/kg/lb/oz, ml/l/fl_oz/cup/qt/gal,

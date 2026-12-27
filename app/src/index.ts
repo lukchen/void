@@ -42,12 +42,13 @@ import {
 import { addMemberInput, createBusinessInput, updateBusinessInput, updateMemberRoleInput } from './business/schemas.js'
 import { businesses } from './db/business-schema.js'
 import { ClaudeDesktopConfigError, connectClaudeDesktop, disconnectClaudeDesktop } from './mcp/claude-desktop-config.js'
-import { CostAggregationError, calculateCost } from './blocks/cost.js'
+import { CostAggregationError } from './blocks/cost.js'
+import { calculateDishCost, DishCostError } from './blocks/dish-cost.js'
 import { SalesSummaryError } from './blocks/sales.js'
 import { scaleToYield } from './blocks/yield-loss.js'
 import { Catalog } from './catalog/service.js'
 import { db, pool } from './db/client.js'
-import { dishes, rawFiles, recipes } from './db/schema.js'
+import { rawFiles } from './db/schema.js'
 import { env } from './env.js'
 import { listEntityRows } from './entities/service.js'
 import { runCalculationBlock, CalculationBlockError } from './features/calculation.js'
@@ -706,9 +707,8 @@ app.get('/recipes/:id/scale', async (c) => {
 
 // Item 3.14: the Dish page's "current cost broken down line by line"
 // (2.4) — same reasoning as /recipes/:id/scale, a View can't carry this
-// shape. Defaults to the dish's own recipe's native yield when no
-// quantity/unit is given, so the plain "what does this dish cost right
-// now" case needs no query params. "A dish whose cost cannot be computed
+// shape. With no quantity/unit it is the cost of one sale of the dish
+// (item 3.29, blocks/dish-cost.ts), never the whole batch. "A dish whose cost cannot be computed
 // says which ingredient has no quote" (not a 500): CostAggregationError
 // already names the ingredient in its message (blocks/cost.ts).
 app.get('/dishes/:id/cost', async (c) => {
@@ -718,27 +718,14 @@ app.get('/dishes/:id/cost', async (c) => {
   } catch (error) {
     return handleAuthError(c, error)
   }
-  const [dish] = await db
-    .select({ recipeId: dishes.recipeId })
-    .from(dishes)
-    .where(and(eq(dishes.tenantId, actor.tenantId), eq(dishes.id, c.req.param('id'))))
-    .limit(1)
-  if (!dish) return c.json({ error: 'no such dish' }, 404)
-  if (!dish.recipeId) return c.json({ error: 'this dish has no recipe yet' }, 400)
-
-  const [recipe] = await db
-    .select({ yieldQty: recipes.yieldQty, yieldUnit: recipes.yieldUnit })
-    .from(recipes)
-    .where(and(eq(recipes.tenantId, actor.tenantId), eq(recipes.id, dish.recipeId)))
-    .limit(1)
-  if (!recipe) return c.json({ error: 'this dish\'s recipe no longer exists' }, 400)
-
-  const quantity = c.req.query('quantity') ?? recipe.yieldQty
-  const unit = c.req.query('unit') ?? recipe.yieldUnit
   try {
-    const cost = await calculateCost(db, actor.tenantId, dish.recipeId, quantity, unit)
+    const cost = await calculateDishCost(db, actor.tenantId, c.req.param('id'), {
+      quantity: c.req.query('quantity'),
+      unit: c.req.query('unit'),
+    })
     return c.json({ result: cost })
   } catch (error) {
+    if (error instanceof DishCostError) return c.json({ error: error.message }, error.reason === 'no_dish' ? 404 : 400)
     if (error instanceof CostAggregationError) return c.json({ error: error.message }, 422)
     if (error instanceof Error) return c.json({ error: error.message }, 400)
     throw error

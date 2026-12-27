@@ -33,6 +33,7 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   catalog_unit_conversions_factor_positive: 'A unit conversion factor must be greater than zero.',
   catalog_unit_conversions_distinct_units: 'A unit conversion needs two different units — "from" and "to" cannot be the same.',
   catalog_yield_ratios_ratio_valid: 'A yield ratio must be greater than zero and at most 1 (no more than 100% usable).',
+  dishes_recipe_quantity_positive: 'The amount of recipe one sale uses must be greater than zero.',
   users_email_unique: 'An account with this email already exists.',
   memberships_tenant_user_unique: 'This user is already a member of this business.',
 }

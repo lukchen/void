@@ -482,6 +482,7 @@ export interface CostLine {
 
 export interface CostResult {
   totalCost: string
+  portion: { quantity: string; unit: string }
   lines: CostLine[]
 }
 

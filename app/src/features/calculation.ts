@@ -1,6 +1,7 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { z } from 'zod'
 import { calculateCost, loadPreferredQuote } from '../blocks/cost.js'
+import { calculateDishCost } from '../blocks/dish-cost.js'
 import { salesSummary } from '../blocks/sales.js'
 import type { SalesRange } from '../blocks/timezone.js'
 import { decimalString } from '../blocks/unit-conversion.js'
@@ -18,6 +19,10 @@ const costAggregationParams = z.object({
   recipeId: z.string().uuid(),
   targetQuantity: decimalString,
   targetUnit: z.string().min(1),
+})
+
+const dishCostParams = z.object({
+  dishId: z.string().uuid(),
 })
 
 const preferredQuotePriceParams = z.object({
@@ -47,6 +52,13 @@ const calculationBlocks: Record<string, (db: Database, tenantId: string, params:
   cost_aggregation: async (db, tenantId, params) => {
     const parsed = costAggregationParams.parse(params)
     return calculateCost(db, tenantId, parsed.recipeId, parsed.targetQuantity, parsed.targetUnit)
+  },
+  // Item 3.29: what one sale of a dish costs. A View, Trigger or Output
+  // about dishes uses this, not `cost_aggregation` with a hand-picked
+  // quantity — the dish itself knows its portion.
+  dish_cost: async (db, tenantId, params) => {
+    const parsed = dishCostParams.parse(params)
+    return calculateDishCost(db, tenantId, parsed.dishId)
   },
   // Item 2.8's Condition trigger needs *some* current numeric value to
   // compare against a threshold ("牛腩's cost crossing a threshold"); an

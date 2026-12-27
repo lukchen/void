@@ -1,6 +1,6 @@
 import { and, eq, isNull, notExists, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { CostAggregationError, calculateCost } from '../blocks/cost.js'
+import { calculateDishCost } from '../blocks/dish-cost.js'
 import {
   changeRecords,
   dishes,
@@ -38,24 +38,16 @@ export async function getNeededAttention(db: Database, tenantId: string, storeId
   const pendingChanges = pendingRow?.count ?? 0
 
   const dishRows = await db
-    .select({
-      id: dishes.id,
-      nameZh: dishes.nameZh,
-      nameEn: dishes.nameEn,
-      recipeId: dishes.recipeId,
-      yieldQty: recipes.yieldQty,
-      yieldUnit: recipes.yieldUnit,
-    })
+    .select({ id: dishes.id, nameZh: dishes.nameZh, nameEn: dishes.nameEn })
     .from(dishes)
-    .innerJoin(recipes, eq(recipes.id, dishes.recipeId))
     .where(eq(dishes.tenantId, tenantId))
 
   const dishesWithUncomputableCost: NeededAttention['dishesWithUncomputableCost'] = []
   for (const dish of dishRows) {
     try {
-      await calculateCost(db, tenantId, dish.recipeId, dish.yieldQty, dish.yieldUnit)
+      await calculateDishCost(db, tenantId, dish.id)
     } catch (error) {
-      const message = error instanceof CostAggregationError || error instanceof Error ? error.message : String(error)
+      const message = error instanceof Error ? error.message : String(error)
       dishesWithUncomputableCost.push({ id: dish.id, nameZh: dish.nameZh, nameEn: dish.nameEn, error: message })
     }
   }

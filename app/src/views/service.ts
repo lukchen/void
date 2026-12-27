@@ -64,6 +64,9 @@ export async function executeView(db: Database, tenantId: string, key: string): 
   for (const calc of calculations) projectedKeys.add(calc.row_field)
 
   const projection: Record<string, AnyPgColumn> = {}
+  // `id` is structural, not a catalog field, but every table has it — and a
+  // per-row calculation like `dish_cost` takes the row itself, not one of
+  // its references. resolveColumn finds it like any other column.
   for (const fieldKey of projectedKeys) projection[fieldKey] = resolveColumn(table, fieldKey)
 
   const conditions = [eq(tenantIdColumn(table), tenantId)]
