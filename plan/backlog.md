@@ -1006,7 +1006,7 @@ Outside local mode, Members still works exactly as before.
 
 ---
 
-## 3.26 — Existing businesses pick up default catalog field/type changes · `in review`
+## 3.26 — Existing businesses pick up default catalog field/type changes · `done`
 
 `registerAllEntityTypes` (src/business/service.ts) only ever ran once, at business creation.
 A tenant created before a default field's type or description changed in one of the
