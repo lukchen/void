@@ -10,22 +10,20 @@ import { createRecords, type RecordResult } from './records.js'
 // came from a parsed CSV or a photo an AI read off an invoice. Item 3.32
 // adds the several-types form; both are src/tools/records.ts underneath.
 
-const row = z.record(z.string(), z.unknown())
+export const batchRow = z.record(z.string(), z.unknown())
 // Item 3.32: "a source can be a link with a title". Given a url already
 // stored for this business, that same source is reused.
 const sourceLink = z.object({ title: z.string().min(1), url: z.string().url() })
 
-const batchCreateInput = z.object({
+export const sourceInput = z.object({ raw_file_id: z.string().optional(), source_link: sourceLink.optional() })
+
+const batchCreateInput = sourceInput.extend({
   entity_type_key: z.string(),
-  raw_file_id: z.string().optional(),
-  source_link: sourceLink.optional(),
-  rows: z.array(row).min(1),
+  rows: z.array(batchRow).min(1),
 })
 
-const createRecordsInput = z.object({
-  raw_file_id: z.string().optional(),
-  source_link: sourceLink.optional(),
-  groups: z.array(z.object({ entity_type_key: z.string(), rows: z.array(row).min(1) })).min(1),
+const createRecordsInput = sourceInput.extend({
+  groups: z.array(z.object({ entity_type_key: z.string(), rows: z.array(batchRow).min(1) })).min(1),
   all_or_nothing: z.boolean().default(true),
 })
 
@@ -34,7 +32,7 @@ export type BatchRowResult = Omit<RecordResult, 'entityTypeKey'>
 const ROW_FORMAT =
   'Each row is keyed the same way create_<entity_type> expects. A field that refers to another row (e.g. ingredient_id) takes an id, an exact name in either language, or "@key" for a row of this call that set __key__; a name that matches several rows is an error listing them. A row may also set __source_location__ (where in the source it is, e.g. "sheet Quotes, row 12"), __low_confidence__/__confidence_note__, __entered_by__ and __idempotency_key__.'
 
-const SOURCE_PROPERTIES = {
+export const SOURCE_PROPERTIES = {
   raw_file_id: { type: 'string', description: 'Optional: the raw_file every row was read from. A single row can override it with __raw_file_id__' },
   source_link: {
     type: 'object',
@@ -74,7 +72,7 @@ export const CREATE_RECORDS_TOOL_DEFINITION: ToolDefinition = {
   },
 }
 
-async function resolveSource(ctx: ToolContext, input: { raw_file_id?: string; source_link?: z.infer<typeof sourceLink> }): Promise<string | undefined> {
+export async function resolveSource(ctx: ToolContext, input: z.infer<typeof sourceInput>): Promise<string | undefined> {
   if (!input.source_link) return input.raw_file_id
   if (input.raw_file_id) throw new ToolError('give either raw_file_id or source_link, not both')
   const { title, url } = input.source_link
@@ -88,14 +86,14 @@ async function resolveSource(ctx: ToolContext, input: { raw_file_id?: string; so
   return created.rowId
 }
 
-function parse<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, input: unknown): T {
+export function parseInput<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, input: unknown): T {
   const parsed = schema.safeParse(input)
   if (parsed.success) return parsed.data
   throw new ToolError(parsed.error.issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`).join('; '))
 }
 
 export async function executeBatchCreate(ctx: ToolContext, input: Record<string, unknown>): Promise<BatchRowResult[]> {
-  const parsed = parse(batchCreateInput, input)
+  const parsed = parseInput(batchCreateInput, input)
   const results = await createRecords(
     ctx,
     parsed.rows.map((r) => ({ entityTypeKey: parsed.entity_type_key, row: r })),
@@ -105,7 +103,7 @@ export async function executeBatchCreate(ctx: ToolContext, input: Record<string,
 }
 
 export async function executeCreateRecords(ctx: ToolContext, input: Record<string, unknown>) {
-  const parsed = parse(createRecordsInput, input)
+  const parsed = parseInput(createRecordsInput, input)
   const rows = await createRecords(
     ctx,
     parsed.groups.flatMap((group) => group.rows.map((r) => ({ entityTypeKey: group.entity_type_key, row: r }))),

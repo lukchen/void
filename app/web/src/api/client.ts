@@ -737,6 +737,7 @@ export interface ImportFileRow {
   id: string
   importRunId: string
   entityTypeKey: string
+  operation: 'create' | 'update'
   rowIndex: number
   outcome: 'entered' | 'pending' | 'failed'
   rowId: string | null

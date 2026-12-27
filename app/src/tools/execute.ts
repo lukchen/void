@@ -333,6 +333,10 @@ async function executeToolInner(ctx: ToolContext, toolName: string, input: Recor
     const { executeCreateRecords } = await import('./batch.js')
     return executeCreateRecords(ctx, input)
   }
+  if (toolName === 'batch_update') {
+    const { executeBatchUpdate } = await import('./batch-update.js')
+    return executeBatchUpdate(ctx, input)
+  }
   if (toolName === 'resolve_entity') {
     const { executeResolveEntity } = await import('./resolve.js')
     return executeResolveEntity(ctx, input)
@@ -362,12 +366,12 @@ async function executeToolInner(ctx: ToolContext, toolName: string, input: Recor
 // One create, or one update when `rowId` is given. Item 3.32: refs may be
 // names, and the answer is ids and status — `__full_result__` asks for the
 // whole stored record back.
-async function proposeRow(
+export async function proposeRow(
   ctx: ToolContext,
   entityType: EntityTypeRecord & { fields: FieldRecord[] },
   input: Record<string, unknown>,
   rowId?: string,
-): Promise<unknown> {
+): Promise<{ id: string; rowId: string; status: string; riskReasons?: unknown; patch?: unknown }> {
   const { __full_result__: fullResult, ...rest0 } = input
   const { rest, signals } = extractSignals(rest0)
   if (signals.key) throw new ToolError('"__key__" only means something among the rows of one create_records or batch_create call')

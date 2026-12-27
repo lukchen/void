@@ -13,7 +13,7 @@ export const LIST_FILES_TO_IMPORT_TOOL_DEFINITION: ToolDefinition = {
   entityTypeKey: '*',
   operation: 'search',
   description:
-    'List raw files for this business that still need attention: never read (no batch_create call has referenced them yet), partly entered (some rows still pending confirmation), or with failed rows — not files already fully entered. Fetch a file\'s content with read_raw_file using its id.',
+    'List raw files for this business that still need attention: never read (nothing has been entered or changed from them yet), partly entered (some rows still pending confirmation), or with failed rows — not files already fully entered. Fetch a file\'s content with read_raw_file using its id.',
   inputSchema: { type: 'object', properties: {}, required: [] },
 }
 
