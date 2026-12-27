@@ -1140,7 +1140,7 @@ missing. "BEEF BRISKET BNLS" resolves to 牛腩 for data already in the database
 
 ---
 
-## 3.32 — Enter related rows in one go, with a precise source · `in review`
+## 3.32 — Enter related rows in one go, with a precise source · `done`
 
 - Rows can refer to each other by name or by a temporary key, within and across entity types in
   one call. Today every quote and recipe line needs ids copied from an earlier response. An
@@ -1157,7 +1157,7 @@ only, and each line opens its Google Doc.
 
 ---
 
-## 3.33 — Review many new prices at once · `todo`
+## 3.33 — Review many new prices at once · `in review`
 
 Every platform price must be confirmed one at a time. Eight dishes on four platforms is about 30
 clicks before the owner has a menu; the full menu is over 100.

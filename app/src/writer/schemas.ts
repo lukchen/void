@@ -57,4 +57,9 @@ export type ProposeInput = z.input<typeof proposeInput>
 export const bulkIdsInput = z.object({
   ids: z.array(z.string().uuid()).min(1).max(200),
 })
+
+// Item 3.33: approving several first prices at once. `confirmed` is the
+// owner's explicit yes after seeing them together (rule 8); a request
+// without it is refused.
+export const approveFirstPricesInput = bulkIdsInput.extend({ confirmed: z.literal(true) })
 export type BulkIdsInput = z.input<typeof bulkIdsInput>

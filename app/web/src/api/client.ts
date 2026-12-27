@@ -337,6 +337,35 @@ export async function bulkApproveChanges(tenantId: string, ids: string[]): Promi
   return results
 }
 
+// Item 3.33 (src/blocks/price-review.ts).
+export interface PriceReviewCell {
+  changeId: string
+  columnKey: string
+  price: string
+  effectiveAt: string | null
+  provenanceId: string | null
+  warnings: Array<'below_cost' | 'far_from_others' | 'proposed_twice'>
+}
+
+export interface PriceReview {
+  columns: Array<{ key: string; channel: string | null; store: string | null }>
+  rows: Array<{ dishId: string; dish: string; cost: string | null; currentPrices: string[]; cells: PriceReviewCell[] }>
+}
+
+export async function getPriceReview(tenantId: string): Promise<PriceReview> {
+  const { result } = await request<{ result: PriceReview }>('/change-records/first-prices', { headers: { 'x-tenant-id': tenantId } })
+  return result
+}
+
+export async function approveFirstPrices(tenantId: string, ids: string[]): Promise<BulkDecisionResult[]> {
+  const { results } = await request<{ results: BulkDecisionResult[] }>('/change-records/bulk-approve-first-prices', {
+    method: 'POST',
+    headers: { 'x-tenant-id': tenantId },
+    body: JSON.stringify({ ids, confirmed: true }),
+  })
+  return results
+}
+
 export async function bulkRejectChanges(tenantId: string, ids: string[]): Promise<BulkDecisionResult[]> {
   const parsed = bulkIdsInput.parse({ ids })
   const { results } = await request<{ results: BulkDecisionResult[] }>('/change-records/bulk-reject', {
