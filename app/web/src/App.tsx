@@ -1,6 +1,7 @@
 import { useAuth } from './auth/AuthContext.js'
 import { BusinessStoreProvider } from './business/BusinessStoreContext.js'
 import { NavShell } from './components/NavShell.js'
+import { StartupOffer } from './components/Startup.js'
 import { useLocale } from './i18n/LocaleContext.js'
 import { DataPage } from './pages/DataPage.js'
 import { ImportPage } from './pages/ImportPage.js'
@@ -15,7 +16,12 @@ function PageContent() {
   const { page } = useRouter()
   switch (page) {
     case 'overview':
-      return <OverviewPage />
+      return (
+        <>
+          <StartupOffer />
+          <OverviewPage />
+        </>
+      )
     case 'pending':
       return <PendingPage />
     case 'data':

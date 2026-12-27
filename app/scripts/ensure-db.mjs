@@ -58,7 +58,7 @@ if (process.platform === 'win32') {
     // healthy `npm run dev`/`npm test` in a row doesn't pile up copies.
     execFileSync('wsl', ['-u', 'root', '--', 'systemctl', 'start', 'postgresql'], { stdio: 'inherit' })
     if (await waitUntilReachable(30)) {
-      spawn('wsl', ['--', 'sleep', 'infinity'], { detached: true, stdio: 'ignore' }).unref()
+      spawn('wsl', ['--', 'sleep', 'infinity'], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
       process.exit(0)
     }
   } catch {

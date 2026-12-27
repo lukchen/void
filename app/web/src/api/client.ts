@@ -248,6 +248,30 @@ export async function disconnectClaudeDesktop(tenantId: string): Promise<void> {
   await request('/settings/local-ai/disconnect', { method: 'POST', headers: { 'x-tenant-id': tenantId } })
 }
 
+// Item 3.46
+export interface StartupChoice {
+  desktopShortcut: boolean
+  startWithWindows: boolean
+}
+
+export interface StartupStatus extends StartupChoice {
+  available: boolean
+  canStop: boolean
+  answered: boolean
+}
+
+export async function getStartup(tenantId: string): Promise<StartupStatus> {
+  return request<StartupStatus>('/settings/startup', { headers: { 'x-tenant-id': tenantId } })
+}
+
+export async function saveStartup(tenantId: string, choice: StartupChoice): Promise<void> {
+  await request('/settings/startup', { method: 'POST', headers: { 'x-tenant-id': tenantId }, body: JSON.stringify(choice) })
+}
+
+export async function stopVoid(tenantId: string): Promise<void> {
+  await request('/settings/stop', { method: 'POST', headers: { 'x-tenant-id': tenantId } })
+}
+
 // Item 3.11's first-run checklist: ">0 rows" for each step, via the same
 // generic search_<entity> tools everything else here uses — no new
 // endpoint.

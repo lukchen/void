@@ -17,6 +17,14 @@ neither of those works — starting Postgres inside WSL (see `plan/history.md`
 2026-12-24 for why: the graph layer stopped needing Apache AGE, which was the one thing
 forcing Docker). Set up whichever of these you have; everything past that is automatic.
 
+## Running it as the owner does
+
+Double-click `Start Void.cmd`. It installs, migrates and builds what is needed, starts
+Void out of sight and opens http://localhost:3000. Double-clicking again only opens the
+browser, or restarts Void if the code changed since. `Stop Void.cmd` (or Settings) stops
+it. The log is `app/.void/void.log`. `npm run dev` below is for development: its own
+window, live reload, pages on :5173. Only one of the two can run at a time.
+
 ## Commands
 
 ```bash
