@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { Catalog } from '../catalog/service.js'
 import { businesses } from '../db/business-schema.js'
 import { db, pool } from '../db/client.js'
+import { createDatabaseCheck } from '../db/migration-state.js'
 import type { ToolContext } from '../tools/execute.js'
 import { McpSessionError, resolveMcpSession } from './session.js'
 import { createMcpServer } from './server.js'
@@ -20,9 +21,12 @@ async function main() {
   // that is meant to outlive it; the next call simply reconnects.
   pool.on('error', (error) => console.error('database connection lost:', error.message))
 
+  const assertDatabaseCurrent = createDatabaseCheck(pool)
   let announcedTenantId: string | null = null
   // Item 3.30: resolved again for every call.
   const resolveContext = async (): Promise<ToolContext> => {
+    // Item 3.46: before anything reads a table the old database may lack.
+    await assertDatabaseCurrent()
     const { tenantId, actorId } = await resolveMcpSession(db, process.env.VOID_API_TOKEN)
     // Item 3.19: "shows 'connected' once the AI has called in" — Settings
     // (a separate HTTP process) can only learn this from the database. Once

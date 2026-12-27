@@ -7,3 +7,4 @@
 # `-text` stops Git from touching line endings or re-encoding this file at
 # all, on checkout or commit, on any platform.
 *.cmd -text
+*.ico binary

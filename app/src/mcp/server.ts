@@ -7,6 +7,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { eq } from 'drizzle-orm'
 import { businesses } from '../db/business-schema.js'
+import { DatabaseBehindError } from '../db/migration-state.js'
 import { executeTool, ToolError, type ToolContext } from '../tools/execute.js'
 import { FIXED_TOOL_DEFINITIONS } from '../tools/fixed.js'
 import { generateToolDefinitions } from '../tools/generate.js'
@@ -36,10 +37,13 @@ export type ResolveToolContext = () => Promise<ToolContext>
 // Why no business can be resolved right now, in words for the AI to pass
 // on; null for anything unexpected.
 function connectionProblem(error: unknown): string | null {
-  if (error instanceof LocalAiSetupError || error instanceof McpSessionError) return error.message
+  if (error instanceof LocalAiSetupError || error instanceof McpSessionError || error instanceof DatabaseBehindError) return error.message
   const code = (error as { code?: string } | null)?.code
   if (code === 'ECONNREFUSED' || code === '57P01' || code === '57P03') {
-    return 'Void is not running: its database cannot be reached. Ask the user to start Void, then try again.'
+    return (
+      'Void 没有在运行，连不上它的数据库。请让用户启动 Void，然后再试一次。\n' +
+      'Void is not running: its database cannot be reached. Ask the user to start Void, then try again.'
+    )
   }
   return null
 }

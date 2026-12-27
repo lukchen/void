@@ -8,3 +8,4 @@ dist/
 coverage/
 app/package-lock.json
 backups/
+.void/

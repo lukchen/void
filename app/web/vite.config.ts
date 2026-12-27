@@ -39,6 +39,8 @@ export const API_PATHS = [
   '/import/',
   // Item 3.33: '/settings' bare is the Settings page.
   '/settings/',
+  // Item 3.46
+  '/local/',
 ]
 
 export default defineConfig({

@@ -1377,7 +1377,7 @@ other way round in English.
 
 ---
 
-## 3.46 — Start without hunting, and say when it is not started · `todo`
+## 3.46 — Start without hunting, and say when it is not started · `in review`
 
 Can be done before 3.41. After an update, Claude Desktop ran the new code against a database
 that had not been migrated yet. Several tools answered only "Something went wrong". Starting Void
@@ -1545,3 +1545,7 @@ Work that should exist but isn't scheduled. Append here rather than implementing
 - A date-only value in a date field other than `effective_at` (e.g. `quote.quoted_at`) is still
   read as midnight UTC, which shows as the evening before in Boston. 3.38 fixed `effective_at`,
   where it decides which orders a price or fee applies to; the rest needs a look at existing rows.
+- `npm test` never clears `void_test`: it holds over 4,000 businesses (306 MB) on the dev PC,
+  and tests that walk every business get slower with each run. Found 2026-12-27 during 3.46,
+  when some tests passed their 5-second limit on a busy PC. Recreate the test database (never
+  `DATABASE_URL`) at the start of a run.

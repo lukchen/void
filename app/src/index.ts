@@ -83,6 +83,8 @@ import { getEventHub } from './events/hub.js'
 import { startEventListener } from './events/listener.js'
 import { isAllowedLocalRequest, isLocalMode } from './local-mode.js'
 import { setupInput } from './setup/schemas.js'
+import { getStartup, instanceInfo, setStartup, startupInput, startupPaths } from './setup/startup.js'
+import { DatabaseBehindError, createDatabaseCheck } from './db/migration-state.js'
 import { needsSetup, performSetup, SetupError } from './setup/service.js'
 
 export const app = new Hono()
@@ -103,6 +105,10 @@ if (isLocalMode) {
 }
 
 app.get('/health', (c) => c.json({ ok: true }))
+
+// Item 3.46: lets scripts/launch.mjs and stop.mjs recognise the Void that is
+// already running, and whether it still runs the code from before an update.
+if (isLocalMode) app.get('/local/instance', (c) => c.json(instanceInfo()))
 
 // Item 3.18: the frontend's first thing to ask, before it knows whether
 // to render SetupPage (local mode, no business yet) or LoginPage (not
@@ -479,6 +485,46 @@ app.get('/settings/local-ai/status', async (c) => {
     // and none has been chosen.
     aiBusiness,
   })
+})
+
+// Item 3.46: how Void starts on this computer. Owner-only and local-mode-
+// only; `available` is false where there is no Windows desktop to put a
+// shortcut on, and the page then shows nothing at all.
+async function requireLocalOwner(c: Context): Promise<Response | null> {
+  try {
+    requireOwner(await requireActor(c))
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  return isLocalMode ? null : c.json({ error: 'This is only available in local mode.' }, 403)
+}
+
+app.get('/settings/startup', async (c) => {
+  const refused = await requireLocalOwner(c)
+  if (refused) return refused
+  const canStop = instanceInfo().managed
+  if (process.platform !== 'win32') return c.json({ available: false, canStop, desktopShortcut: false, startWithWindows: false, answered: true })
+  return c.json({ available: true, canStop, ...(await getStartup(await startupPaths())) })
+})
+
+app.post('/settings/startup', async (c) => {
+  const refused = await requireLocalOwner(c)
+  if (refused) return refused
+  const parsed = startupInput.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) return c.json({ error: 'invalid input' }, 400)
+  if (process.platform !== 'win32') return c.json({ error: 'This is only available on Windows.' }, 400)
+  await setStartup(await startupPaths(), parsed.data)
+  return c.json({ ok: true })
+})
+
+// Only a Void started out of sight needs this: under `npm run dev` there is
+// a window to close, and exiting here would not stop the watcher anyway.
+app.post('/settings/stop', async (c) => {
+  const refused = await requireLocalOwner(c)
+  if (refused) return refused
+  if (!instanceInfo().managed) return c.json({ error: 'Close the window Void is running in instead.' }, 400)
+  setTimeout(() => process.exit(0), 300)
+  return c.json({ ok: true })
 })
 
 // Item 3.9/3.13: approve/reject/undo, each gated to a logged-in owner —
@@ -1244,6 +1290,18 @@ if (existsSync(webDist)) {
 // silently skipping `serve()` — pathToFileURL normalizes both the same way
 // on every platform.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // Item 3.46: a dropped idle connection (Postgres restarted, the computer
+  // woke up) must not end a server nobody has a window for.
+  pool.on('error', (error) => console.error('database connection lost:', error.message))
+
+  try {
+    await createDatabaseCheck(pool)()
+  } catch (error) {
+    if (!(error instanceof DatabaseBehindError)) throw error
+    console.error(error.message)
+    process.exit(1)
+  }
+
   // Keeps every existing business's catalog rows in sync with the
   // kernel's current default definitions (see syncCatalogDefaults) —
   // before serving traffic, so the AI/UI never read a stale field type
