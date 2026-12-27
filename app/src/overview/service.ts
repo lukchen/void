@@ -42,7 +42,8 @@ export async function getNeededAttention(db: Database, tenantId: string, storeId
   const dishRows = await db
     .select({ id: dishes.id, nameZh: dishes.nameZh, nameEn: dishes.nameEn })
     .from(dishes)
-    .where(eq(dishes.tenantId, tenantId))
+    // A paused dish needs nothing from anyone until it is back.
+    .where(and(eq(dishes.tenantId, tenantId), eq(dishes.paused, false)))
 
   const dishesWithIncompleteCost: NeededAttention['dishesWithIncompleteCost'] = []
   for (const dish of dishRows) {

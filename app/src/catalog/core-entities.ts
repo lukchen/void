@@ -324,6 +324,31 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   })
 
   await catalog.registerEntityType({
+    key: 'menu_category',
+    name: { zh: '菜单分类', en: 'menu category' },
+    description: { zh: '自己定义，如汤面、小吃、饮料', en: 'Defined by you, e.g. noodle soups, snacks, drinks' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'menu_category',
+    key: 'name_zh',
+    type: 'string',
+    name: { zh: '中文名称', en: 'Chinese name' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'menu_category',
+    key: 'name_en',
+    type: 'string',
+    name: { zh: '英文名称', en: 'English name' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'menu_category',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
+
+  await catalog.registerEntityType({
     key: 'dish',
     name: { zh: '菜品', en: 'dish' },
   })
@@ -344,8 +369,49 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     key: 'recipe_id',
     type: 'ref',
     refEntityTypeKey: 'recipe',
-    required: true,
     name: { zh: '配方', en: 'recipe' },
+    description: { zh: '还没有配方可以留空', en: 'Leave empty if there is no recipe yet' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish',
+    key: 'ingredient_id',
+    type: 'ref',
+    refEntityTypeKey: 'ingredient',
+    name: { zh: '直接出售的原料', en: 'ingredient sold as is' },
+    description: { zh: '买来直接卖的，如罐装饮料；与配方二选一', en: 'Something bought and sold as is, such as a canned drink; instead of a recipe' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish',
+    key: 'menu_category_id',
+    type: 'ref',
+    refEntityTypeKey: 'menu_category',
+    name: { zh: '菜单分类', en: 'menu category' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish',
+    key: 'description_zh',
+    type: 'string',
+    name: { zh: '中文介绍', en: 'Chinese description' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish',
+    key: 'description_en',
+    type: 'string',
+    name: { zh: '英文介绍', en: 'English description' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish',
+    key: 'paused',
+    type: 'boolean',
+    name: { zh: '暂停出售', en: 'paused' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish',
+    key: 'stated_allergens',
+    type: 'array',
+    riskTier: 'confirm',
+    name: { zh: '手工声明的过敏原', en: 'stated allergens' },
+    description: { zh: '原料推算之外，人工确认的过敏原', en: 'What a person says the dish contains; the ones from its ingredients are worked out separately' },
   })
   await catalog.addField({
     entityTypeKey: 'dish',
@@ -353,8 +419,8 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     type: 'number',
     name: { zh: '每份用量', en: 'recipe amount per sale' },
     description: {
-      zh: '卖出一份用掉多少配方产出，默认 1（单位同配方产出单位）。例：一锅 15 个的茶叶蛋按个卖，填 1',
-      en: 'How much of the recipe one sale uses. Default 1, in the recipe\'s own yield unit — e.g. 1 for tea eggs sold singly from a pot of 15',
+      zh: '卖出一份用掉多少配方产出（或原料），默认 1（单位同配方产出单位或原料基础单位）。例：一锅 15 个的茶叶蛋按个卖，填 1',
+      en: 'How much of the recipe (or ingredient) one sale uses. Default 1, in the recipe\'s yield unit or the ingredient\'s base unit — e.g. 1 for tea eggs sold singly from a pot of 15',
     },
   })
   await catalog.addField({
@@ -362,7 +428,7 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     key: 'recipe_unit',
     type: 'string',
     name: { zh: '每份用量单位', en: 'recipe amount unit' },
-    description: { zh: '留空即为配方的产出单位', en: 'Leave empty for the recipe\'s own yield unit' },
+    description: { zh: '留空即为配方的产出单位或原料的基础单位', en: 'Leave empty for the recipe\'s yield unit or the ingredient\'s base unit' },
   })
   await catalog.addField({
     entityTypeKey: 'dish',

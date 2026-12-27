@@ -396,7 +396,7 @@ export interface BilingualText {
 
 export interface EntityFieldDef {
   key: string
-  type: 'string' | 'number' | 'date' | 'boolean' | 'ref' | 'json' | 'binary'
+  type: 'string' | 'number' | 'date' | 'boolean' | 'ref' | 'json' | 'binary' | 'array'
   unitKey?: string
   refEntityTypeKey?: string
   required: boolean
@@ -511,8 +511,8 @@ export async function scaleRecipe(tenantId: string, recipeId: string, quantity: 
 
 // What stops a cost from being computed (src/blocks/missing.ts).
 export interface MissingCostInput {
-  kind: 'quote' | 'conversion' | 'amount'
-  entityTypeKey: 'ingredient' | 'recipe'
+  kind: 'quote' | 'conversion' | 'amount' | 'recipe'
+  entityTypeKey: 'ingredient' | 'recipe' | 'dish'
   id: string
   name: string
   fromUnit?: string
@@ -535,9 +535,9 @@ export interface CostResult {
   complete: boolean
   // Null unless complete; `costSoFar` is only the known part.
   totalCost: string | null
-  costSoFar: string
+  costSoFar: string | null
   missing: MissingCostInput[]
-  portion: { quantity: string; unit: string }
+  portion: { quantity: string; unit: string } | null
   lines: CostLine[]
 }
 
@@ -548,6 +548,20 @@ export async function getDishCost(tenantId: string, dishId: string, quantity?: s
   const { result } = await request<{ result: CostResult }>(`/dishes/${dishId}/cost${params}`, {
     headers: { 'x-tenant-id': tenantId },
   })
+  return result
+}
+
+// src/blocks/allergens.ts
+export interface DishAllergensResult {
+  known: boolean
+  derived: Array<{ allergen: string; from: Array<{ id: string; name: string }> }>
+  stated: string[]
+  onlyDerived: string[]
+  onlyStated: string[]
+}
+
+export async function getDishAllergens(tenantId: string, dishId: string): Promise<DishAllergensResult> {
+  const { result } = await request<{ result: DishAllergensResult }>(`/dishes/${dishId}/allergens`, { headers: { 'x-tenant-id': tenantId } })
   return result
 }
 

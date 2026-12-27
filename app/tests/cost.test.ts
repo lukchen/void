@@ -120,7 +120,7 @@ describe('cost aggregation against the 台北卤肉饭 fixture', () => {
     expect(await calculateCost(db, tenantId, recipe.id, '1', 'batch')).toMatchObject({
       complete: false,
       totalCost: null,
-      costSoFar: '0',
+      costSoFar: null,
       missing: [{ kind: 'quote', name: 'pork belly' }],
     })
   })

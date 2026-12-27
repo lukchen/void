@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { getDishCost, listEntities, readEntityRow, updateEntityRow, type EntityTypeDef } from '../../api/client.js'
 import { EntityForm } from '../../components/EntityForm.js'
+import { DishAllergens } from '../../components/DishAllergens.js'
 import { MissingCostList } from '../../components/MissingCostList.js'
 import { useBusinessStore } from '../../business/BusinessStoreContext.js'
 import { useLocale } from '../../i18n/LocaleContext.js'
@@ -52,6 +53,7 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
       await queryClient.invalidateQueries({ queryKey: ['entity-row', tenantId, 'dish', id] })
       await queryClient.invalidateQueries({ queryKey: ['entities', tenantId, 'dish'] })
       await queryClient.invalidateQueries({ queryKey: ['dish-cost', tenantId, id] })
+      await queryClient.invalidateQueries({ queryKey: ['dish-allergens', tenantId, id] })
     },
     onError: (e: Error) => setError(e.message),
   })
@@ -60,6 +62,7 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
   if (!rowQuery.data) return <p>{t('data.row.notFound')}</p>
   const row = rowQuery.data
   const recipeId = row[toCamel('recipe_id')] as string | null
+  const ingredientId = row[toCamel('ingredient_id')] as string | null
   const prices = pricesQuery.data?.rows ?? []
 
   return (
@@ -85,6 +88,18 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
             }
           >
             {recipeNames.get(recipeId) ?? recipeId}
+          </button>
+        ) : ingredientId ? (
+          <button
+            type="button"
+            onClick={() =>
+              setParams((p) => {
+                p.set('type', 'ingredient')
+                p.set('id', ingredientId)
+              })
+            }
+          >
+            {t('data.dish.soldAsIs')}
           </button>
         ) : (
           <p>{t('data.dish.noRecipe')}</p>
@@ -131,41 +146,47 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
             {/* "Say exactly what is missing and link to where to add it" (item 3.20). */}
             {!costQuery.data.complete && (
               <div className="settings-error">
-                <p>{t('cost.incompleteExplained')}</p>
+                <p>{t(costQuery.data.costSoFar === null ? 'cost.unknownExplained' : 'cost.incompleteExplained')}</p>
                 <MissingCostList missing={costQuery.data.missing} />
               </div>
             )}
-            <p>
-              {costQuery.data.complete ? t('data.dish.costTotal') : t('data.dish.costSoFar')}: {costQuery.data.costSoFar} ({t('data.dish.costPortion')} {costQuery.data.portion.quantity}{' '}
-              {costQuery.data.portion.unit})
-            </p>
-            <table className="settings-table">
-              <thead>
-                <tr>
-                  <th>{t('data.dish.costLine.ingredient')}</th>
-                  <th>{t('data.dish.costLine.quantity')}</th>
-                  <th>{t('data.dish.costLine.quote')}</th>
-                  <th>{t('data.dish.costLine.lineCost')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {costQuery.data.lines.map((line, i) => (
-                  <tr key={`${line.ingredientId}-${i}`}>
-                    <td>{line.ingredientName}</td>
-                    <td>
-                      {line.quantity} {line.unit}
-                    </td>
-                    <td>
-                      {line.quoteId ? `${line.pricePerUnit} / ${line.quoteUnit}` : t('data.dish.costLine.free')}
-                    </td>
-                    <td>{line.lineCost}</td>
+            {costQuery.data.costSoFar !== null && costQuery.data.portion && (
+              <p>
+                {costQuery.data.complete ? t('data.dish.costTotal') : t('data.dish.costSoFar')}: {costQuery.data.costSoFar} ({t('data.dish.costPortion')} {costQuery.data.portion.quantity}{' '}
+                {costQuery.data.portion.unit})
+              </p>
+            )}
+            {costQuery.data.lines.length > 0 && (
+              <table className="settings-table">
+                <thead>
+                  <tr>
+                    <th>{t('data.dish.costLine.ingredient')}</th>
+                    <th>{t('data.dish.costLine.quantity')}</th>
+                    <th>{t('data.dish.costLine.quote')}</th>
+                    <th>{t('data.dish.costLine.lineCost')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {costQuery.data.lines.map((line, i) => (
+                    <tr key={`${line.ingredientId}-${i}`}>
+                      <td>{line.ingredientName}</td>
+                      <td>
+                        {line.quantity} {line.unit}
+                      </td>
+                      <td>
+                        {line.quoteId ? `${line.pricePerUnit} / ${line.quoteUnit}` : t('data.dish.costLine.free')}
+                      </td>
+                      <td>{line.lineCost}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </>
         )}
       </section>
+
+      <DishAllergens dishId={id} />
 
       <section className="data-detail-section">
         <h3>{t('data.row.provenance')}</h3>

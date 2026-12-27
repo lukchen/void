@@ -165,7 +165,7 @@ export async function reviewFirstPrices(db: Database, tenantId: string): Promise
     let cost: PriceReviewRow['cost'] = null
     try {
       const { costSoFar, complete } = await calculateDishCost(db, tenantId, dishId)
-      cost = { amount: costSoFar, complete }
+      if (costSoFar !== null) cost = { amount: costSoFar, complete }
     } catch (error) {
       if (!(error instanceof DishCostError)) throw error
     }

@@ -4,7 +4,7 @@ import { listEntities, type EntityFieldDef, type EntityTypeDef } from '../api/cl
 import { useBusinessStore } from '../business/BusinessStoreContext.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import { RefSelect } from './RefSelect.js'
-import { localized, toCamel } from '../pages/data/shared.js'
+import { localized, namesFirst, toCamel } from '../pages/data/shared.js'
 
 const PAGE_SIZE = 20
 const NONE = 'none'
@@ -35,9 +35,8 @@ export function EntityTable({
   const [refFilters, setRefFilters] = useState<Record<string, string>>({})
 
   const refFields = entityType.fields.filter((f) => f.type === 'ref' && f.refEntityTypeKey !== 'provenance' && !(filters && f.key in filters))
-  // Names first; where a row came from is on its own page.
-  const listed = entityType.fields.filter((f) => LIST_COLUMN_TYPES.has(f.type) && f.refEntityTypeKey !== 'provenance')
-  const columns = [...listed.filter((f) => f.key.startsWith('name')), ...listed.filter((f) => !f.key.startsWith('name'))].slice(0, 6)
+  // Where a row came from is on its own page.
+  const columns = namesFirst(entityType.fields.filter((f) => LIST_COLUMN_TYPES.has(f.type) && f.refEntityTypeKey !== 'provenance')).slice(0, 6)
 
   const allFilters = {
     ...filters,

@@ -40,6 +40,7 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   catalog_yield_ratios_ratio_valid: 'A yield ratio must be greater than zero and at most 1 (no more than 100% usable).',
   quotes_pack_quantity_positive: 'A pack quantity must be greater than zero.',
   quotes_pack_price_has_quantity: 'A pack price needs its pack_quantity: how many units are in the pack.',
+  dishes_recipe_or_ingredient: 'A dish is either made from a recipe or an ingredient sold as is — not both.',
   dishes_recipe_quantity_positive: 'The amount of recipe one sale uses must be greater than zero.',
   raw_files_content_or_url: 'A raw file needs its content, or the url of the document it links to.',
   raw_files_url_http: 'A link must start with http:// or https://.',
@@ -295,6 +296,10 @@ async function executeToolInner(ctx: ToolContext, toolName: string, input: Recor
   if (toolName === 'get_dish_cost') {
     const { executeGetDishCost } = await import('./check-work.js')
     return executeGetDishCost(ctx, input)
+  }
+  if (toolName === 'get_dish_allergens') {
+    const { executeGetDishAllergens } = await import('./check-work.js')
+    return executeGetDishAllergens(ctx, input)
   }
   if (toolName === 'get_needed_attention') {
     const { executeGetNeededAttention } = await import('./check-work.js')

@@ -2,70 +2,55 @@ import { useState, type FormEvent } from 'react'
 import type { EntityFieldDef, EntityTypeDef } from '../api/client.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import { RefSelect } from './RefSelect.js'
-import { localized } from '../pages/data/shared.js'
+import { localized, namesFirst } from '../pages/data/shared.js'
 
-const FORM_FIELD_TYPES = new Set<EntityFieldDef['type']>(['string', 'number', 'date', 'boolean', 'ref', 'json'])
+const FORM_FIELD_TYPES = new Set<EntityFieldDef['type']>(['string', 'number', 'date', 'boolean', 'ref', 'json', 'array'])
 
 // Draft form state is always a string (or boolean for a checkbox) — the
-// patch built on submit converts back to what each field type needs.
+// patch built on submit converts back to what each field type needs. A
+// list is edited as comma-separated text.
 type Draft = Record<string, string | boolean>
 
-// Some catalog `string` fields (e.g. ingredient.allergens) actually hold
-// a Postgres text array — the catalog schema has no dedicated array
-// type yet (a genuine, pre-existing modeling gap, not this item's to
-// fix). Detected generically from the row's own runtime value rather
-// than hardcoded by field name, so this holds for any such field on any
-// entity type: edited as a comma-separated list, round-tripped back to
-// an array on submit.
-function detectArrayFields(fields: EntityFieldDef[], row: Record<string, unknown> | undefined): Set<string> {
-  const keys = new Set<string>()
-  for (const field of fields) if (Array.isArray(row?.[field.key])) keys.add(field.key)
-  return keys
-}
-
-function draftFromRow(fields: EntityFieldDef[], row: Record<string, unknown> | undefined, arrayFields: Set<string>): Draft {
+function draftFromRow(fields: EntityFieldDef[], row: Record<string, unknown> | undefined): Draft {
   const draft: Draft = {}
   for (const field of fields) {
     const value = row?.[field.key]
     if (field.type === 'boolean') draft[field.key] = Boolean(value)
-    else if (arrayFields.has(field.key)) draft[field.key] = Array.isArray(value) ? value.join(', ') : ''
-    else if (field.type === 'json') draft[field.key] = value === undefined ? '' : JSON.stringify(value)
+    else if (value === undefined || value === null) draft[field.key] = ''
+    else if (field.type === 'array') draft[field.key] = Array.isArray(value) ? value.join(', ') : ''
+    else if (field.type === 'json') draft[field.key] = JSON.stringify(value)
     else if (field.type === 'date' && typeof value === 'string') draft[field.key] = value.slice(0, 10)
-    else draft[field.key] = value === undefined || value === null ? '' : String(value)
+    else draft[field.key] = String(value)
   }
   return draft
 }
 
-function patchFromDraft(fields: EntityFieldDef[], draft: Draft, arrayFields: Set<string>): Record<string, unknown> {
-  const patch: Record<string, unknown> = {}
-  for (const field of fields) {
-    const value = draft[field.key]
-    if (field.type === 'boolean') {
-      patch[field.key] = Boolean(value)
-      continue
-    }
-    if (arrayFields.has(field.key)) {
-      patch[field.key] = String(value ?? '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0)
-      continue
-    }
-    if (value === '' || value === undefined) {
-      if (field.required) patch[field.key] = ''
-      continue
-    }
-    if (field.type === 'json') {
-      try {
-        patch[field.key] = JSON.parse(String(value))
-      } catch {
-        patch[field.key] = value
-      }
-      continue
-    }
-    patch[field.key] = value
+function valueFromDraft(field: EntityFieldDef, value: string | boolean): unknown {
+  if (typeof value === 'boolean') return value
+  if (field.type === 'array') {
+    return value
+      .split(/[,，]/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
   }
-  return patch
+  if (value === '') return null
+  if (field.type === 'json') {
+    try {
+      return JSON.parse(value)
+    } catch {
+      return value
+    }
+  }
+  return value
+}
+
+// Only what differs from where the form started (item 3.36): saving a new
+// description must not resubmit the price or the allergens, which always
+// wait for confirmation. Emptying a field clears it. On a new row that
+// leaves blanks out, so the database's defaults apply.
+function patchFromDraft(fields: EntityFieldDef[], draft: Draft, initial: Draft): Record<string, unknown> {
+  const changed = fields.filter((field) => draft[field.key] !== initial[field.key])
+  return Object.fromEntries(changed.map((field) => [field.key, valueFromDraft(field, draft[field.key]!)]))
 }
 
 // Item 3.14: "simple create/edit forms" (bulk entry stays the AI's job) —
@@ -87,15 +72,17 @@ export function EntityForm({
   error?: string | null
 }) {
   const { t, locale } = useLocale()
-  const fields = entityType.fields.filter((f) => FORM_FIELD_TYPES.has(f.type))
-  const [arrayFields] = useState(() => detectArrayFields(fields, initialValues))
-  const [draft, setDraft] = useState<Draft>(() => draftFromRow(fields, initialValues, arrayFields))
+  // Where the row came from is shown on its page, not typed in.
+  const fields = namesFirst(entityType.fields.filter((f) => FORM_FIELD_TYPES.has(f.type) && f.refEntityTypeKey !== 'provenance'))
+  const initial = draftFromRow(fields, initialValues)
+  const [draft, setDraft] = useState<Draft>(initial)
+  const patch = patchFromDraft(fields, draft, initial)
 
   const setField = (key: string, value: string | boolean) => setDraft((prev) => ({ ...prev, [key]: value }))
 
   const onFormSubmit = (e: FormEvent) => {
     e.preventDefault()
-    onSubmit(patchFromDraft(fields, draft, arrayFields))
+    onSubmit(patch)
   }
 
   return (
@@ -114,7 +101,7 @@ export function EntityForm({
               value={String(draft[field.key] ?? '')}
               onChange={(e) => setField(field.key, e.target.value)}
             />
-          ) : field.type === 'ref' && field.refEntityTypeKey && field.refEntityTypeKey !== 'provenance' ? (
+          ) : field.type === 'ref' && field.refEntityTypeKey ? (
             <RefSelect
               entityTypeKey={field.refEntityTypeKey}
               required={field.required}
@@ -133,7 +120,7 @@ export function EntityForm({
               required={field.required}
               value={String(draft[field.key] ?? '')}
               onChange={(e) => setField(field.key, e.target.value)}
-              placeholder={arrayFields.has(field.key) ? t('data.field.commaSeparated') : undefined}
+              placeholder={field.type === 'array' ? t('data.field.commaSeparated') : undefined}
             />
           )}
         </label>
@@ -142,7 +129,7 @@ export function EntityForm({
       {error && <div className="settings-error">{error}</div>}
 
       <div className="settings-form-actions">
-        <button type="submit" disabled={submitting}>
+        <button type="submit" disabled={submitting || Object.keys(patch).length === 0}>
           {t('common.save')}
         </button>
         {onCancel && (

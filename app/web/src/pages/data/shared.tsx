@@ -13,6 +13,13 @@ export function localized(text: BilingualText | Partial<BilingualText> | undefin
   return text[locale] ?? text.zh ?? text.en ?? ''
 }
 
+// The catalog stores no field order yet, so at least what a row is called
+// comes first.
+export function namesFirst(fields: EntityFieldDef[]): EntityFieldDef[] {
+  const isName = (field: EntityFieldDef) => field.key.startsWith('name')
+  return [...fields.filter(isName), ...fields.filter((field) => !isName(field))]
+}
+
 // Catalog field keys are snake_case (DB column names); a row off the
 // generic list/read endpoints is a plain Drizzle select result, keyed by
 // the table's JS property names — this codebase's schema (db/schema.ts)
