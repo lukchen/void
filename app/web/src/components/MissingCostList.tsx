@@ -24,6 +24,7 @@ export function MissingCostList({ missing }: { missing: MissingCostInput[] }) {
             {item.name}
           </button>{' '}
           {item.kind === 'recipe' && t('cost.missing.recipe')}
+          {(item.kind === 'choice' || item.kind === 'swap' || item.kind === 'option_amount' || item.kind === 'option_price' || item.kind === 'dish_price') && t(`cost.missing.${item.kind}`)}
           {item.kind === 'quote' && t('cost.missing.quote')}
           {item.kind === 'conversion' && `${t('cost.missing.conversion')} ${item.fromUnit} → ${item.toUnit}`}
           {item.kind === 'amount' && `${t('cost.missing.amount')} (${item.note})`}

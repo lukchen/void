@@ -284,6 +284,142 @@ export const dishPrices = pgTable(
   ],
 )
 
+// Item 3.37: what a customer can choose (plan/proposals/3.37). The recipe is
+// the default dish; an option records only how it differs. A group is
+// shared by any number of dishes (dishOptionGroups).
+export const optionGroups = pgTable(
+  'option_groups',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    nameZh: text('name_zh'),
+    nameEn: text('name_en'),
+    // 0: may be left out. 1 or more: must be chosen, so it needs a default.
+    minChoices: numeric('min_choices').notNull().default('0'),
+    // Null: no limit.
+    maxChoices: numeric('max_choices'),
+    // Can the same option be taken twice (two cokes)?
+    allowRepeat: boolean('allow_repeat').notNull().default(false),
+    provenanceId: uuid('provenance_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('option_groups_choices_range', sql`${table.minChoices} >= 0 and (${table.maxChoices} is null or ${table.maxChoices} >= greatest(${table.minChoices}, 1))`),
+    check('option_groups_choices_whole', sql`${table.minChoices} = trunc(${table.minChoices}) and ${table.maxChoices} is not distinct from trunc(${table.maxChoices})`),
+  ],
+)
+
+export const options = pgTable('options', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  optionGroupId: uuid('option_group_id')
+    .notNull()
+    .references(() => optionGroups.id, { onDelete: 'cascade' }),
+  nameZh: text('name_zh'),
+  nameEn: text('name_en'),
+  // What a required group stands at when nothing is said.
+  isDefault: boolean('is_default').notNull().default(false),
+  paused: boolean('paused').notNull().default(false),
+  provenanceId: uuid('provenance_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+// One way an option differs from the recipe: takes something out, puts
+// something in, or both (a swap). Read only through blocks/dish-choices.ts.
+export const optionChanges = pgTable(
+  'option_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    optionId: uuid('option_id')
+      .notNull()
+      .references(() => options.id, { onDelete: 'cascade' }),
+    removeIngredientId: uuid('remove_ingredient_id').references(() => ingredients.id),
+    removeRecipeId: uuid('remove_recipe_id').references(() => recipes.id),
+    addIngredientId: uuid('add_ingredient_id').references(() => ingredients.id),
+    addRecipeId: uuid('add_recipe_id').references(() => recipes.id),
+    addDishId: uuid('add_dish_id').references(() => dishes.id),
+    // How much one sale gets. Null: for a swap, as much as was taken out;
+    // for a dish, one; otherwise not known yet.
+    quantity: numeric('quantity'),
+    unit: text('unit'),
+    provenanceId: uuid('provenance_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('option_changes_one_removed', sql`num_nonnulls(${table.removeIngredientId}, ${table.removeRecipeId}) <= 1`),
+    check('option_changes_one_added', sql`num_nonnulls(${table.addIngredientId}, ${table.addRecipeId}, ${table.addDishId}) <= 1`),
+    check(
+      'option_changes_something',
+      sql`num_nonnulls(${table.removeIngredientId}, ${table.removeRecipeId}, ${table.addIngredientId}, ${table.addRecipeId}, ${table.addDishId}) >= 1`,
+    ),
+    check(
+      'option_changes_quantity',
+      sql`${table.quantity} is null or (${table.quantity} > 0 and (${table.addDishId} is not null or (${table.unit} is not null and num_nonnulls(${table.addIngredientId}, ${table.addRecipeId}) = 1)))`,
+    ),
+  ],
+)
+
+// What an option costs the customer on top of the dish. Append-only, like
+// dishPrices; read through blocks/pricing.ts.
+export const optionPrices = pgTable(
+  'option_prices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    optionId: uuid('option_id')
+      .notNull()
+      .references(() => options.id, { onDelete: 'cascade' }),
+    // Null: every channel without a price of its own.
+    channelId: uuid('channel_id').references(() => channels.id),
+    storeId: uuid('store_id'),
+    price: numeric('price').notNull(),
+    effectiveAt: timestamp('effective_at', { withTimezone: true }).notNull(),
+    provenanceId: uuid('provenance_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [check('option_prices_not_negative', sql`${table.price} >= 0`)],
+)
+
+export const dishOptionGroups = pgTable(
+  'dish_option_groups',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    dishId: uuid('dish_id')
+      .notNull()
+      .references(() => dishes.id, { onDelete: 'cascade' }),
+    optionGroupId: uuid('option_group_id')
+      .notNull()
+      .references(() => optionGroups.id, { onDelete: 'cascade' }),
+    provenanceId: uuid('provenance_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [unique('dish_option_groups_once').on(table.dishId, table.optionGroupId)],
+)
+
+// A combo is a dish made of other dishes, sold at its own price.
+export const dishComponents = pgTable(
+  'dish_components',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    dishId: uuid('dish_id')
+      .notNull()
+      .references(() => dishes.id, { onDelete: 'cascade' }),
+    componentDishId: uuid('component_dish_id')
+      .notNull()
+      .references(() => dishes.id),
+    quantity: numeric('quantity').notNull().default('1'),
+    provenanceId: uuid('provenance_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('dish_components_quantity_positive', sql`${table.quantity} > 0`),
+    check('dish_components_not_itself', sql`${table.componentDishId} <> ${table.dishId}`),
+  ],
+)
+
 // Item 3.38: what a channel keeps of each order. Append-only like
 // dishPrices: a new rate is a new row with its own date, so what applied
 // last month stays readable. Read through blocks/channel-fee.ts.
@@ -363,8 +499,8 @@ export const orders = pgTable(
 // 6: a later menu-price change must never alter a past order). A platform
 // item that couldn't be matched to a dish keeps `dishId` empty and its
 // original text in `rawText` rather than being dropped or guessed.
-// Modifiers (spice level, add-ons) aren't modelled structurally — kept as
-// free text in `modifierText`; see plan/backlog.md's Unsorted section.
+// `modifierText` keeps the platform's own wording of what was chosen;
+// what it was recognised as is in orderLineOptions (item 3.37).
 export const orderLines = pgTable(
   'order_lines',
   {
@@ -391,6 +527,33 @@ export const orderLines = pgTable(
       foreignColumns: [dishes.id],
       name: 'order_lines_dish_id_fkey',
     }),
+  ],
+)
+
+// Item 3.37: what was chosen on an order line, frozen like the line itself
+// (rule 6). An option that matches none keeps the platform's own words.
+export const orderLineOptions = pgTable(
+  'order_line_options',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id').notNull(),
+    orderLineId: uuid('order_line_id')
+      .notNull()
+      .references(() => orderLines.id, { onDelete: 'cascade' }),
+    optionId: uuid('option_id').references(() => options.id),
+    rawText: text('raw_text'),
+    // In a combo: the dish it was chosen for.
+    dishId: uuid('dish_id').references(() => dishes.id),
+    quantity: numeric('quantity').notNull().default('1'),
+    // What one was charged then, already part of the line's total. Null:
+    // the report does not say.
+    unitPrice: numeric('unit_price'),
+    provenanceId: uuid('provenance_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('order_line_options_option_or_text', sql`${table.optionId} is not null or ${table.rawText} is not null`),
+    check('order_line_options_quantity_positive', sql`${table.quantity} > 0`),
   ],
 )
 

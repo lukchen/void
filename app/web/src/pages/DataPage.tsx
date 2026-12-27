@@ -46,6 +46,11 @@ const ADVANCED_ENTITY_TYPES = new Set([
   'recipe_line',
   'dish_price',
   'order_line',
+  'order_line_option',
+  'option_change',
+  'option_price',
+  'dish_option_group',
+  'dish_component',
 ])
 
 function EntityTypePicker({ entityTypes, onSelect }: { entityTypes: EntityTypeDef[]; onSelect: (key: string) => void }) {

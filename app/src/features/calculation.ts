@@ -3,7 +3,10 @@ import { z } from 'zod'
 import { calculateCost, loadPreferredQuote } from '../blocks/cost.js'
 import { resolveChannelFee } from '../blocks/channel-fee.js'
 import { calculateDishAllergens } from '../blocks/allergens.js'
+import { dishChoicesInput } from '../blocks/dish-choices.js'
 import { calculateDishCost } from '../blocks/dish-cost.js'
+import { listDishOptions } from '../blocks/dish-options.js'
+import { calculateDishPrice } from '../blocks/pricing.js'
 import { describeAllMissing, type MissingCostInput } from '../blocks/missing.js'
 import { salesSummary } from '../blocks/sales.js'
 import type { SalesRange } from '../blocks/timezone.js'
@@ -26,6 +29,14 @@ const costAggregationParams = z.object({
 
 const dishCostParams = z.object({
   dishId: z.string().uuid(),
+  // Item 3.37: for this choice; left out, for the default one.
+  choices: dishChoicesInput.optional(),
+})
+
+const pricePlaceParams = z.object({
+  channelId: z.string().uuid().optional(),
+  storeId: z.string().uuid().optional(),
+  asOf: z.coerce.date().optional(),
 })
 
 const channelFeeParams = z.object({
@@ -68,12 +79,21 @@ const calculationBlocks: Record<string, (db: Database, tenantId: string, params:
   // quantity — the dish itself knows its portion.
   dish_cost: async (db, tenantId, params) => {
     const parsed = dishCostParams.parse(params)
-    return calculateDishCost(db, tenantId, parsed.dishId)
+    return calculateDishCost(db, tenantId, parsed.dishId, { choices: parsed.choices })
   },
   // Item 3.36.
   dish_allergens: async (db, tenantId, params) => {
     const parsed = dishCostParams.parse(params)
-    return calculateDishAllergens(db, tenantId, parsed.dishId)
+    return calculateDishAllergens(db, tenantId, parsed.dishId, parsed.choices)
+  },
+  // Item 3.37: what one sale sells at, and what can be chosen on it.
+  dish_price: async (db, tenantId, params) => {
+    const { dishId, ...rest } = dishCostParams.merge(pricePlaceParams).parse(params)
+    return calculateDishPrice(db, tenantId, dishId, rest)
+  },
+  dish_options: async (db, tenantId, params) => {
+    const { dishId, ...place } = dishCostParams.omit({ choices: true }).merge(pricePlaceParams).parse(params)
+    return listDishOptions(db, tenantId, dishId, place)
   },
   // Item 3.38.
   channel_fee: async (db, tenantId, params) => {

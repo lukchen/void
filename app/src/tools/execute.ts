@@ -44,6 +44,18 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   catalog_yield_ratios_ratio_valid: 'A yield ratio must be greater than zero and at most 1 (no more than 100% usable).',
   quotes_pack_quantity_positive: 'A pack quantity must be greater than zero.',
   quotes_pack_price_has_quantity: 'A pack price needs its pack_quantity: how many units are in the pack.',
+  option_groups_choices_range: 'min_choices cannot be negative, and max_choices must be at least 1 and no less than min_choices.',
+  option_groups_choices_whole: 'min_choices and max_choices must be whole numbers.',
+  option_changes_one_removed: 'An option change takes out one thing: an ingredient or a sub-recipe. Add another option_change for more.',
+  option_changes_one_added: 'An option change puts in one thing: an ingredient, a recipe or a dish. Add another option_change for more.',
+  option_changes_something: 'An option change must take something out or put something in. An option that changes no ingredient needs no option_change.',
+  option_changes_quantity: 'An amount must be greater than zero, say what is put in, and have a unit (a dish needs none).',
+  option_prices_not_negative: 'An option price is what is charged on top; it cannot be negative.',
+  dish_option_groups_once: 'This dish already has that option group.',
+  dish_components_quantity_positive: 'A combo item needs a quantity greater than zero.',
+  dish_components_not_itself: 'A combo cannot contain itself.',
+  order_line_options_option_or_text: 'Give the option that was chosen, or the original words in raw_text.',
+  order_line_options_quantity_positive: 'The quantity must be greater than zero.',
   dishes_recipe_or_ingredient: 'A dish is either made from a recipe or an ingredient sold as is — not both.',
   dishes_recipe_quantity_positive: 'The amount of recipe one sale uses must be greater than zero.',
   raw_files_content_or_url: 'A raw file needs its content, or the url of the document it links to.',
@@ -300,6 +312,10 @@ async function executeToolInner(ctx: ToolContext, toolName: string, input: Recor
   if (toolName === 'get_dish_cost') {
     const { executeGetDishCost } = await import('./check-work.js')
     return executeGetDishCost(ctx, input)
+  }
+  if (toolName === 'get_dish_options') {
+    const { executeGetDishOptions } = await import('./check-work.js')
+    return executeGetDishOptions(ctx, input)
   }
   if (toolName === 'get_dish_allergens') {
     const { executeGetDishAllergens } = await import('./check-work.js')

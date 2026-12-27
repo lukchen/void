@@ -532,6 +532,278 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
     name: { zh: '来源', en: 'provenance' },
   })
 
+  // Item 3.37 (plan/proposals/3.37): choices, add-ons and combos.
+  await catalog.registerEntityType({
+    key: 'option_group',
+    name: { zh: '选项组', en: 'option group' },
+    description: { zh: '顾客可以选的一组，如面型、加料、忌口；可给多道菜共用', en: 'What a customer can choose, e.g. noodle type, add-ons, removals; many dishes can share one' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_group',
+    key: 'name_zh',
+    type: 'string',
+    name: { zh: '中文名称', en: 'Chinese name' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_group',
+    key: 'name_en',
+    type: 'string',
+    name: { zh: '英文名称', en: 'English name' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_group',
+    key: 'min_choices',
+    type: 'number',
+    name: { zh: '至少选几个', en: 'at least' },
+    description: { zh: '0 表示可以不选；1 以上为必选，要有一个默认选项', en: '0 if it may be left out; 1 or more makes it required, and one option must be the default' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_group',
+    key: 'max_choices',
+    type: 'number',
+    name: { zh: '最多选几个', en: 'at most' },
+    description: { zh: '留空表示不限', en: 'Leave empty for no limit' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_group',
+    key: 'allow_repeat',
+    type: 'boolean',
+    name: { zh: '同一个可以重复选', en: 'same one can be taken twice' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_group',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
+  await catalog.registerEntityType({
+    key: 'option',
+    name: { zh: '选项', en: 'option' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option',
+    key: 'option_group_id',
+    type: 'ref',
+    refEntityTypeKey: 'option_group',
+    required: true,
+    name: { zh: '所属选项组', en: 'option group' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option',
+    key: 'name_zh',
+    type: 'string',
+    name: { zh: '中文名称', en: 'Chinese name' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option',
+    key: 'name_en',
+    type: 'string',
+    name: { zh: '英文名称', en: 'English name' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option',
+    key: 'is_default',
+    type: 'boolean',
+    name: { zh: '默认选项', en: 'default' },
+    description: { zh: '必选组没说选哪个时按它算', en: 'What a required group stands at when nothing is said' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option',
+    key: 'paused',
+    type: 'boolean',
+    name: { zh: '暂停提供', en: 'paused' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
+  await catalog.registerEntityType({
+    key: 'option_change',
+    name: { zh: '选项用料变化', en: 'option change' },
+    description: { zh: '和配方相比去掉什么、加上什么；两样都填就是换', en: 'What it takes out of the recipe and puts in; both makes a swap' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_change',
+    key: 'option_id',
+    type: 'ref',
+    refEntityTypeKey: 'option',
+    required: true,
+    name: { zh: '选项', en: 'option' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_change',
+    key: 'remove_ingredient_id',
+    type: 'ref',
+    refEntityTypeKey: 'ingredient',
+    name: { zh: '去掉的原料', en: 'ingredient taken out' },
+    description: { zh: '必须是配方里直接写着的一行', en: 'Must be a line of the dish\'s own recipe' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_change',
+    key: 'remove_recipe_id',
+    type: 'ref',
+    refEntityTypeKey: 'recipe',
+    name: { zh: '去掉的子配方', en: 'sub-recipe taken out' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_change',
+    key: 'add_ingredient_id',
+    type: 'ref',
+    refEntityTypeKey: 'ingredient',
+    name: { zh: '加上的原料', en: 'ingredient put in' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_change',
+    key: 'add_recipe_id',
+    type: 'ref',
+    refEntityTypeKey: 'recipe',
+    name: { zh: '加上的配方', en: 'recipe put in' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_change',
+    key: 'add_dish_id',
+    type: 'ref',
+    refEntityTypeKey: 'dish',
+    name: { zh: '加上的菜品', en: 'dish put in' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_change',
+    key: 'quantity',
+    type: 'number',
+    name: { zh: '每份用量', en: 'amount per serving' },
+    description: { zh: '留空：换料时用量不变，加菜品时为 1，其他情况表示还不知道', en: 'Empty: a swap keeps the amount, a dish counts as 1, anything else means not known yet' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_change',
+    key: 'unit',
+    type: 'string',
+    name: { zh: '单位', en: 'unit' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_change',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
+  await catalog.registerEntityType({
+    key: 'dish_option_group',
+    name: { zh: '菜品可用的选项组', en: 'option group of a dish' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_option_group',
+    key: 'dish_id',
+    type: 'ref',
+    refEntityTypeKey: 'dish',
+    required: true,
+    name: { zh: '菜品', en: 'dish' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_option_group',
+    key: 'option_group_id',
+    type: 'ref',
+    refEntityTypeKey: 'option_group',
+    required: true,
+    name: { zh: '选项组', en: 'option group' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_option_group',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
+  await catalog.registerEntityType({
+    key: 'dish_component',
+    name: { zh: '套餐内容', en: 'combo item' },
+    description: { zh: '套餐是由别的菜组成、自己定价的菜', en: 'A combo is a dish made of other dishes, with its own price' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_component',
+    key: 'dish_id',
+    type: 'ref',
+    refEntityTypeKey: 'dish',
+    required: true,
+    name: { zh: '套餐', en: 'combo' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_component',
+    key: 'component_dish_id',
+    type: 'ref',
+    refEntityTypeKey: 'dish',
+    required: true,
+    name: { zh: '所含菜品', en: 'dish in it' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_component',
+    key: 'quantity',
+    type: 'number',
+    name: { zh: '份数', en: 'how many' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish_component',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
+  await catalog.registerEntityType({
+    key: 'option_price',
+    name: { zh: '选项加价', en: 'option price' },
+    description: { zh: '在菜品售价上多收的钱', en: 'Charged on top of the dish' },
+    createRiskTier: 'confirm',
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_price',
+    key: 'option_id',
+    type: 'ref',
+    refEntityTypeKey: 'option',
+    required: true,
+    name: { zh: '选项', en: 'option' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_price',
+    key: 'channel_id',
+    type: 'ref',
+    refEntityTypeKey: 'channel',
+    name: { zh: '渠道', en: 'channel' },
+    description: { zh: '留空表示所有渠道', en: 'Leave empty for every channel' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_price',
+    key: 'store_id',
+    type: 'ref',
+    refEntityTypeKey: 'store',
+    name: { zh: '门店', en: 'store' },
+    description: { zh: '留空表示所有门店', en: 'Leave empty for every store' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_price',
+    key: 'price',
+    type: 'number',
+    required: true,
+    riskTier: 'confirm',
+    name: { zh: '加价', en: 'extra price' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_price',
+    key: 'effective_at',
+    type: 'date',
+    required: true,
+    name: { zh: '生效日期', en: 'effective at' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'option_price',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
+
   // Item 3.38: append-only, so creating a row is how a fee changes — hence
   // confirm on create, as for dish_price.
   await catalog.registerEntityType({
@@ -726,6 +998,60 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   })
   await catalog.addField({
     entityTypeKey: 'order_line',
+    key: 'provenance_id',
+    type: 'ref',
+    refEntityTypeKey: 'provenance',
+    name: { zh: '来源', en: 'provenance' },
+  })
+
+  await catalog.registerEntityType({
+    key: 'order_line_option',
+    name: { zh: '订单所选选项', en: 'option chosen on an order' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line_option',
+    key: 'order_line_id',
+    type: 'ref',
+    refEntityTypeKey: 'order_line',
+    required: true,
+    name: { zh: '订单明细', en: 'order line' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line_option',
+    key: 'option_id',
+    type: 'ref',
+    refEntityTypeKey: 'option',
+    name: { zh: '选项', en: 'option' },
+    description: { zh: '认不出就留空，把原文写进原始文本', en: 'Leave empty if it matches none, and keep the original words in raw text' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line_option',
+    key: 'raw_text',
+    type: 'string',
+    name: { zh: '原始文本', en: 'raw text' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line_option',
+    key: 'dish_id',
+    type: 'ref',
+    refEntityTypeKey: 'dish',
+    name: { zh: '套餐中的菜品', en: 'dish within a combo' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line_option',
+    key: 'quantity',
+    type: 'number',
+    name: { zh: '数量', en: 'quantity' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line_option',
+    key: 'unit_price',
+    type: 'number',
+    name: { zh: '当时的加价', en: 'extra price charged' },
+    description: { zh: '已包含在订单明细的小计里', en: 'Already part of the order line\'s total' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'order_line_option',
     key: 'provenance_id',
     type: 'ref',
     refEntityTypeKey: 'provenance',

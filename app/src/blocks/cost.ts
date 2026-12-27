@@ -1,10 +1,11 @@
 import { and, desc, eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Decimal } from 'decimal.js'
-import { ingredients, quotes } from '../db/schema.js'
+import { ingredients, quotes, recipes } from '../db/schema.js'
 import { loadEntityNames } from '../entities/names.js'
 import { describeAllMissing, type MissingCostInput } from './missing.js'
-import type { ExpandedLine, OnMissing } from './recipe-expansion.js'
+import type { DishPart } from './dish-choices.js'
+import type { ExpandedLine, OnMissing, RecipeLine } from './recipe-expansion.js'
 import { convertUnit, loadConversionEdges, UnitConversionError } from './unit-conversion.js'
 import { applyYieldLoss, scaleToYield } from './yield-loss.js'
 
@@ -127,9 +128,39 @@ export async function calculateCost(
   return costOf(db, tenantId, (report) => scaleToYield(db, tenantId, recipeId, targetQuantity, targetUnit, report))
 }
 
-// The same, for an ingredient sold as bought (item 3.36).
-export async function calculateIngredientCost(db: Database, tenantId: string, ingredientId: string, quantity: string, unit: string): Promise<CostResult> {
-  return costOf(db, tenantId, async () => [{ ingredientId, quantity, unit }])
+// The same for everything one sale of a dish is made of (items 3.36, 3.37).
+// `alreadyMissing` is what was found missing while working that out.
+export async function calculatePartsCost(db: Database, tenantId: string, parts: DishPart[], alreadyMissing: MissingCostInput[] = []): Promise<CostResult> {
+  return costOf(db, tenantId, async (report) => {
+    alreadyMissing.forEach(report)
+    const lines = new Map<string, ExpandedLine>()
+    for (const part of parts) {
+      if (part.quantity === null || part.unit === null) continue
+      const expanded = part.recipeId
+        ? await recipePart(db, tenantId, part.recipeId, part.quantity, part.unit, report, part.lines)
+        : [{ ingredientId: part.ingredientId!, quantity: part.quantity, unit: part.unit }]
+      // Noodles in two dishes of a combo are one line of noodles.
+      for (const line of expanded) {
+        const key = `${line.ingredientId} ${line.unit}`
+        const same = lines.get(key)
+        lines.set(key, same ? { ...same, quantity: new Decimal(same.quantity).plus(line.quantity).toString() } : line)
+      }
+    }
+    return [...lines.values()]
+  })
+}
+
+async function recipePart(db: Database, tenantId: string, recipeId: string, quantity: string, unit: string, report: OnMissing, lines?: RecipeLine[]): Promise<ExpandedLine[]> {
+  const [recipe] = await db.select({ yieldUnit: recipes.yieldUnit }).from(recipes).where(and(eq(recipes.tenantId, tenantId), eq(recipes.id, recipeId)))
+  try {
+    if (recipe) convertUnit(quantity, unit, recipe.yieldUnit, await loadConversionEdges(db, tenantId))
+  } catch (error) {
+    if (!(error instanceof UnitConversionError)) throw error
+    const name = (await loadEntityNames(db, tenantId, 'recipe', [recipeId])).get(recipeId)?.label || recipeId
+    report({ kind: 'conversion', entityTypeKey: 'recipe', id: recipeId, name, fromUnit: unit, toUnit: recipe!.yieldUnit })
+    return []
+  }
+  return scaleToYield(db, tenantId, recipeId, quantity, unit, report, lines)
 }
 
 async function costOf(db: Database, tenantId: string, usableLines: (report: OnMissing) => Promise<ExpandedLine[]>): Promise<CostResult> {

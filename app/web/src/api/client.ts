@@ -349,7 +349,7 @@ export interface PriceReviewCell {
 
 export interface PriceReview {
   columns: Array<{ key: string; channel: string | null; store: string | null }>
-  rows: Array<{ dishId: string; dish: string; cost: { amount: string; complete: boolean } | null; currentPrices: string[]; cells: PriceReviewCell[] }>
+  rows: Array<{ kind: 'dish' | 'option'; id: string; name: string; cost: { amount: string; complete: boolean } | null; currentPrices: string[]; cells: PriceReviewCell[] }>
 }
 
 export async function getPriceReview(tenantId: string): Promise<PriceReview> {
@@ -511,8 +511,8 @@ export async function scaleRecipe(tenantId: string, recipeId: string, quantity: 
 
 // What stops a cost from being computed (src/blocks/missing.ts).
 export interface MissingCostInput {
-  kind: 'quote' | 'conversion' | 'amount' | 'recipe'
-  entityTypeKey: 'ingredient' | 'recipe' | 'dish'
+  kind: 'quote' | 'conversion' | 'amount' | 'recipe' | 'choice' | 'swap' | 'option_amount' | 'option_price' | 'dish_price'
+  entityTypeKey: 'ingredient' | 'recipe' | 'dish' | 'option_group' | 'option'
   id: string
   name: string
   fromUnit?: string
@@ -543,13 +543,45 @@ export interface CostResult {
 
 // Item 2.4's calculateCost, for the Dish detail page's line-by-line cost
 // breakdown. With something missing it is marked incomplete (item 3.34).
-export async function getDishCost(tenantId: string, dishId: string, quantity?: string, unit?: string): Promise<CostResult> {
-  const params = quantity && unit ? `?quantity=${encodeURIComponent(quantity)}&unit=${encodeURIComponent(unit)}` : ''
-  const { result } = await request<{ result: CostResult }>(`/dishes/${dishId}/cost${params}`, {
-    headers: { 'x-tenant-id': tenantId },
-  })
+// src/blocks/dish-choices.ts
+export interface DishChoice {
+  optionId: string
+  quantity?: number
+  componentId?: string | null
+}
+
+// src/blocks/dish-options.ts
+export interface OfferedGroup {
+  id: string
+  name: string
+  min: number
+  max: number | null
+  allowRepeat: boolean
+  componentId: string | null
+  dish: string | null
+  options: Array<{ id: string; name: string; isDefault: boolean; paused: boolean; extraCost: string | null; missing: MissingCostInput[]; extraPrice: string | null }>
+}
+
+// src/blocks/pricing.ts
+export interface DishPriceResult {
+  complete: boolean
+  totalPrice: string | null
+  dishPrice: string | null
+  missing: MissingCostInput[]
+}
+
+// Every question about a dish is asked for one choice; none is the default.
+async function askDish<T>(tenantId: string, dishId: string, path: string, choices?: DishChoice[], channelId?: string): Promise<T> {
+  const query = new URLSearchParams()
+  if (choices && choices.length > 0) query.set('choices', JSON.stringify(choices))
+  if (channelId) query.set('channel_id', channelId)
+  const { result } = await request<{ result: T }>(`/dishes/${dishId}/${path}?${query}`, { headers: { 'x-tenant-id': tenantId } })
   return result
 }
+
+export const getDishCost = (tenantId: string, dishId: string, choices?: DishChoice[]) => askDish<CostResult>(tenantId, dishId, 'cost', choices)
+export const getDishPrice = (tenantId: string, dishId: string, choices?: DishChoice[], channelId?: string) => askDish<DishPriceResult>(tenantId, dishId, 'price', choices, channelId)
+export const getDishOptions = (tenantId: string, dishId: string, channelId?: string) => askDish<OfferedGroup[]>(tenantId, dishId, 'options', undefined, channelId)
 
 // src/blocks/allergens.ts
 export interface DishAllergensResult {
@@ -558,12 +590,10 @@ export interface DishAllergensResult {
   stated: string[]
   onlyDerived: string[]
   onlyStated: string[]
+  options: Array<{ optionId: string; name: string; componentId: string | null; allergens: string[] }>
 }
 
-export async function getDishAllergens(tenantId: string, dishId: string): Promise<DishAllergensResult> {
-  const { result } = await request<{ result: DishAllergensResult }>(`/dishes/${dishId}/allergens`, { headers: { 'x-tenant-id': tenantId } })
-  return result
-}
+export const getDishAllergens = (tenantId: string, dishId: string, choices?: DishChoice[]) => askDish<DishAllergensResult>(tenantId, dishId, 'allergens', choices)
 
 export interface ResolvedProvenance {
   source: 'raw_file' | 'manual'

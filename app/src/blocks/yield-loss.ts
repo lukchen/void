@@ -3,7 +3,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Decimal } from 'decimal.js'
 import { z } from 'zod'
 import { catalogYieldRatios, recipes } from '../db/schema.js'
-import { type ExpandedLine, expandRecipe, type OnMissing } from './recipe-expansion.js'
+import { type ExpandedLine, expandRecipe, type OnMissing, type RecipeLine } from './recipe-expansion.js'
 import { convertUnit, decimalString, loadConversionEdges } from './unit-conversion.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
@@ -110,6 +110,7 @@ export async function scaleToYield(
   targetQuantity: string,
   targetUnit: string,
   onMissing?: OnMissing,
+  ownLines?: RecipeLine[],
 ): Promise<ExpandedLine[]> {
   const [recipe] = await db
     .select({ yieldQty: recipes.yieldQty, yieldUnit: recipes.yieldUnit })
@@ -121,7 +122,7 @@ export async function scaleToYield(
   const edges = await loadConversionEdges(db, tenantId)
   const targetInYieldUnit = new Decimal(convertUnit(targetQuantity, targetUnit, recipe.yieldUnit, edges))
 
-  const asDeclared = await expandRecipe(db, tenantId, recipeId, onMissing)
+  const asDeclared = await expandRecipe(db, tenantId, recipeId, onMissing, ownLines)
   // Multiply before dividing, line by line, rather than precomputing one
   // `target / yieldQty` scale factor and multiplying every line by that.
   // `target / yieldQty` is often a repeating decimal (e.g. 1000/6500) that

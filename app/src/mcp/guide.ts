@@ -125,6 +125,27 @@ for what a person or the source says; those from ingredients are worked out (\`g
 还没有配方：照样建菜品，不填 \`recipe_id\`，不要编配方。买来直接卖的（罐装饮料）填 \`ingredient_id\`。
 \`stated_allergens\` 只记录人或原文明确说的；由原料推算的部分系统会算（\`get_dish_allergens\`）。
 
+## Choices, add-ons and combos / 选项、加料与套餐
+
+The recipe as written is the default dish; an option records only the difference. An
+\`option_group\` (noodle type: \`min_choices\` 1; add-ons: 0) holds \`option\` rows, and
+\`dish_option_group\` puts it on each dish that uses it. Give a required group one \`is_default\` option.
+\`option_change\` says what an option does: remove + add is a swap (no quantity: same amount), add
+alone is an add-on, remove alone is "without". Spice level and the like need no change row. If the
+amount is not stated, leave \`quantity\` out; never guess it.
+What it charges extra is \`option_price\`; leave \`channel_id\` out when one price holds everywhere, and
+enter "0" for a free swap. A combo is a dish with its own price and \`dish_component\` rows; its drink
+choice is an option group whose options add a dish. Check with \`get_dish_options\`, then
+\`get_dish_cost\` with \`choices\`. On an order, keep \`modifier_text\` and add \`order_line_option\` rows;
+what matches no option goes in \`raw_text\`.
+
+配方写的就是默认那一份，选项只记差别。\`option_group\`（面型 \`min_choices\` 填 1，加料填 0）下面是
+\`option\`，用 \`dish_option_group\` 挂到每道用它的菜上；必选组要有一个 \`is_default\`。\`option_change\` 写用料变化：
+去掉加上都填是换（不写数量就是用量不变），只加是加料，只去掉是忌口；辣度这类不用写。没写用量就不填
+\`quantity\`，不要猜。加价记在 \`option_price\`：各渠道一样就不填 \`channel_id\`，免费换也要填 "0"。套餐是有自己售价的菜，
+内容写在 \`dish_component\`；选饮料是一个选项组，每个选项加一道菜。录完用 \`get_dish_options\` 和带 \`choices\` 的
+\`get_dish_cost\` 核对。订单上保留 \`modifier_text\`，再建 \`order_line_option\`；认不出的写进 \`raw_text\`。
+
 ## Channel fees / 渠道费用
 
 What a platform keeps goes in \`channel_fee\`: \`commission_percent\` "30" for 30%, \`flat_fee\` per

@@ -652,6 +652,11 @@ select {
   margin-bottom: 2rem;
 }
 
+.settings-table .dish-option input[type="number"] {
+  width: 4rem;
+}
+
+.settings-table input[type="radio"],
 .settings-table input[type="checkbox"] {
   width: auto;
 }

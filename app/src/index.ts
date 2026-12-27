@@ -45,6 +45,9 @@ import { chooseLocalAiTenant, currentLocalAiBusiness } from './mcp/local-ai.js'
 import { ClaudeDesktopConfigError, connectClaudeDesktop, disconnectClaudeDesktop } from './mcp/claude-desktop-config.js'
 import type { MissingCostInput } from './blocks/missing.js'
 import { calculateDishAllergens } from './blocks/allergens.js'
+import { type DishChoice, dishChoicesInput } from './blocks/dish-choices.js'
+import { listDishOptions } from './blocks/dish-options.js'
+import { calculateDishPrice } from './blocks/pricing.js'
 import { calculateDishCost, DishCostError } from './blocks/dish-cost.js'
 import { SalesSummaryError } from './blocks/sales.js'
 import { scaleToYield } from './blocks/yield-loss.js'
@@ -792,47 +795,48 @@ app.get('/recipes/:id/scale', async (c) => {
   }
 })
 
-app.get('/dishes/:id/allergens', async (c) => {
-  let actor: Actor
-  try {
-    actor = await requireActor(c)
-  } catch (error) {
-    return handleAuthError(c, error)
-  }
-  const id = c.req.param('id')
-  if (!z.string().uuid().safeParse(id).success) return c.json({ error: 'no such dish' }, 404)
-  try {
-    return c.json({ result: await calculateDishAllergens(db, actor.tenantId, id) })
-  } catch (error) {
-    if (error instanceof DishCostError) return c.json({ error: error.message }, 404)
-    throw error
-  }
-})
+// What a dish costs, sells at, contains and offers — one route each, all
+// for the choice in `?choices=` (a JSON list, blocks/dish-choices.ts) or,
+// without it, the default one (item 3.37).
+const placeInput = z.object({ channel_id: z.string().uuid().optional(), store_id: z.string().uuid().optional() })
+
+function dishRoute(path: string, answer: (c: Context, tenantId: string, dishId: string, choices: DishChoice[] | undefined) => Promise<unknown>) {
+  app.get(`/dishes/:id/${path}`, async (c) => {
+    let actor: Actor
+    try {
+      actor = await requireActor(c)
+    } catch (error) {
+      return handleAuthError(c, error)
+    }
+    const id = c.req.param('id') ?? ''
+    if (!z.string().uuid().safeParse(id).success) return c.json({ error: 'no such dish' }, 404)
+    try {
+      const given = c.req.query('choices')
+      const choices = given ? dishChoicesInput.parse(JSON.parse(given)) : undefined
+      return c.json({ result: await answer(c, actor.tenantId, id, choices) })
+    } catch (error) {
+      if (error instanceof DishCostError) return c.json({ error: error.message }, 404)
+      if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'invalid input' }, 400)
+      if (error instanceof Error) return c.json({ error: error.message }, 400)
+      throw error
+    }
+  })
+}
+
+const placeOf = (c: Context) => {
+  const place = placeInput.parse({ channel_id: c.req.query('channel_id'), store_id: c.req.query('store_id') })
+  return { channelId: place.channel_id, storeId: place.store_id }
+}
 
 // Item 3.14: the Dish page's "current cost broken down line by line"
 // (2.4) — same reasoning as /recipes/:id/scale, a View can't carry this
 // shape. With no quantity/unit it is the cost of one sale of the dish
 // (item 3.29, blocks/dish-cost.ts), never the whole batch. A cost with
 // something missing is a normal answer marked incomplete (item 3.34).
-app.get('/dishes/:id/cost', async (c) => {
-  let actor: Actor
-  try {
-    actor = await requireActor(c)
-  } catch (error) {
-    return handleAuthError(c, error)
-  }
-  try {
-    const cost = await calculateDishCost(db, actor.tenantId, c.req.param('id'), {
-      quantity: c.req.query('quantity'),
-      unit: c.req.query('unit'),
-    })
-    return c.json({ result: cost })
-  } catch (error) {
-    if (error instanceof DishCostError) return c.json({ error: error.message }, 404)
-    if (error instanceof Error) return c.json({ error: error.message }, 400)
-    throw error
-  }
-})
+dishRoute('cost', (c, tenantId, id, choices) => calculateDishCost(db, tenantId, id, { quantity: c.req.query('quantity'), unit: c.req.query('unit'), choices }))
+dishRoute('allergens', (_c, tenantId, id, choices) => calculateDishAllergens(db, tenantId, id, choices))
+dishRoute('price', (c, tenantId, id, choices) => calculateDishPrice(db, tenantId, id, { ...placeOf(c), choices }))
+dishRoute('options', (c, tenantId, id) => listDishOptions(db, tenantId, id, placeOf(c)))
 
 // Item 3.14: "every value links to its source" — the provenance side of
 // that. Raw file bytes are never inlined into this JSON response (they

@@ -65,10 +65,13 @@ export function FirstPrices({ review }: { review: PriceReview }) {
           </thead>
           <tbody>
             {review.rows.map((row) => (
-              <tr key={row.dishId}>
-                <td>{row.dish}</td>
+              <tr key={row.id}>
                 <td>
-                  {row.cost === null ? t('prices.costUnknown') : displayMoney(row.cost.amount)}
+                  {row.name}
+                  {row.kind === 'option' && <div>{t('options.extraPrice')}</div>}
+                </td>
+                <td>
+                  {row.cost === null ? t(row.kind === 'option' ? 'prices.costOnDish' : 'prices.costUnknown') : displayMoney(row.cost.amount)}
                   {row.cost?.complete === false && <div>{t('cost.incomplete')}</div>}
                 </td>
                 <td>{row.currentPrices.map(displayMoney).join(', ')}</td>
