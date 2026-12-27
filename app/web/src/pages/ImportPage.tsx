@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import {
   DuplicateUploadError,
   fetchImportFileContent,
@@ -58,13 +58,20 @@ interface PendingUpload {
   duplicate: DuplicateRawFile
 }
 
+// Item 3.21: "drop several files at once" — files queue up and upload
+// one at a time (a duplicate pauses the queue for that one file's
+// confirm/skip choice, same as before; everything else keeps going).
 function UploadControl() {
   const { t } = useLocale()
   const { tenantId } = useBusinessStore()
   const queryClient = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
+  const queueRef = useRef<File[]>([])
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<PendingUpload | null>(null)
+  const [dragActive, setDragActive] = useState(false)
+  const [completedCount, setCompletedCount] = useState(0)
+  const [copied, setCopied] = useState(false)
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['import'] })
 
@@ -74,47 +81,75 @@ function UploadControl() {
     onSuccess: async () => {
       setError(null)
       setPending(null)
+      setCompletedCount((c) => c + 1)
       await invalidate()
-    },
-    onError: (e: Error) => {
-      if (e instanceof DuplicateUploadError) {
-        setPending((prev) =>
-          prev ? { ...prev, duplicate: e.duplicate } : null,
-        )
-        return
-      }
-      setError(e.message)
     },
   })
 
-  const startUpload = async (file: File) => {
+  const processNext = async () => {
+    const file = queueRef.current.shift()
+    if (!file) return
     setError(null)
     const content = await fileToBase64(file)
     const input = { originalName: file.name, mimeType: file.type, kind: guessKind(file.type), content }
-    uploadMutation.mutate(input, {
-      onError: (e: Error) => {
-        if (e instanceof DuplicateUploadError) setPending({ ...input, duplicate: e.duplicate })
-        else setError(e.message)
-      },
-    })
+    try {
+      await uploadMutation.mutateAsync(input)
+      await processNext()
+    } catch (e) {
+      if (e instanceof DuplicateUploadError) setPending({ ...input, duplicate: e.duplicate })
+      else {
+        setError((e as Error).message)
+        await processNext()
+      }
+    }
   }
 
+  const enqueueFiles = (files: FileList | File[]) => {
+    const list = Array.from(files)
+    if (list.length === 0) return
+    const wasIdle = queueRef.current.length === 0 && !pending && !uploadMutation.isPending
+    if (wasIdle) setCompletedCount(0)
+    queueRef.current.push(...list)
+    if (wasIdle) void processNext()
+  }
+
+  const resumeAfterDuplicate = () => void processNext()
+
+  const say = completedCount === 1 ? t('import.sayToAi.one') : t('import.sayToAi.many').replace('{count}', String(completedCount))
+
   return (
-    <div className="import-upload">
+    <div
+      className={`import-upload${dragActive ? ' import-upload-drag-active' : ''}`}
+      onDragOver={(e: DragEvent) => {
+        e.preventDefault()
+        setDragActive(true)
+      }}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={(e: DragEvent) => {
+        e.preventDefault()
+        setDragActive(false)
+        if (e.dataTransfer.files.length > 0) enqueueFiles(e.dataTransfer.files)
+      }}
+    >
       <input
         ref={inputRef}
         type="file"
         accept={UPLOAD_ACCEPT}
+        multiple
         style={{ display: 'none' }}
         onChange={(e) => {
-          const file = e.target.files?.[0]
+          // Copy out of the live FileList before clearing the input —
+          // resetting `.value` empties that same FileList object too,
+          // not just the input, so reading it after would see 0 files.
+          const files = Array.from(e.target.files ?? [])
           e.target.value = ''
-          if (file) void startUpload(file)
+          if (files.length > 0) enqueueFiles(files)
         }}
       />
       <button type="button" disabled={uploadMutation.isPending} onClick={() => inputRef.current?.click()}>
         {uploadMutation.isPending ? t('import.uploading') : t('import.upload')}
       </button>
+      <p className="import-upload-hint">{dragActive ? t('import.dropActive') : t('import.dropHint')}</p>
       <p className="import-upload-hint">{t('import.uploadHint')}</p>
       {error && <div className="settings-error">{error}</div>}
 
@@ -125,12 +160,45 @@ function UploadControl() {
           <p>
             {pending.duplicate.originalName} — {formatDate(pending.duplicate.receivedAt)}
           </p>
-          <button type="button" onClick={() => uploadMutation.mutate({ ...pending, force: true })}>
+          <button
+            type="button"
+            onClick={() => uploadMutation.mutateAsync({ ...pending, force: true }).then(resumeAfterDuplicate)}
+          >
             {t('import.duplicate.confirm')}
           </button>{' '}
-          <button type="button" onClick={() => setPending(null)}>
+          <button
+            type="button"
+            onClick={() => {
+              setPending(null)
+              resumeAfterDuplicate()
+            }}
+          >
             {t('import.duplicate.cancel')}
           </button>
+        </div>
+      )}
+
+      {completedCount > 0 && !pending && !uploadMutation.isPending && (
+        <div className="import-say-to-ai">
+          <h3>{t('import.sayToAi.title')}</h3>
+          <div className="import-say-to-ai-sentence">
+            <code>{say}</code>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(say)
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 2000)
+                } catch {
+                  // Clipboard permission can be denied by the browser;
+                  // the sentence is still right there to select by hand.
+                }
+              }}
+            >
+              {copied ? t('import.sayToAi.copied') : t('import.sayToAi.copy')}
+            </button>
+          </div>
         </div>
       )}
     </div>

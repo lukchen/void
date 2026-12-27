@@ -59,13 +59,10 @@ import {
 } from './import/service.js'
 import { getDataSummary, getNeededAttention, getSystemStatus } from './overview/service.js'
 import { Provenance } from './provenance/service.js'
-import { coerceFieldTypes, executeTool, ToolError } from './tools/execute.js'
+import { coerceFieldTypes, executeTool, omitBinaryFields, ToolError } from './tools/execute.js'
 import { generateToolDefinitions } from './tools/generate.js'
 import { executeBatchCreate } from './tools/batch.js'
-import { BATCH_CREATE_TOOL_DEFINITION } from './tools/batch.js'
-import { LIST_CHANGES_TOOL_DEFINITION } from './tools/changes.js'
-import { LIST_FILES_TO_IMPORT_TOOL_DEFINITION } from './tools/imports.js'
-import { INDEX_ENTITY_TOOL_DEFINITION, RESOLVE_ENTITY_TOOL_DEFINITION } from './tools/resolve.js'
+import { FIXED_TOOL_DEFINITIONS } from './tools/fixed.js'
 import { importRunRows, importRuns } from './db/import-schema.js'
 import { Writer, WriterConflictError, WriterError, requiresIndividualConfirmation } from './writer/service.js'
 import { bulkIdsInput } from './writer/schemas.js'
@@ -669,7 +666,10 @@ app.get('/entities/:entityTypeKey', async (c) => {
       sortKey: sort,
       sortDir: order,
     })
-    return c.json({ result: rows, total })
+    // Item 3.21: same reasoning as the AI's search_<entity> tool
+    // (tools/execute.ts) — a binary field never belongs in a list result,
+    // only in reading one specific row.
+    return c.json({ result: rows.map((row) => omitBinaryFields(entityType.fields, row as Record<string, unknown>)), total })
   } catch (error) {
     if (error instanceof Error) return c.json({ error: error.message }, 400)
     throw error
@@ -1023,16 +1023,7 @@ app.get('/tools', async (c) => {
   const tools = await generateToolDefinitions(catalog)
   // Items 3.2/3.3: fixed tools, not generated per entity type — listed
   // alongside the generated ones so they're discoverable the same way.
-  return c.json({
-    tools: [
-      ...tools,
-      BATCH_CREATE_TOOL_DEFINITION,
-      RESOLVE_ENTITY_TOOL_DEFINITION,
-      INDEX_ENTITY_TOOL_DEFINITION,
-      LIST_CHANGES_TOOL_DEFINITION,
-      LIST_FILES_TO_IMPORT_TOOL_DEFINITION,
-    ],
-  })
+  return c.json({ tools: [...tools, ...FIXED_TOOL_DEFINITIONS] })
 })
 
 app.post('/tools/:name', async (c) => {

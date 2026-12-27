@@ -110,6 +110,24 @@ function encodeBinaryFields<T extends Record<string, unknown> | null | undefined
   return encoded as T
 }
 
+// Item 3.21: "search_raw_file and list results never include file
+// content, only details" — a binary field (raw_file.content today, but
+// this is a general rule for any entity type with one, not a raw_file
+// special case) can be large enough that base64-encoding it into every
+// row of a 100-row search result is its own problem, on top of
+// `read_<entity>` already being the one tool meant to fetch it. Dropped
+// post-fetch rather than excluded from the `select()` for now — simpler,
+// and correct for what the backlog actually asks (the response never
+// carries it), even though a column-level select would also save the
+// DB round trip; that's a performance follow-on, not a correctness gap.
+export function omitBinaryFields<T extends Record<string, unknown>>(fields: FieldRecord[], row: T): T {
+  const omitted = { ...row } as Record<string, unknown>
+  for (const field of fields) {
+    if (field.type === 'binary') delete omitted[field.key]
+  }
+  return omitted as T
+}
+
 // Item 3.8: '__entered_by__' is a meta field (tools/generate.ts), same
 // double-underscore convention as the confidence signal above.
 export function extractProvenanceSignal(input: Record<string, unknown>): {
@@ -278,7 +296,7 @@ async function executeCoreTool(
         limit: 100,
         offset: 0,
       })
-      return rows.map((row) => encodeBinaryFields(entityType.fields, row as Record<string, unknown>))
+      return rows.map((row) => omitBinaryFields(entityType.fields, row as Record<string, unknown>))
     }
   }
 }
