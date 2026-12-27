@@ -407,6 +407,24 @@ select {
   cursor: pointer;
 }
 
+.data-picker-advanced {
+  margin-top: 1rem;
+}
+
+.data-picker-advanced-toggle {
+  background: none;
+  border: none;
+  color: #555;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+  font-size: 0.9rem;
+}
+
+.data-picker-advanced .data-picker-list {
+  margin-top: 0.75rem;
+}
+
 .data-table-wrap {
   display: flex;
   flex-direction: column;

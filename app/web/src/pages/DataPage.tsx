@@ -21,20 +21,63 @@ const CUSTOM_DETAILS: Record<string, (props: { entityType: EntityTypeDef; id: st
   dish: DishDetail,
 }
 
+// Item 3.24: the picker used to list every registered entity type
+// flatly, catalog plumbing and child rows included — an owner had to
+// scan past `feature`/`view`/`trigger`/`unit_conversion`/... to find
+// `ingredient` or `dish`. This is a blacklist, not a whitelist: an entity
+// type not named here (including one a future stage or a user's own AI
+// registers at runtime) defaults to the visible list, same "no frontend
+// change needed" guarantee the picker already had.
+const ADVANCED_ENTITY_TYPES = new Set([
+  // Block/engine definitions (rule 10) — not business data.
+  'feature',
+  'view',
+  'trigger',
+  'output',
+  'entity_alias',
+  'unit_conversion',
+  'yield_ratio',
+  // System bookkeeping — browsed via the Import page (3.16), not here.
+  'raw_file',
+  'provenance',
+  // Child rows of a parent record, normally reached through it (a
+  // recipe's lines, a dish's price history, an order's lines), not
+  // browsed as their own flat list.
+  'recipe_line',
+  'dish_price',
+  'order_line',
+])
+
 function EntityTypePicker({ entityTypes, onSelect }: { entityTypes: EntityTypeDef[]; onSelect: (key: string) => void }) {
   const { t, locale } = useLocale()
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const common = entityTypes.filter((e) => !ADVANCED_ENTITY_TYPES.has(e.key))
+  const advanced = entityTypes.filter((e) => ADVANCED_ENTITY_TYPES.has(e.key))
+
+  const renderList = (types: EntityTypeDef[]) => (
+    <ul className="data-picker-list">
+      {types.map((entityType) => (
+        <li key={entityType.key}>
+          <button type="button" onClick={() => onSelect(entityType.key)}>
+            {localized(entityType.name, locale)}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+
   return (
     <section className="data-picker">
       <h1>{t('data.pickType')}</h1>
-      <ul className="data-picker-list">
-        {entityTypes.map((entityType) => (
-          <li key={entityType.key}>
-            <button type="button" onClick={() => onSelect(entityType.key)}>
-              {localized(entityType.name, locale)}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {renderList(common)}
+      {advanced.length > 0 && (
+        <div className="data-picker-advanced">
+          <button type="button" className="data-picker-advanced-toggle" onClick={() => setShowAdvanced((v) => !v)}>
+            {showAdvanced ? t('data.advanced.hide') : t('data.advanced.show')}
+          </button>
+          {showAdvanced && renderList(advanced)}
+        </div>
+      )}
     </section>
   )
 }
