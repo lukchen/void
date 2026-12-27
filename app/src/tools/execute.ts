@@ -269,6 +269,10 @@ async function executeToolInner(ctx: ToolContext, toolName: string, input: Recor
   // parseToolName's <operation>_<entity_type_key> convention — dispatched
   // here by exact name instead. Dynamic imports avoid a static circular
   // dependency (both modules import from this one).
+  if (toolName === 'get_connection') {
+    const { executeGetConnection } = await import('./connection.js')
+    return executeGetConnection(ctx)
+  }
   if (toolName === 'batch_create') {
     const { executeBatchCreate } = await import('./batch.js')
     return executeBatchCreate(ctx, input)

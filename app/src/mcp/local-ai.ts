@@ -25,9 +25,8 @@ export function pickLocalAiTenant(ownedRealTenantIds: readonly string[], chosenT
 
 // Item 3.19: "with one real business, use it. With several, use the one
 // chosen in Settings... the seed demo business is never chosen
-// automatically." Only ever consulted once, at stdio.ts startup — a long-
-// lived MCP connection fixes its tenant for its whole life, same as a
-// token-authenticated one already does.
+// automatically." Consulted on every call (item 3.30), so finishing setup
+// or choosing another business reaches an AI that is already running.
 export async function resolveLocalAiTenant(db: Executor): Promise<{ tenantId: string; userId: string }> {
   const actor = await resolveLocalModeUser(db)
   if (!actor) {
@@ -45,4 +44,23 @@ export async function resolveLocalAiTenant(db: Executor): Promise<{ tenantId: st
 
   const tenantId = pickLocalAiTenant(tenantIds, user?.localAiTenantId ?? null)
   return { tenantId, userId: actor.userId }
+}
+
+// Item 3.30: "switch business in Settings". Membership is the caller's to
+// check first (the HTTP layer's requireOwner), same as every other setting.
+export async function chooseLocalAiTenant(db: Executor, userId: string, tenantId: string): Promise<void> {
+  await db.update(users).set({ localAiTenantId: tenantId }).where(eq(users.id, userId))
+}
+
+// Which business the local AI would act on right now, or null when that
+// is not decided (nothing set up, or several with none chosen).
+export async function currentLocalAiBusiness(db: Executor): Promise<{ id: string; name: string } | null> {
+  try {
+    const { tenantId } = await resolveLocalAiTenant(db)
+    const [row] = await db.select({ id: businesses.id, name: businesses.name }).from(businesses).where(eq(businesses.id, tenantId)).limit(1)
+    return row ?? null
+  } catch (error) {
+    if (error instanceof LocalAiSetupError) return null
+    throw error
+  }
 }

@@ -228,6 +228,11 @@ export async function revokeToken(tenantId: string, id: string): Promise<void> {
 export interface LocalAiStatus {
   connected: boolean
   lastConnectedAt: string | null
+  aiBusiness: { id: string; name: string } | null
+}
+
+export async function chooseBusinessForLocalAi(tenantId: string): Promise<void> {
+  await request('/settings/local-ai/use-this-business', { method: 'POST', headers: { 'x-tenant-id': tenantId } })
 }
 
 export async function getLocalAiStatus(tenantId: string): Promise<LocalAiStatus> {

@@ -1,5 +1,6 @@
 import { BATCH_CREATE_TOOL_DEFINITION } from './batch.js'
 import { LIST_CHANGES_TOOL_DEFINITION } from './changes.js'
+import { GET_CONNECTION_TOOL_DEFINITION } from './connection.js'
 import type { ToolDefinition } from './generate.js'
 import { LIST_FILES_TO_IMPORT_TOOL_DEFINITION } from './imports.js'
 import { INDEX_ENTITY_TOOL_DEFINITION, RESOLVE_ENTITY_TOOL_DEFINITION } from './resolve.js'
@@ -13,6 +14,7 @@ import { INDEX_ENTITY_TOOL_DEFINITION, RESOLVE_ENTITY_TOOL_DEFINITION } from './
 // already are via `generateToolDefinitions`) can never again exist on
 // one surface and not the other.
 export const FIXED_TOOL_DEFINITIONS: ToolDefinition[] = [
+  GET_CONNECTION_TOOL_DEFINITION,
   BATCH_CREATE_TOOL_DEFINITION,
   RESOLVE_ENTITY_TOOL_DEFINITION,
   INDEX_ENTITY_TOOL_DEFINITION,

@@ -21,7 +21,7 @@ afterAll(async () => {
 
 async function connectedClient(tenantId: string, actorId: string) {
   const catalog = new Catalog(db, tenantId)
-  const server = createMcpServer({ db, pool, tenantId, catalog, actorId })
+  const server = createMcpServer(async () => ({ db, pool, tenantId, catalog, actorId }))
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'test-client', version: '0.0.1' })
   await Promise.all([client.connect(clientTransport), server.connect(serverTransport)])

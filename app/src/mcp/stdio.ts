@@ -3,7 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { Catalog } from '../catalog/service.js'
 import { businesses } from '../db/business-schema.js'
 import { db, pool } from '../db/client.js'
-import { LocalAiSetupError } from './local-ai.js'
+import type { ToolContext } from '../tools/execute.js'
 import { McpSessionError, resolveMcpSession } from './session.js'
 import { createMcpServer } from './server.js'
 
@@ -13,31 +13,56 @@ import { createMcpServer } from './server.js'
 // without executing this script (this file calls `await main()` at
 // import time, including `process.exit`, so it can't itself be imported
 // by a test).
+const TOOL_LIST_CHECK_MS = 5000
+
 async function main() {
-  let session: { tenantId: string; actorId: string }
+  // A dropped idle connection (Postgres restarted) must not end a process
+  // that is meant to outlive it; the next call simply reconnects.
+  pool.on('error', (error) => console.error('database connection lost:', error.message))
+
+  let announcedTenantId: string | null = null
+  // Item 3.30: resolved again for every call.
+  const resolveContext = async (): Promise<ToolContext> => {
+    const { tenantId, actorId } = await resolveMcpSession(db, process.env.VOID_API_TOKEN)
+    // Item 3.19: "shows 'connected' once the AI has called in" — Settings
+    // (a separate HTTP process) can only learn this from the database. Once
+    // per business, not per call.
+    if (tenantId !== announcedTenantId) {
+      announcedTenantId = tenantId
+      await db.update(businesses).set({ localAiLastConnectedAt: new Date() }).where(eq(businesses.id, tenantId))
+    }
+    return { db, pool, tenantId, catalog: new Catalog(db, tenantId), actorId }
+  }
+
   try {
-    session = await resolveMcpSession(db, process.env.VOID_API_TOKEN)
+    await resolveContext()
   } catch (error) {
-    if (error instanceof McpSessionError || error instanceof LocalAiSetupError) {
+    // A wrong or missing token never fixes itself — refuse to start. Not
+    // being set up yet does: start anyway and explain on each call.
+    if (error instanceof McpSessionError) {
       console.error(error.message)
       process.exit(1)
     }
-    throw error
+    console.error(error instanceof Error ? error.message : error)
   }
 
-  const { tenantId, actorId } = session
-  const catalog = new Catalog(db, tenantId)
-  const server = createMcpServer({ db, pool, tenantId, catalog, actorId })
+  const server = createMcpServer(resolveContext)
   await server.connect(new StdioServerTransport())
 
-  // Item 3.19: "shows 'connected' once the AI has called in" — Settings
-  // (a separate HTTP process) can only learn this by reading it back from
-  // the database; reaching this line already means a real MCP client
-  // completed the stdio handshake, not just that this process started.
-  // Only meaningful for the local-mode path, but harmless to set either
-  // way — a token-authenticated AI connecting to this same business
-  // counts as "the AI has called in" too.
-  await db.update(businesses).set({ localAiLastConnectedAt: new Date() }).where(eq(businesses.id, tenantId))
+  // The AI app only re-reads the tool list when told to. It started with a
+  // short one if Void wasn't set up yet, so tell it once a business appears
+  // (or the chosen one changes) — nobody has to restart anything.
+  let listedTenantId = announcedTenantId as string | null
+  const watcher = setInterval(async () => {
+    const tenantId = await resolveContext().then((ctx) => ctx.tenantId, () => null)
+    if (tenantId === null || tenantId === listedTenantId) return
+    listedTenantId = tenantId
+    await server.sendToolListChanged().catch(() => undefined)
+  }, TOOL_LIST_CHECK_MS)
+  // The AI app closing its end is this process's cue to finish; stopping
+  // the check lets the database pool go idle and the process exit.
+  process.stdin.once('end', () => clearInterval(watcher))
+  process.stdin.once('close', () => clearInterval(watcher))
 }
 
 await main()
