@@ -9,3 +9,6 @@ coverage/
 app/package-lock.json
 backups/
 .void/
+
+# Mock-ups and exports holding real prices and costs: this repository is public.
+*.local.html

@@ -1386,7 +1386,7 @@ other way round in English.
 
 ---
 
-## 3.46 — Start without hunting, and say when it is not started · `in review`
+## 3.46 — Start without hunting, and say when it is not started · `done`
 
 Can be done before 3.41. After an update, Claude Desktop ran the new code against a database
 that had not been migrated yet. Several tools answered only "Something went wrong". Starting Void
