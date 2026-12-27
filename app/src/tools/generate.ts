@@ -12,7 +12,7 @@ export interface ToolDefinition {
   // from it, never hand-written per entity type).
   inputSchema: {
     type: 'object'
-    properties: Record<string, { type: string; description?: string; format?: string }>
+    properties: Record<string, { type: string; description?: string; format?: string; items?: { type: string } }>
     required: string[]
   }
   // Which fields, if touched by this call, might make the write wait in
@@ -21,12 +21,16 @@ export interface ToolDefinition {
   riskTiers?: Record<string, 'auto' | 'confirm'>
 }
 
-function jsonSchemaType(field: FieldRecord): { type: string; format?: string } {
+function jsonSchemaType(field: FieldRecord): { type: string; format?: string; items?: { type: string } } {
   switch (field.type) {
     case 'string':
       return { type: 'string' }
     case 'number':
-      return { type: 'number' }
+      // Rule 1: exact decimals, never a float — this field's value is a
+      // decimal string ("3.00"), not a JSON number, same as every money
+      // or quantity field in this catalog (src/tools/validate.ts enforces
+      // the same thing on the way in).
+      return { type: 'string' }
     case 'boolean':
       return { type: 'boolean' }
     case 'date':
@@ -38,6 +42,8 @@ function jsonSchemaType(field: FieldRecord): { type: string; format?: string } {
     case 'binary':
       // OpenAPI's convention for base64-encoded bytes over JSON.
       return { type: 'string', format: 'byte' }
+    case 'array':
+      return { type: 'array', items: { type: 'string' } }
   }
 }
 

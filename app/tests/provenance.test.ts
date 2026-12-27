@@ -9,7 +9,6 @@ import { db, pool } from '../src/db/client.js'
 import { ingredients, provenance as provenanceTable, quotes, rawFiles, suppliers } from '../src/db/schema.js'
 import { Provenance } from '../src/provenance/service.js'
 import { executeTool, type ToolContext } from '../src/tools/execute.js'
-import { WriterError } from '../src/writer/service.js'
 
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: './drizzle' })
@@ -227,7 +226,12 @@ describe('raw files and provenance', () => {
         received_at: new Date().toISOString(),
       })) as any
 
-      await expect(executeTool(ctx, 'update_raw_file', { id: rawFile.rowId, kind: 'corrected' })).rejects.toThrow(WriterError)
+      // Item 3.22: executeTool only ever throws ToolError (never a raw
+      // WriterError) — this is now asserted in tests/tool-errors.test.ts;
+      // here we just confirm the message survives the translation intact.
+      await expect(executeTool(ctx, 'update_raw_file', { id: rawFile.rowId, kind: 'corrected' })).rejects.toThrow(
+        /never mutated/,
+      )
 
       const provenanceRecord = (await executeTool(ctx, 'create_provenance', {
         source: 'manual',
@@ -237,7 +241,7 @@ describe('raw files and provenance', () => {
 
       await expect(
         executeTool(ctx, 'update_provenance', { id: provenanceRecord.rowId, locator: 'corrected' }),
-      ).rejects.toThrow(WriterError)
+      ).rejects.toThrow(/never mutated/)
     })
   })
 })

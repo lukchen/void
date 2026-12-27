@@ -46,7 +46,12 @@ export type EntityTypeInput = z.input<typeof entityTypeInput>
 // the JSON tool interface and is stored as actual bytes (a `bytea` column)
 // — coerced in src/tools/execute.ts, the one place that already does this
 // for 'date' fields, rather than pushing base64 decoding onto every caller.
-export const fieldType = z.enum(['string', 'number', 'date', 'boolean', 'ref', 'json', 'binary'])
+// 'array' (item 3.22): a list of text values (a Postgres `text[]` column,
+// e.g. ingredient.allergens) — distinct from 'json' (an unshaped jsonb blob
+// a feature block defines its own structure for) so the generated tool
+// schema and src/tools/validate.ts can actually require a list instead of
+// silently accepting whatever JSON shape shows up.
+export const fieldType = z.enum(['string', 'number', 'date', 'boolean', 'ref', 'json', 'binary', 'array'])
 export type FieldType = z.infer<typeof fieldType>
 
 export const fieldInput = z

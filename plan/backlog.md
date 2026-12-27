@@ -937,7 +937,7 @@ enters the lines, all traceable to that photo.
 
 ---
 
-## 3.22 — Errors an AI and a person can act on · `todo`
+## 3.22 — Errors an AI and a person can act on · `in progress`
 
 Seen 2026-12-26 over MCP: `"source" is not a column of this entity type`, `value.map is not a
 function` (allergens sent as text, which is what the tool schema asks for), and raw database

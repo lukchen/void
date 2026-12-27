@@ -8,6 +8,7 @@ import { GraphLayer, type GraphNode } from '../graph/service.js'
 import { idColumn, resolveTable, tenantIdColumn, writeRegistry } from '../writer/registry.js'
 import { Writer } from '../writer/service.js'
 import type { ToolOperation } from './generate.js'
+import { validatePatchAgainstCatalog } from './validate.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
 
@@ -16,6 +17,70 @@ export class ToolError extends Error {
     super(message)
     this.name = 'ToolError'
   }
+}
+
+// Item 3.22: "Expected mistakes are tool errors, never internal errors,
+// over both HTTP and MCP. No constraint name or JavaScript error text
+// reaches the caller." A handful of named DB constraints get an actual
+// translation (looked up by name, since the same violation always means
+// the same thing to a caller); anything else Postgres rejects for a
+// reason this doesn't yet name still gets a safe, generic message by its
+// SQLSTATE code rather than its driver-generated text.
+const CONSTRAINT_MESSAGES: Record<string, string> = {
+  orders_store_channel_platform_order_id_unique: 'This order was already imported for this store and channel.',
+  recipe_lines_exactly_one_reference: 'A recipe line needs either an ingredient or a sub-recipe — never both, never neither.',
+  recipe_lines_no_direct_self_reference: 'A recipe line cannot use its own recipe as its sub-recipe.',
+  catalog_unit_conversions_factor_positive: 'A unit conversion factor must be greater than zero.',
+  catalog_unit_conversions_distinct_units: 'A unit conversion needs two different units — "from" and "to" cannot be the same.',
+  catalog_yield_ratios_ratio_valid: 'A yield ratio must be greater than zero and at most 1 (no more than 100% usable).',
+  users_email_unique: 'An account with this email already exists.',
+  memberships_tenant_user_unique: 'This user is already a member of this business.',
+}
+
+function isPostgresError(error: unknown): error is { code: string; constraint?: string; column?: string } {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    typeof (error as { code?: unknown }).code === 'string' &&
+    /^[0-9A-Z]{5}$/.test((error as { code: string }).code)
+  )
+}
+
+function translatePostgresError(error: { code: string; constraint?: string; column?: string }): string {
+  const known = error.constraint ? CONSTRAINT_MESSAGES[error.constraint] : undefined
+  if (known) return known
+  switch (error.code) {
+    case '23505': // unique_violation
+      return 'This conflicts with an existing record (a uniqueness rule was violated).'
+    case '23503': // foreign_key_violation
+      return 'This refers to a record that does not exist.'
+    case '23514': // check_violation
+      return 'This value does not meet a rule for this field.'
+    case '23502': // not_null_violation
+      return error.column ? `"${error.column}" is required.` : 'A required field is missing.'
+    default:
+      return 'Something went wrong completing this request. Check the input and try again.'
+  }
+}
+
+// A handful of builtin JS error types that mean "this is a raw, unvetted
+// error" (a bug, a library crash, a driver error) rather than one of this
+// codebase's own named error classes (WriterError, CostAggregationError,
+// etc.) — every one of those already sets a distinct `.name` in its own
+// constructor and writes a message meant to be read by the caller, so it
+// passes through unchanged; anything with one of these generic names, or
+// a raw Postgres error, does not.
+const OPAQUE_ERROR_NAMES = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError'])
+
+export function toToolError(error: unknown): ToolError {
+  if (error instanceof ToolError) return error
+  if (isPostgresError(error)) {
+    console.error('[tool error] postgres', error)
+    return new ToolError(translatePostgresError(error))
+  }
+  if (error instanceof Error && !OPAQUE_ERROR_NAMES.has(error.name)) return new ToolError(error.message)
+  console.error('[tool error] unexpected', error)
+  return new ToolError('Something went wrong completing this request. Check the input and try again.')
 }
 
 export interface ToolContext {
@@ -192,7 +257,21 @@ export async function attachProvenance(
 // through Writer (so create/update land in `pending` per their catalog
 // risk tier, rule 8) or a direct typed read; a graph-layer entity (one
 // with no table in writeRegistry) routes through GraphLayer instead.
+//
+// Item 3.22: every caller (HTTP's POST /tools/:name, the MCP server) only
+// has to check `instanceof ToolError` — this is the one place that
+// guarantees that holds, translating anything else (a raw Postgres
+// constraint violation, a stray TypeError) into one before it escapes,
+// rather than each transport needing its own copy of that translation.
 export async function executeTool(ctx: ToolContext, toolName: string, input: Record<string, unknown>): Promise<unknown> {
+  try {
+    return await executeToolInner(ctx, toolName, input)
+  } catch (error) {
+    throw toToolError(error)
+  }
+}
+
+async function executeToolInner(ctx: ToolContext, toolName: string, input: Record<string, unknown>): Promise<unknown> {
   // 'batch_create' (item 3.2) and 'resolve_entity'/'index_entity' (item
   // 3.3) are fixed tools, not generated per entity type, so none matches
   // parseToolName's <operation>_<entity_type_key> convention — dispatched
@@ -241,6 +320,7 @@ async function executeCoreTool(
       const { rest: afterConfidence, lowConfidence, confidenceNote } = extractConfidenceSignal(input)
       const { rest: afterProvenance, enteredBy } = extractProvenanceSignal(afterConfidence)
       const { rest, idempotencyKey } = extractIdempotencySignal(afterProvenance)
+      validatePatchAgainstCatalog(entityType, rest)
       const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), { enteredBy })
       const record = await writer.propose({
         entityTypeKey,
@@ -260,6 +340,7 @@ async function executeCoreTool(
       const signal = extractConfidenceSignal(rest0)
       const { rest: afterProvenance, enteredBy } = extractProvenanceSignal(signal.rest)
       const { rest, idempotencyKey } = extractIdempotencySignal(afterProvenance)
+      validatePatchAgainstCatalog(entityType, rest)
       const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), { enteredBy })
       const record = await writer.propose({
         entityTypeKey,
