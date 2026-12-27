@@ -1122,7 +1122,7 @@ business in Settings; the next tool call works against the right business withou
 
 ---
 
-## 3.31 — Let the AI check its own work · `in review`
+## 3.31 — Let the AI check its own work · `done`
 
 - Tools to read a dish's cost line by line, and the overview's needed-attention list. Today the
   AI can enter everything but cannot see whether any cost computes
@@ -1140,7 +1140,7 @@ missing. "BEEF BRISKET BNLS" resolves to 牛腩 for data already in the database
 
 ---
 
-## 3.32 — Enter related rows in one go, with a precise source · `todo`
+## 3.32 — Enter related rows in one go, with a precise source · `in review`
 
 - Rows can refer to each other by name or by a temporary key, within and across entity types in
   one call. Today every quote and recipe line needs ids copied from an earlier response. An

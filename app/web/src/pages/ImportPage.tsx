@@ -328,7 +328,13 @@ function FileDetail({ fileId, onBack }: { fileId: string; onBack: () => void }) 
       </p>
 
       <h3>{t('import.detail.original')}</h3>
-      <OriginalFilePreview fileId={detail.file.id} mimeType={detail.file.mimeType} />
+      {detail.file.url ? (
+        <a href={detail.file.url} target="_blank" rel="noreferrer">
+          {detail.file.originalName}
+        </a>
+      ) : (
+        <OriginalFilePreview fileId={detail.file.id} mimeType={detail.file.mimeType} />
+      )}
 
       <h3>{t('import.detail.records')}</h3>
       {detail.rows.length === 0 ? (

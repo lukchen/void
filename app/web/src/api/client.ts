@@ -514,7 +514,7 @@ export async function getDishCost(tenantId: string, dishId: string, quantity?: s
 
 export interface ResolvedProvenance {
   source: 'raw_file' | 'manual'
-  rawFile?: { id: string; kind: string; originalName: string; mimeType: string; receivedAt: string }
+  rawFile?: { id: string; kind: string; originalName: string; mimeType: string; url: string | null; receivedAt: string }
   locator?: string
   enteredBy?: string
   enteredAt: string
@@ -637,6 +637,7 @@ export interface ImportFileSummary {
   originalName: string
   mimeType: string
   kind: string
+  url: string | null
   receivedAt: string
   status: FileImportStatus
   totalRows: number
@@ -664,7 +665,7 @@ export interface ImportFileRow {
 }
 
 export interface ImportFileDetail {
-  file: { id: string; originalName: string; mimeType: string; kind: string; receivedAt: string; status: FileImportStatus }
+  file: { id: string; originalName: string; mimeType: string; kind: string; url: string | null; receivedAt: string; status: FileImportStatus }
   rows: ImportFileRow[]
 }
 

@@ -33,12 +33,17 @@ switch at any time; if a result carries a "now connected to" note, forget earlie
 
 ## How to enter data / 录入顺序
 
-Enter in this order so every reference resolves: suppliers and ingredients first, then
-quotes (which need both), then recipes (which can reference ingredients and other
-recipes as sub-recipes), then dishes (which need a recipe).
+Send related rows together with \`create_records\`: a supplier with its quotes, a recipe
+with all its lines, in any order, all or nothing. Refer to other rows by exact name
+(\`ingredient_id: "牛腩"\`), or by \`"@key"\` for a row of the same call that has no name.
+A name that matches several rows is an error listing them — pick the id, never guess.
+Across calls, what is referred to comes first: suppliers and ingredients, then quotes
+and recipes, then dishes.
 
-按这个顺序录入，才能让每个引用都解析得到：先供应商和原料，再报价（两者都要），再配方
-（可以引用原料，也可以把其他配方当子配方），最后菜品（需要配方）。
+相关的数据用 \`create_records\` 一次提交：供应商和它的报价、配方和它的全部用料，顺序不限，
+要么全部成功要么全部不写。引用其他行直接写准确的名字（\`ingredient_id: "牛腩"\`）；
+同一次提交里没有名字的行用 \`"@key"\`。名字对应多行时会报错并列出候选，选 id，不要猜。
+分多次提交时，被引用的先录：先供应商和原料，再报价和配方，最后菜品。
 
 ## Before creating anything / 创建前
 
@@ -47,11 +52,12 @@ exists — matching an existing row, even a near-miss in spelling or language, b
 creating a duplicate. 创建前先用 \`search_<entity_type>\` 或 \`resolve_entity\` 查一遍，
 名字相近或语言不同也可能是同一个实体，复用比建重复的好。
 
-Call \`batch_create\` with a \`raw_file_id\` whenever the data came from one source
-document (an invoice photo, a platform report) — store the source first
-(\`create_raw_file\`), then pass its id so every row traces back to it (rule 9).
-如果这批数据来自同一份原始文件（发票照片、平台报表），先存源文件
-(\`create_raw_file\`)，再把它的 id 传给 \`batch_create\`，这样每一行都能追溯回去。
+Say where data came from (rule 9). An online document: pass
+\`source_link: {title, url}\`. A file: store it with \`create_raw_file\` and pass its
+\`raw_file_id\`. On each row, \`__source_location__\` says where in it ("sheet 报价,
+row 12"). 说明数据来自哪里：在线文档传 \`source_link: {title, url}\`；文件先用
+\`create_raw_file\` 存好再传 \`raw_file_id\`；每一行用 \`__source_location__\`
+写明在原文的哪个位置（"报价表，第 12 行"）。
 
 Names already in the database are searchable by \`resolve_entity\` with nothing to index
 first. A search result gives \`total\` and one page of \`rows\` — compare them before

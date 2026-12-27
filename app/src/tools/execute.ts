@@ -37,6 +37,8 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   catalog_unit_conversions_distinct_units: 'A unit conversion needs two different units — "from" and "to" cannot be the same.',
   catalog_yield_ratios_ratio_valid: 'A yield ratio must be greater than zero and at most 1 (no more than 100% usable).',
   dishes_recipe_quantity_positive: 'The amount of recipe one sale uses must be greater than zero.',
+  raw_files_content_or_url: 'A raw file needs its content, or the url of the document it links to.',
+  raw_files_url_http: 'A link must start with http:// or https://.',
   users_email_unique: 'An account with this email already exists.',
   memberships_tenant_user_unique: 'This user is already a member of this business.',
 }
@@ -116,20 +118,50 @@ function parseToolName(toolName: string): { operation: ToolOperation; entityType
 // bytea columns need an actual Date / Buffer. Coerce by catalog type here,
 // the one place that knows it, rather than pushing this onto every caller
 // of Writer.
-// Item 3.4: '__low_confidence__'/'__confidence_note__' are meta fields on
-// every create/update tool (tools/generate.ts), not catalog fields — pull
-// them out before the patch is built so they never reach `toColumnValues`,
-// and hand them to Writer.propose as its own confidence signal.
-export function extractConfidenceSignal(input: Record<string, unknown>): {
-  rest: Record<string, unknown>
+// What a create/update call says about the write itself rather than the
+// row: confidence (item 3.4), who typed it (3.8), a retry key (3.17), and
+// its source, exact place in it and temporary key (3.32). Double-
+// underscore fields (tools/generate.ts), never catalog fields — pulled out
+// before the patch is built.
+const signalsInput = z.object({
+  __low_confidence__: z.boolean().optional(),
+  __confidence_note__: z.string().optional(),
+  __entered_by__: z.string().optional(),
+  __idempotency_key__: z.string().min(1).optional(),
+  __raw_file_id__: z.string().min(1).optional(),
+  __source_location__: z.string().min(1).optional(),
+  __key__: z.string().min(1).optional(),
+})
+
+export interface RowSignals {
   lowConfidence?: boolean
   confidenceNote?: string
-} {
-  const { __low_confidence__, __confidence_note__, ...rest } = input
+  enteredBy?: string
+  idempotencyKey?: string
+  rawFileId?: string
+  sourceLocation?: string
+  key?: string
+}
+
+export function extractSignals(input: Record<string, unknown>): { rest: Record<string, unknown>; signals: RowSignals } {
+  const signalKeys = new Set(Object.keys(signalsInput.shape))
+  const entries = Object.entries(input)
+  const parsed = signalsInput.safeParse(Object.fromEntries(entries.filter(([key, value]) => signalKeys.has(key) && value !== null)))
+  if (!parsed.success) {
+    throw new ToolError(parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '))
+  }
+  const given = parsed.data
   return {
-    rest,
-    lowConfidence: typeof __low_confidence__ === 'boolean' ? __low_confidence__ : undefined,
-    confidenceNote: typeof __confidence_note__ === 'string' ? __confidence_note__ : undefined,
+    rest: Object.fromEntries(entries.filter(([key]) => !signalKeys.has(key))),
+    signals: {
+      lowConfidence: given.__low_confidence__,
+      confidenceNote: given.__confidence_note__,
+      enteredBy: given.__entered_by__,
+      idempotencyKey: given.__idempotency_key__,
+      rawFileId: given.__raw_file_id__,
+      sourceLocation: given.__source_location__,
+      key: given.__key__,
+    },
   }
 }
 
@@ -188,28 +220,8 @@ export function omitBinaryFields<T extends Record<string, unknown>>(fields: Fiel
   return omitted as T
 }
 
-// Item 3.8: '__entered_by__' is a meta field (tools/generate.ts), same
-// double-underscore convention as the confidence signal above.
-export function extractProvenanceSignal(input: Record<string, unknown>): {
-  rest: Record<string, unknown>
-  enteredBy?: string
-} {
-  const { __entered_by__, ...rest } = input
-  return { rest, enteredBy: typeof __entered_by__ === 'string' ? __entered_by__ : undefined }
-}
-
-// Item 3.17: '__idempotency_key__' is a meta field (tools/generate.ts),
-// same double-underscore convention as the signals above.
-export function extractIdempotencySignal(input: Record<string, unknown>): {
-  rest: Record<string, unknown>
-  idempotencyKey?: string
-} {
-  const { __idempotency_key__, ...rest } = input
-  return { rest, idempotencyKey: typeof __idempotency_key__ === 'string' ? __idempotency_key__ : undefined }
-}
-
-// Shared by a single create/update call here and by batch_create
-// (tools/batch.ts) — one row is attributed at most one way: a
+// Shared by a single create/update call here and by records.ts
+// — one row is attributed at most one way: a
 // `provenance_id` already on the patch wins outright; otherwise a
 // `raw_file_id` (item 3.1/3.2) beats `enteredBy` (item 3.8), since a row
 // read off a raw file was never actually hand-typed even if a human also
@@ -288,6 +300,10 @@ async function executeToolInner(ctx: ToolContext, toolName: string, input: Recor
     const { executeBatchCreate } = await import('./batch.js')
     return executeBatchCreate(ctx, input)
   }
+  if (toolName === 'create_records') {
+    const { executeCreateRecords } = await import('./batch.js')
+    return executeCreateRecords(ctx, input)
+  }
   if (toolName === 'resolve_entity') {
     const { executeResolveEntity } = await import('./resolve.js')
     return executeResolveEntity(ctx, input)
@@ -312,6 +328,40 @@ async function executeToolInner(ctx: ToolContext, toolName: string, input: Recor
 
   if (entityTypeKey in writeRegistry) return executeCoreTool(ctx, operation, entityType, input)
   return executeGraphTool(ctx, operation, entityTypeKey, input)
+}
+
+// One create, or one update when `rowId` is given. Item 3.32: refs may be
+// names, and the answer is ids and status — `__full_result__` asks for the
+// whole stored record back.
+async function proposeRow(
+  ctx: ToolContext,
+  entityType: EntityTypeRecord & { fields: FieldRecord[] },
+  input: Record<string, unknown>,
+  rowId?: string,
+): Promise<unknown> {
+  const { __full_result__: fullResult, ...rest0 } = input
+  const { rest, signals } = extractSignals(rest0)
+  if (signals.key) throw new ToolError('"__key__" only means something among the rows of one create_records or batch_create call')
+  validatePatchAgainstCatalog(entityType, rest)
+  const { resolveRefNames } = await import('./reference.js')
+  const resolved = await resolveRefNames(ctx, entityType, rest)
+  const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
+  const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, resolved), {
+    rawFileId: signals.rawFileId,
+    locator: signals.sourceLocation,
+    enteredBy: signals.enteredBy,
+  })
+  const record = await writer.propose({
+    entityTypeKey: entityType.key,
+    ...(rowId === undefined ? { operation: 'create' as const } : { operation: 'update' as const, rowId }),
+    patch,
+    proposedBy: signals.enteredBy ?? ctx.actorId ?? 'ai',
+    lowConfidence: signals.lowConfidence,
+    confidenceNote: signals.confidenceNote,
+    idempotencyKey: signals.idempotencyKey,
+  })
+  if (fullResult === true) return { ...record, patch: encodeBinaryFields(entityType.fields, record.patch as Record<string, unknown>) }
+  return { id: record.id, rowId: record.rowId, status: record.status, ...(record.riskReasons ? { riskReasons: record.riskReasons } : {}) }
 }
 
 const pagingInput = z.object({
@@ -352,44 +402,12 @@ async function executeCoreTool(
 ): Promise<unknown> {
   const entityTypeKey = entityType.key
   switch (operation) {
-    case 'create': {
-      const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
-      const { rest: afterConfidence, lowConfidence, confidenceNote } = extractConfidenceSignal(input)
-      const { rest: afterProvenance, enteredBy } = extractProvenanceSignal(afterConfidence)
-      const { rest, idempotencyKey } = extractIdempotencySignal(afterProvenance)
-      validatePatchAgainstCatalog(entityType, rest)
-      const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), { enteredBy })
-      const record = await writer.propose({
-        entityTypeKey,
-        operation: 'create',
-        patch,
-        proposedBy: enteredBy ?? ctx.actorId ?? 'ai',
-        lowConfidence,
-        confidenceNote,
-        idempotencyKey,
-      })
-      return { ...record, patch: encodeBinaryFields(entityType.fields, record.patch as Record<string, unknown>) }
-    }
+    case 'create':
+      return proposeRow(ctx, entityType, input)
     case 'update': {
-      const { id, ...rest0 } = input
+      const { id, ...rest } = input
       if (typeof id !== 'string') throw new ToolError('"update" requires an "id"')
-      const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
-      const signal = extractConfidenceSignal(rest0)
-      const { rest: afterProvenance, enteredBy } = extractProvenanceSignal(signal.rest)
-      const { rest, idempotencyKey } = extractIdempotencySignal(afterProvenance)
-      validatePatchAgainstCatalog(entityType, rest)
-      const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, rest), { enteredBy })
-      const record = await writer.propose({
-        entityTypeKey,
-        operation: 'update',
-        rowId: id,
-        patch,
-        proposedBy: enteredBy ?? ctx.actorId ?? 'ai',
-        lowConfidence: signal.lowConfidence,
-        confidenceNote: signal.confidenceNote,
-        idempotencyKey,
-      })
-      return { ...record, patch: encodeBinaryFields(entityType.fields, record.patch as Record<string, unknown>) }
+      return proposeRow(ctx, entityType, rest, id)
     }
     case 'read': {
       const id = input.id

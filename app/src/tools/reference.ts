@@ -1,8 +1,10 @@
 import { type EntityNames, isUuid, loadEntityNames } from '../entities/names.js'
 import { normalizeName, textSimilarity } from '../vector/text-match.js'
+import type { EntityTypeRecord, FieldRecord } from '../catalog/service.js'
+import { writeRegistry } from '../writer/registry.js'
 import { type ToolContext, ToolError } from './execute.js'
 
-const describe = (row: EntityNames) => `${row.label} (${row.id})`
+const describe = (row: EntityNames) => `${row.label} (${row.hint ?? row.id})`
 
 // The one row a caller means by a name (exact, in any language it has) or
 // an id. Never a guess: no match and more than one match are both errors
@@ -32,4 +34,20 @@ export function pickByNameOrId(rows: Map<string, EntityNames>, entityTypeKey: st
 
 export async function requireByNameOrId(ctx: ToolContext, entityTypeKey: string, reference: string): Promise<EntityNames> {
   return pickByNameOrId(await loadEntityNames(ctx.db, ctx.tenantId, entityTypeKey), entityTypeKey, reference)
+}
+
+// Names in a patch's ref fields, turned into ids.
+export async function resolveRefNames(
+  ctx: ToolContext,
+  entityType: EntityTypeRecord & { fields: FieldRecord[] },
+  patch: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const resolved = { ...patch }
+  for (const field of entityType.fields) {
+    const value = patch[field.key]
+    if (field.type !== 'ref' || !field.refEntityTypeKey || !(field.refEntityTypeKey in writeRegistry)) continue
+    if (typeof value !== 'string' || isUuid(value)) continue
+    resolved[field.key] = (await requireByNameOrId(ctx, field.refEntityTypeKey, value)).id
+  }
+  return resolved
 }

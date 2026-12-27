@@ -562,23 +562,40 @@ app.post('/change-records/bulk-approve', async (c) => {
 
   const writer = new Writer(db, actor.tenantId, new Catalog(db, actor.tenantId))
   const results: BulkDecisionResult[] = []
-  for (const id of parsed.data.ids) {
-    try {
-      const existing = await writer.get(id)
-      if (!existing) throw new WriterError(`change record "${id}" not found`)
-      // Rule 8: "changing a price, changing allergens... always requires
-      // explicit human confirmation" — never as part of a bulk selection.
-      if (requiresIndividualConfirmation(existing.entityTypeKey, existing.patch as Record<string, unknown>)) {
-        throw new WriterError('this change must be approved individually, not as part of a bulk selection')
+  // Item 3.32: a row and the row it refers to can be approved together,
+  // in whichever order they were selected — one that failed for that
+  // reason is tried again once others have gone through.
+  let queue = parsed.data.ids
+  while (queue.length > 0) {
+    const waiting: BulkDecisionResult[] = []
+    const approvedBefore = results.length
+    for (const id of queue) {
+      try {
+        const existing = await writer.get(id)
+        if (!existing) throw new WriterError(`change record "${id}" not found`)
+        // Rule 8: "changing a price, changing allergens... always requires
+        // explicit human confirmation" — never as part of a bulk selection.
+        if (requiresIndividualConfirmation(existing.entityTypeKey, existing.patch as Record<string, unknown>)) {
+          throw new WriterError('this change must be approved individually, not as part of a bulk selection')
+        }
+        const record = await writer.approve(id, actor.userId)
+        results.push({ id, status: 'ok', record })
+      } catch (error) {
+        // Item 3.28: whatever went wrong belongs to this one record — the
+        // others in the request are still decided.
+        const refersToMissingRow = isPostgresError(error) && error.code === '23503'
+        const failed: BulkDecisionResult = { id, status: 'error', error: toToolError(error).message }
+        if (refersToMissingRow) waiting.push(failed)
+        else results.push(failed)
       }
-      const record = await writer.approve(id, actor.userId)
-      results.push({ id, status: 'ok', record })
-    } catch (error) {
-      // Item 3.28: whatever went wrong belongs to this one record — the
-      // others in the request are still decided.
-      results.push({ id, status: 'error', error: toToolError(error).message })
     }
+    const progressed = results.slice(approvedBefore).some((result) => result.status === 'ok')
+    if (!progressed) results.push(...waiting)
+    queue = progressed ? waiting.map((result) => result.id) : []
   }
+  // Answered in the order asked.
+  const position = new Map(parsed.data.ids.map((id, i) => [id, i]))
+  results.sort((a, b) => position.get(a.id)! - position.get(b.id)!)
   return c.json({ results })
 })
 
@@ -774,7 +791,7 @@ app.get('/provenance/:id', async (c) => {
     return c.json({
       result: {
         ...rest,
-        rawFile: rawFile ? { id: rawFile.id, kind: rawFile.kind, originalName: rawFile.originalName, mimeType: rawFile.mimeType, receivedAt: rawFile.receivedAt } : undefined,
+        rawFile: rawFile ? { id: rawFile.id, kind: rawFile.kind, originalName: rawFile.originalName, mimeType: rawFile.mimeType, url: rawFile.url, receivedAt: rawFile.receivedAt } : undefined,
       },
     })
   } catch (error) {
@@ -797,7 +814,7 @@ app.get('/provenance/:id/file', async (c) => {
     if (error instanceof Error) return c.json({ error: error.message }, 404)
     throw error
   }
-  if (!resolved.rawFile) return c.json({ error: 'this provenance has no raw file' }, 404)
+  if (!resolved.rawFile?.content) return c.json({ error: 'this provenance has no stored file' }, 404)
   c.header('content-type', resolved.rawFile.mimeType)
   c.header('content-disposition', `inline; filename="${encodeURIComponent(resolved.rawFile.originalName)}"`)
   return c.body(new Uint8Array(resolved.rawFile.content))
@@ -907,7 +924,7 @@ app.get('/import/files/:id/content', async (c) => {
     .from(rawFiles)
     .where(and(eq(rawFiles.tenantId, actor.tenantId), eq(rawFiles.id, c.req.param('id'))))
     .limit(1)
-  if (!file) return c.json({ error: 'file not found' }, 404)
+  if (!file?.content) return c.json({ error: 'file not found' }, 404)
   c.header('content-type', file.mimeType)
   c.header('content-disposition', `inline; filename="${encodeURIComponent(file.originalName)}"`)
   return c.body(new Uint8Array(file.content))

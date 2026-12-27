@@ -40,8 +40,15 @@ export async function registerProvenanceEntityTypes(catalog: Catalog): Promise<v
     // real bytes before it reaches the Writer (src/tools/execute.ts).
     key: 'content',
     type: 'binary',
-    required: true,
     name: { zh: '内容', en: 'content' },
+    description: { zh: '文件本身；如果是在线文档，留空并填写链接', en: 'the file itself; leave empty for an online document and give its url' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'raw_file',
+    key: 'url',
+    type: 'string',
+    name: { zh: '链接', en: 'url' },
+    description: { zh: '在线文档的地址（例如 Google Drive）', en: 'address of an online document (e.g. Google Drive); use mime_type "text/uri-list" and the title as original_name' },
   })
   await catalog.addField({
     entityTypeKey: 'raw_file',

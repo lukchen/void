@@ -66,7 +66,7 @@ describe('raw files and provenance', () => {
     expect(resolved.source).toBe('raw_file')
     expect(resolved.locator).toBe('row 2')
     expect(resolved.rawFile?.originalName).toBe('fantuan-settlement-2026-12-07.xlsx')
-    expect(resolved.rawFile?.content.toString()).toBe(settlementSheet.toString())
+    expect(resolved.rawFile?.content!.toString()).toBe(settlementSheet.toString())
   })
 
   test('a manually entered value carries who entered it and when', async () => {
@@ -106,7 +106,7 @@ describe('raw files and provenance', () => {
     expect(correction.supersedesId).toBe(original.id)
 
     const [stillThere] = await db.select().from(rawFiles).where(eq(rawFiles.id, original.id))
-    expect(stillThere?.content.toString()).toBe('original photo bytes')
+    expect(stillThere?.content!.toString()).toBe('original photo bytes')
     expect(stillThere?.originalName).toBe('invoice-2026-11-01.jpg')
   })
 
@@ -172,6 +172,7 @@ describe('raw files and provenance', () => {
         mime_type: 'image/jpeg',
         content: photoBytes.toString('base64'),
         received_at: new Date('2026-12-20T09:00:00Z').toISOString(),
+        __full_result__: true,
       })) as any
       expect(rawFile.status).toBe('approved')
       // Item 3.16: create_raw_file's own response echoes `patch.content` —
@@ -209,7 +210,7 @@ describe('raw files and provenance', () => {
       expect(quote.status).toBe('approved')
 
       const [storedRawFile] = await db.select().from(rawFiles).where(eq(rawFiles.id, rawFile.rowId))
-      expect(storedRawFile?.content.equals(photoBytes)).toBe(true)
+      expect(storedRawFile?.content!.equals(photoBytes)).toBe(true)
 
       const storedQuote = (await executeTool(ctx, 'read_quote', { id: quote.rowId })) as any
       expect(storedQuote.provenanceId).toBe(provenanceRecord.rowId)

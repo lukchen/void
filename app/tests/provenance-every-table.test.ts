@@ -104,7 +104,7 @@ describe('item 3.8 — provenance on every core table', () => {
       const resolved = await provenance.resolve(provenanceId)
       expect(resolved.source).toBe('raw_file')
       expect(resolved.rawFile?.id).toBe(rawFile.id)
-      expect(resolved.locator).toBe('row 1')
+      expect(resolved.locator).toBeUndefined()
     }
   })
 
@@ -116,6 +116,7 @@ describe('item 3.8 — provenance on every core table', () => {
     const result = (await executeTool(ctx, 'create_supplier', {
       name: 'Hand Typed Supplier',
       __entered_by__: 'alice@noodlefan.local',
+      __full_result__: true,
     })) as { status: string; rowId: string; proposedBy: string }
     expect(result.status).toBe('approved')
     expect(result.proposedBy).toBe('alice@noodlefan.local')

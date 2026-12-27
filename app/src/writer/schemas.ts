@@ -14,6 +14,12 @@ const confidenceSignal = {
   confidenceNote: z.string().optional(),
 }
 
+// Item 3.32: this row refers to one that is itself waiting for approval,
+// so it cannot exist before that one does.
+const dependencySignal = {
+  dependsOnPending: z.boolean().optional(),
+}
+
 // Item 3.17: "creating the same record twice after a timeout must be
 // safe" — see writer-schema.ts's own comment on `idempotencyKey`.
 const idempotencySignal = {
@@ -28,6 +34,7 @@ export const proposeCreateInput = z.object({
   proposedBy: z.string().min(1),
   ...confidenceSignal,
   ...idempotencySignal,
+  ...dependencySignal,
 })
 export type ProposeCreateInput = z.input<typeof proposeCreateInput>
 
@@ -39,6 +46,7 @@ export const proposeUpdateInput = z.object({
   proposedBy: z.string().min(1),
   ...confidenceSignal,
   ...idempotencySignal,
+  ...dependencySignal,
 })
 export type ProposeUpdateInput = z.input<typeof proposeUpdateInput>
 
