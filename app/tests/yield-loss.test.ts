@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { expandRecipe } from '../src/blocks/recipe-expansion.js'
-import { YieldLossError, applyYieldLoss, rawQuantityFor, registerYieldRatio, scaleToYield } from '../src/blocks/yield-loss.js'
+import { YieldLossError, applyYieldLoss, ratioFromQuantities, rawQuantityFor, registerYieldRatio, scaleToYield } from '../src/blocks/yield-loss.js'
 import { db, pool } from '../src/db/client.js'
 import { ingredients, recipeLines, recipes } from '../src/db/schema.js'
 
@@ -46,6 +46,26 @@ describe('rawQuantityFor (pure algorithm, no DB)', () => {
   test('rejects a non-positive ratio', () => {
     expect(() => rawQuantityFor('500', '0')).toThrow(YieldLossError)
     expect(() => rawQuantityFor('500', '-0.5')).toThrow(YieldLossError)
+  })
+})
+
+describe('ratioFromQuantities (item 3.20 — "ask for yield in plain words")', () => {
+  test('10 lb bought -> 8 lb usable gives an 0.8 ratio', () => {
+    expect(ratioFromQuantities('10', '8')).toBe('0.8')
+  })
+
+  test('no loss at all (raw === usable) gives a ratio of 1', () => {
+    expect(ratioFromQuantities('500', '500')).toBe('1')
+  })
+
+  test('rejects a non-positive raw quantity', () => {
+    expect(() => ratioFromQuantities('0', '0')).toThrow(YieldLossError)
+    expect(() => ratioFromQuantities('-10', '5')).toThrow(YieldLossError)
+  })
+
+  test('rejects a usable quantity that is not positive, or exceeds the raw quantity (prep never adds weight)', () => {
+    expect(() => ratioFromQuantities('10', '0')).toThrow(YieldLossError)
+    expect(() => ratioFromQuantities('10', '11')).toThrow(YieldLossError)
   })
 })
 

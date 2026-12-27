@@ -69,12 +69,21 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
   const recipeId = row[toCamel('recipe_id')] as string | null
   const prices = pricesQuery.data?.rows ?? []
 
-  const costErrorMessage = () => {
+  // "Say exactly what is missing and link to where to add it" (item 3.20):
+  // both CostAggregationError ("no preferred quote for ingredient <id>")
+  // and UnitConversionError ("no conversion path from X to Y for
+  // ingredient <id>") already name the exact missing piece in their
+  // message, with the ingredient's id embedded in it — this resolves that
+  // id to a name and a link to the one place to fix it (the ingredient's
+  // own page, where both quotes and 3.20's new unit-conversion/yield
+  // sections live), rather than leaving the human to go find it.
+  const costErrorMessage = (): string => {
     if (!(costQuery.error instanceof ApiError)) return costQuery.error instanceof Error ? costQuery.error.message : String(costQuery.error)
-    const match = UUID_PATTERN.exec(costQuery.error.message)
-    const ingredientId = match?.[0]
-    if (!ingredientId) return costQuery.error.message
-    return `${costQuery.error.message} (${ingredientNames.get(ingredientId) ?? ingredientId})`
+    return costQuery.error.message
+  }
+  const costErrorIngredientId = (): string | null => {
+    if (!(costQuery.error instanceof ApiError)) return null
+    return UUID_PATTERN.exec(costQuery.error.message)?.[0] ?? null
   }
 
   return (
@@ -139,7 +148,26 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
           <div className="settings-error">
             <p>{t('data.dish.costError')}</p>
             <p>{costErrorMessage()}</p>
-            <p className="data-cost-hint">{t('data.dish.costErrorHint')}</p>
+            {costErrorIngredientId() ? (
+              <p className="data-cost-hint">
+                {t('data.dish.costErrorHint')}:{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ingredientId = costErrorIngredientId()
+                    if (!ingredientId) return
+                    setParams((p) => {
+                      p.set('type', 'ingredient')
+                      p.set('id', ingredientId)
+                    })
+                  }}
+                >
+                  {ingredientNames.get(costErrorIngredientId() ?? '') ?? costErrorIngredientId()}
+                </button>
+              </p>
+            ) : (
+              <p className="data-cost-hint">{t('data.dish.costErrorHint')}</p>
+            )}
           </div>
         )}
         {costQuery.data && (

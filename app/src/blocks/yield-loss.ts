@@ -54,6 +54,24 @@ export async function loadYieldRatios(db: Database, tenantId: string): Promise<M
   return new Map(rows.map((row) => [row.ingredientId, row.ratio]))
 }
 
+// "Ask for yield in plain words: '10 lb bought → 8 lb usable', and show
+// the resulting ratio" (item 3.20) — the ingredient page and AI tools take
+// two plain quantities, not a pre-divided fraction, since that's how a
+// kitchen actually measures trim loss (weigh before, weigh after). Both
+// amounts must be in the same unit — converting them first is the
+// caller's job (this block has no tenant to look up conversions with).
+export function ratioFromQuantities(rawQuantity: string, usableQuantity: string): string {
+  decimalString.parse(rawQuantity)
+  decimalString.parse(usableQuantity)
+  const raw = new Decimal(rawQuantity)
+  if (!raw.gt(0)) throw new YieldLossError(`raw (as-bought) quantity must be greater than 0, got "${rawQuantity}"`)
+  const usable = new Decimal(usableQuantity)
+  if (!usable.gt(0) || usable.gt(raw)) {
+    throw new YieldLossError(`usable quantity must be greater than 0 and at most the raw quantity (${rawQuantity}), got "${usableQuantity}"`)
+  }
+  return usable.dividedBy(raw).toString()
+}
+
 // The raw (as-purchased) quantity needed to end up with `usableQuantity`
 // after trim loss, given a usable/raw `ratio`. E.g. needing 1000 g of
 // peeled daikon at a 0.9 ratio means buying 1000/0.9 ≈ 1111.11 g raw.

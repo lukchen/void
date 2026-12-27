@@ -151,6 +151,61 @@ export async function registerUnitConversion(db: Database, tenantId: string, inp
   return row
 }
 
+// Item 3.20: every business gets these on creation (src/business/service.ts)
+// so a recipe can cost out with no setup — exact decimal factors (rule 1),
+// one hub unit per category (gram, milliliter, each) rather than every
+// pairwise combination; `convertUnit`'s BFS already resolves an indirect
+// pair like lb->kg through the shared g hub. fl_oz/cup/qt/gal are US
+// customary (128/16/4/1 fl_oz to the gallon), matching the gal<->ml factor
+// already used by this project's own test fixtures.
+export const STANDARD_UNIT_CONVERSIONS: ReadonlyArray<{
+  fromUnit: string
+  toUnit: string
+  factor: string
+  description: { en: string; zh: string }
+}> = [
+  { fromUnit: 'kg', toUnit: 'g', factor: '1000', description: { en: 'kilogram to gram', zh: '千克换算为克' } },
+  { fromUnit: 'lb', toUnit: 'g', factor: '453.59237', description: { en: 'pound to gram', zh: '磅换算为克' } },
+  { fromUnit: 'oz', toUnit: 'g', factor: '28.349523125', description: { en: 'ounce to gram', zh: '盎司换算为克' } },
+  { fromUnit: 'l', toUnit: 'ml', factor: '1000', description: { en: 'liter to milliliter', zh: '升换算为毫升' } },
+  {
+    fromUnit: 'fl_oz',
+    toUnit: 'ml',
+    factor: '29.5735295625',
+    description: { en: 'fluid ounce to milliliter', zh: '液量盎司换算为毫升' },
+  },
+  { fromUnit: 'cup', toUnit: 'ml', factor: '236.5882365', description: { en: 'cup to milliliter', zh: '杯换算为毫升' } },
+  { fromUnit: 'qt', toUnit: 'ml', factor: '946.352946', description: { en: 'quart to milliliter', zh: '夸脱换算为毫升' } },
+  { fromUnit: 'gal', toUnit: 'ml', factor: '3785.411784', description: { en: 'gallon to milliliter', zh: '加仑换算为毫升' } },
+  { fromUnit: 'dozen', toUnit: 'each', factor: '12', description: { en: 'dozen to each', zh: '打换算为个' } },
+]
+
+// Registers the standard set above for one tenant. Called once, from
+// `createBusinessWithFirstStore`, in the same transaction as every other
+// catalog default — never called a second time for the same tenant (the
+// unique constraints on `catalog_unit_conversions` would reject the
+// duplicates), which is also why the 3.20 backfill migration for
+// already-existing businesses is a separate, idempotent SQL statement
+// rather than a second call to this function.
+//
+// One bulk insert, not a loop calling `registerUnitConversion` nine times
+// — business creation already makes a couple dozen catalog round trips
+// (registerAllEntityTypes), and the test suite runs dozens of files
+// against the same Postgres instance in parallel; nine more serial round
+// trips per business was enough to push a few tests past their timeout.
+export async function registerStandardUnitConversions(db: Database, tenantId: string): Promise<void> {
+  await db.insert(catalogUnitConversions).values(
+    STANDARD_UNIT_CONVERSIONS.map((conversion) => ({
+      tenantId,
+      fromUnit: conversion.fromUnit,
+      toUnit: conversion.toUnit,
+      factor: conversion.factor,
+      descriptionZh: conversion.description.zh,
+      descriptionEn: conversion.description.en,
+    })),
+  )
+}
+
 // Convenience wrapper for a single conversion: loads this tenant's
 // registered conversions and converts. Prefer `loadConversionEdges` +
 // `convertUnit` directly when converting more than one amount, to avoid a
