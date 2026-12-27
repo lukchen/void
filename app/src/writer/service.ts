@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import type { Catalog } from '../catalog/service.js'
+import { Decimal } from 'decimal.js'
+import type { Catalog, FieldRecord } from '../catalog/service.js'
 import { changeRecords } from '../db/schema.js'
 import { notifyChange } from '../events/notify.js'
 import { idColumn, resolveTable, tenantIdColumn, toColumnValues, toPatch } from './registry.js'
@@ -46,11 +47,43 @@ function assertInserted<T>(row: T | undefined): T {
 // catalog data if a third ever does.
 const IMMUTABLE_ENTITY_TYPES = new Set(['raw_file', 'provenance'])
 
-function valuesConflict(current: Record<string, unknown>, expected: Record<string, unknown>): string | null {
-  for (const key of Object.keys(expected)) {
-    if (JSON.stringify(current[key]) !== JSON.stringify(expected[key])) return key
+// Item 3.28: `change_records.patch`/`previous_values` are jsonb, which has
+// no date or binary type — a Date went in and an ISO string comes back, a
+// Buffer comes back as `{type:'Buffer',data:[...]}`. Everything that reads
+// a stored patch (approve, undo, conflict checks) goes through this first,
+// by catalog field type, so a timestamp column is handed a Date again.
+// Already-typed values pass through, so it is safe on a live patch too.
+function hydrateStoredValues(fields: FieldRecord[], values: Record<string, unknown>): Record<string, unknown> {
+  const hydrated = { ...values }
+  for (const field of fields) {
+    const value = hydrated[field.key]
+    if (field.type === 'date' && typeof value === 'string') {
+      const date = new Date(value)
+      if (Number.isNaN(date.getTime())) throw new WriterError(`"${field.key}" is not a readable date: "${value}"`)
+      hydrated[field.key] = date
+    }
+    if (field.type === 'binary') {
+      if (typeof value === 'string') hydrated[field.key] = Buffer.from(value, 'base64')
+      else if (isSerializedBuffer(value)) hydrated[field.key] = Buffer.from(value.data)
+    }
   }
-  return null
+  return hydrated
+}
+
+export function isSerializedBuffer(value: unknown): value is { type: 'Buffer'; data: number[] } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { type?: unknown }).type === 'Buffer' &&
+    Array.isArray((value as { data?: unknown }).data)
+  )
+}
+
+// Both sides are hydrated before this runs. Exact decimals compare by
+// value, not spelling ("5" and "5.00" are the same price).
+function sameValue(field: FieldRecord | undefined, a: unknown, b: unknown): boolean {
+  if (field?.type === 'number' && typeof a === 'string' && typeof b === 'string') return new Decimal(a).equals(b)
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 }
 
 // The one path every writer — kernel, AI, and later, user-composed
@@ -161,6 +194,7 @@ export class Writer {
   // back); the second one then re-reads a status that is no longer
   // "pending" and fails cleanly, instead of re-running `apply`.
   async approve(changeRecordId: string, decidedBy: string): Promise<ChangeRecord> {
+    const fields = await this.fieldsOfChange(changeRecordId)
     return this.db.transaction(async (tx) => {
       const database = tx as Database
       const record = await this.lockChangeRecord(database, changeRecordId)
@@ -174,7 +208,7 @@ export class Writer {
       // apply creates it, so nothing to have drifted from).
       if (record.operation === 'update') {
         const previousValues = record.previousValues as Record<string, unknown> | null
-        if (previousValues) await this.assertNoConflict(database, record.entityTypeKey, record.rowId, previousValues)
+        if (previousValues) await this.assertNoConflict(database, record.entityTypeKey, fields, record.rowId, previousValues)
       }
 
       await this.applyInTx(
@@ -182,7 +216,7 @@ export class Writer {
         record.entityTypeKey,
         record.operation as 'create' | 'update',
         record.rowId,
-        record.patch as Record<string, unknown>,
+        hydrateStoredValues(fields, record.patch as Record<string, unknown>),
       )
 
       const now = new Date()
@@ -218,6 +252,7 @@ export class Writer {
   // change record documenting the undo, linked back via `undoes`, so
   // history shows both the original change and its undo.
   async undo(changeRecordId: string, undoneBy: string): Promise<ChangeRecord> {
+    const fields = await this.fieldsOfChange(changeRecordId)
     return this.db.transaction(async (tx) => {
       const database = tx as Database
       const record = await this.lockChangeRecord(database, changeRecordId)
@@ -230,7 +265,7 @@ export class Writer {
       // (`record.patch`, true for both `create` and `update`) or something
       // newer has touched it since, and undoing would silently discard
       // that newer value.
-      await this.assertNoConflict(database, record.entityTypeKey, record.rowId, record.patch as Record<string, unknown>)
+      await this.assertNoConflict(database, record.entityTypeKey, fields, record.rowId, record.patch as Record<string, unknown>)
 
       const now = new Date()
       let undoPatch: Record<string, unknown>
@@ -241,7 +276,7 @@ export class Writer {
       } else {
         const previousValues = record.previousValues as Record<string, unknown> | null
         if (!previousValues) throw new WriterError('no previous values recorded to restore')
-        await this.applyInTx(database, record.entityTypeKey, 'update', record.rowId, previousValues)
+        await this.applyInTx(database, record.entityTypeKey, 'update', record.rowId, hydrateStoredValues(fields, previousValues))
         undoPatch = previousValues
       }
 
@@ -358,16 +393,29 @@ export class Writer {
     return record
   }
 
+  // The catalog's field types for whatever row a change record touches.
+  // Read before the transaction opens (entityTypeKey never changes after
+  // propose()), so a decision never holds two pool connections at once.
+  private async fieldsOfChange(changeRecordId: string): Promise<FieldRecord[]> {
+    const record = await this.get(changeRecordId)
+    if (!record) throw new WriterError(`change record "${changeRecordId}" not found`)
+    const entityType = await this.catalog.getEntityType(record.entityTypeKey)
+    return entityType?.fields ?? []
+  }
+
   private async assertNoConflict(
     database: Database,
     entityTypeKey: string,
+    fields: FieldRecord[],
     rowId: string,
     expected: Record<string, unknown>,
   ): Promise<void> {
     const keys = Object.keys(expected)
     if (keys.length === 0) return
     const current = await this.snapshot(database, entityTypeKey, rowId, keys)
-    const conflictingKey = valuesConflict(current, expected)
+    const expectedValues = hydrateStoredValues(fields, expected)
+    const fieldsByKey = new Map(fields.map((f) => [f.key, f]))
+    const conflictingKey = keys.find((key) => !sameValue(fieldsByKey.get(key), current[key], expectedValues[key]))
     if (conflictingKey) {
       throw new WriterConflictError(
         `"${entityTypeKey}" row "${rowId}" has changed since this change was proposed/applied (conflict on "${conflictingKey}") — reload and retry`,

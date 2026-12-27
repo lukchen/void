@@ -6,7 +6,7 @@ import type { Catalog, EntityTypeRecord, FieldRecord } from '../catalog/service.
 import { listEntityRows } from '../entities/service.js'
 import { GraphLayer, type GraphNode } from '../graph/service.js'
 import { idColumn, resolveTable, tenantIdColumn, writeRegistry } from '../writer/registry.js'
-import { Writer } from '../writer/service.js'
+import { isSerializedBuffer, Writer } from '../writer/service.js'
 import type { ToolOperation } from './generate.js'
 import { validatePatchAgainstCatalog } from './validate.js'
 
@@ -37,7 +37,7 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   memberships_tenant_user_unique: 'This user is already a member of this business.',
 }
 
-function isPostgresError(error: unknown): error is { code: string; constraint?: string; column?: string } {
+export function isPostgresError(error: unknown): error is { code: string; constraint?: string; column?: string } {
   return (
     typeof error === 'object' &&
     error !== null &&
@@ -154,15 +154,6 @@ export function coerceFieldTypes(fields: FieldRecord[], patch: Record<string, un
 // Buffer there round-trips it through `Buffer.prototype.toJSON()`, and
 // reading it back gives that same plain `{type:'Buffer',data:[...]}`
 // object, never a reconstructed Buffer. Both shapes need handling here.
-function isSerializedBuffer(value: unknown): value is { type: 'Buffer'; data: number[] } {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { type?: unknown }).type === 'Buffer' &&
-    Array.isArray((value as { data?: unknown }).data)
-  )
-}
-
 function encodeBinaryFields<T extends Record<string, unknown> | null | undefined>(fields: FieldRecord[], row: T): T {
   if (!row) return row
   const encoded = { ...row } as Record<string, unknown>
