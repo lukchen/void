@@ -173,4 +173,28 @@ describe('item 3.16 — Import HTTP endpoints', () => {
     const { result: after } = (await detailAfter.json()) as { result: { rows: Array<{ outcome: string }> } }
     expect(after.rows.some((r) => r.outcome === 'entered')).toBe(true)
   })
+
+  test('item 3.40 — retrying a failed update changes the row instead of creating one', async () => {
+    const { tenantId, cookie } = await setUpAuthedTenant()
+    const post = async (path: string, body: unknown) => {
+      const response = await app.request(path, {
+        method: 'POST',
+        headers: { cookie, 'x-tenant-id': tenantId, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      expect(response.status).toBe(200)
+      return ((await response.json()) as { result: any }).result
+    }
+    const source_link = { title: 'sheet', url: 'https://example.com/s' }
+    await post('/tools/batch_update', { entity_type_key: 'ingredient', source_link, rows: [{ id: '盐', name_en: 'salt' }] })
+    await post('/tools/create_ingredient', { name_zh: '盐', base_unit: 'g' })
+
+    const { result: files } = (await (await app.request('/import/files', { headers: { cookie, 'x-tenant-id': tenantId } })).json()) as { result: Array<{ id: string }> }
+    const fileId = files[0]!.id
+    const { result: detail } = (await (await app.request(`/import/files/${fileId}`, { headers: { cookie, 'x-tenant-id': tenantId } })).json()) as { result: { rows: Array<{ id: string; operation: string; outcome: string }> } }
+    expect(detail.rows).toMatchObject([{ operation: 'update', outcome: 'failed' }])
+
+    expect(await post(`/import/files/${fileId}/retry-row`, { import_run_row_id: detail.rows[0]!.id })).toMatchObject({ changed: 1 })
+    expect((await post('/tools/search_ingredient', {})).rows).toMatchObject([{ nameZh: '盐', nameEn: 'salt' }])
+  })
 })

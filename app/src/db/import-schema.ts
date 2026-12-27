@@ -15,6 +15,8 @@ export const importRuns = pgTable('import_runs', {
   // quotes.provenanceId and orders.storeId (hand-added in the migration).
   rawFileId: uuid('raw_file_id').notNull(),
   entityTypeKey: text('entity_type_key').notNull(),
+  // 'create', or 'update' for a batch_update call (item 3.40).
+  operation: text('operation').notNull().default('create'),
   proposedBy: text('proposed_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
@@ -37,6 +39,9 @@ export const importRunRows = pgTable(
     rowIndex: integer('row_index').notNull(),
     status: text('status').notNull(),
     rowId: uuid('row_id'),
+    // For an update only: which change to the row this was, since the row
+    // has others.
+    changeRecordId: uuid('change_record_id'),
     rowData: jsonb('row_data').notNull(),
     error: text('error'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

@@ -70,6 +70,7 @@ import { listChangeRecords } from './tools/changes.js'
 import { describeChanges } from './entities/describe.js'
 import { coerceFieldTypes, executeTool, isPostgresError, omitBinaryFields, withRefNames, ToolError, toToolError } from './tools/execute.js'
 import { generateToolDefinitions } from './tools/generate.js'
+import { executeBatchUpdate } from './tools/batch-update.js'
 import { executeBatchCreate } from './tools/batch.js'
 import { FIXED_TOOL_DEFINITIONS } from './tools/fixed.js'
 import { importRunRows, importRuns } from './db/import-schema.js'
@@ -1110,6 +1111,7 @@ app.post('/import/files/:id/retry-row', async (c) => {
       status: importRunRows.status,
       rowData: importRunRows.rowData,
       entityTypeKey: importRuns.entityTypeKey,
+      operation: importRuns.operation,
       rawFileId: importRuns.rawFileId,
     })
     .from(importRunRows)
@@ -1122,7 +1124,7 @@ app.post('/import/files/:id/retry-row', async (c) => {
 
   const catalog = new Catalog(db, actor.tenantId)
   try {
-    const result = await executeBatchCreate(
+    const result = await (row.operation === 'update' ? executeBatchUpdate : executeBatchCreate)(
       { db, pool, tenantId: actor.tenantId, catalog, actorId: actorId(actor) },
       { entity_type_key: row.entityTypeKey, raw_file_id: row.rawFileId, rows: [row.rowData as Record<string, unknown>] },
     )

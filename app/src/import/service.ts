@@ -32,10 +32,22 @@ interface RunRow {
   rawFileId: string
   status: string
   rowId: string | null
+  changeRecordId: string | null
 }
 
 async function resolveLiveOutcomes(db: Database, tenantId: string, rows: RunRow[]): Promise<RowOutcome[]> {
-  const pendingRowIds = rows.filter((r) => r.status === 'pending' && r.rowId).map((r) => r.rowId as string)
+  // An update waits as one particular change; a create is the only one its
+  // row has.
+  const pendingRowIds = rows.filter((r) => r.status === 'pending' && r.rowId && !r.changeRecordId).map((r) => r.rowId as string)
+  const pendingChangeIds = rows.filter((r) => r.status === 'pending' && r.changeRecordId).map((r) => r.changeRecordId as string)
+  const liveStatusByChangeId = new Map<string, string>()
+  if (pendingChangeIds.length > 0) {
+    const live = await db
+      .select({ id: changeRecords.id, status: changeRecords.status })
+      .from(changeRecords)
+      .where(and(eq(changeRecords.tenantId, tenantId), inArray(changeRecords.id, pendingChangeIds)))
+    for (const row of live) liveStatusByChangeId.set(row.id, row.status)
+  }
   const liveStatusByRowId = new Map<string, string>()
   if (pendingRowIds.length > 0) {
     const live = await db
@@ -50,7 +62,7 @@ async function resolveLiveOutcomes(db: Database, tenantId: string, rows: RunRow[
     if (row.status === 'error') return 'failed'
     if (row.status === 'approved') return 'entered'
     // 'pending' at snapshot time — read what actually happened since.
-    const live = row.rowId ? liveStatusByRowId.get(row.rowId) : undefined
+    const live = row.changeRecordId ? liveStatusByChangeId.get(row.changeRecordId) : row.rowId ? liveStatusByRowId.get(row.rowId) : undefined
     if (live === 'approved') return 'entered'
     if (live === 'rejected' || live === 'undone') return 'failed'
     return 'pending'
@@ -79,7 +91,7 @@ export async function getImportFiles(db: Database, tenantId: string): Promise<Im
     .orderBy(desc(rawFiles.receivedAt))
 
   const runRows = await db
-    .select({ rawFileId: importRuns.rawFileId, status: importRunRows.status, rowId: importRunRows.rowId })
+    .select({ rawFileId: importRuns.rawFileId, status: importRunRows.status, rowId: importRunRows.rowId, changeRecordId: importRunRows.changeRecordId })
     .from(importRunRows)
     .innerJoin(importRuns, eq(importRunRows.importRunId, importRuns.id))
     .where(eq(importRunRows.tenantId, tenantId))
@@ -109,6 +121,7 @@ export interface ImportFileRow {
   id: string
   importRunId: string
   entityTypeKey: string
+  operation: string
   rowIndex: number
   outcome: RowOutcome
   rowId: string | null
@@ -145,6 +158,8 @@ export async function getImportFileDetail(db: Database, tenantId: string, rawFil
       rowIndex: importRunRows.rowIndex,
       status: importRunRows.status,
       rowId: importRunRows.rowId,
+      changeRecordId: importRunRows.changeRecordId,
+      operation: importRuns.operation,
       error: importRunRows.error,
       rowData: importRunRows.rowData,
       rawFileId: importRuns.rawFileId,
@@ -157,7 +172,7 @@ export async function getImportFileDetail(db: Database, tenantId: string, rawFil
   const outcomes = await resolveLiveOutcomes(
     db,
     tenantId,
-    runRows.map((r) => ({ rawFileId: r.rawFileId, status: r.status, rowId: r.rowId })),
+    runRows.map((r) => ({ rawFileId: r.rawFileId, status: r.status, rowId: r.rowId, changeRecordId: r.changeRecordId })),
   )
 
   // "Open a file to see the original next to the records created from
@@ -182,6 +197,7 @@ export async function getImportFileDetail(db: Database, tenantId: string, rawFil
       id: row.id,
       importRunId: row.importRunId,
       entityTypeKey: row.entityTypeKey,
+      operation: row.operation,
       rowIndex: row.rowIndex,
       outcome,
       rowId: row.rowId,

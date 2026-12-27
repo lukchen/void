@@ -51,10 +51,10 @@ class Rollback extends Error {}
 
 const describeRow = (index: number, planned: Planned) => `row ${index + 1}${planned.signals.key ? ` ("${planned.signals.key}")` : ''}`
 
-async function loadEntityTypes(ctx: ToolContext, keys: string[]): Promise<Map<string, EntityType>> {
+export async function loadEntityTypes(ctx: ToolContext, keys: string[]): Promise<Map<string, EntityType>> {
   const types = new Map<string, EntityType>()
   for (const key of new Set(keys)) {
-    if (!(key in writeRegistry)) throw new ToolError(`only core-table entity types can be created this way; "${key}" is not one`)
+    if (!(key in writeRegistry)) throw new ToolError(`only core-table entity types can be sent this way; "${key}" is not one`)
     const entityType = await ctx.catalog.getEntityType(key)
     if (!entityType) throw new ToolError(`no entity type "${key}" in the catalog`)
     types.set(key, entityType)
@@ -245,11 +245,29 @@ export async function createRecords(
     }
   }
 
-  await recordImportRuns(ctx, records, plan, options.rawFileId)
+  await saveImportRuns(
+    ctx,
+    'create',
+    plan.map((planned, index) => ({
+      index,
+      result: planned.result!,
+      rawFileId: planned.signals.rawFileId ?? options.rawFileId,
+      entityTypeKey: planned.entityType.key,
+      // As submitted, except that a temporary key means nothing outside
+      // this call: where its row was created, keep the id, so a failed
+      // row can be retried on its own.
+      rowData: {
+        ...records[index]!.row,
+        ...Object.fromEntries(
+          [...planned.dependencies].flatMap(([field, target]) => (plan[target]!.result?.rowId ? [[field, plan[target]!.result!.rowId]] : [])),
+        ),
+      },
+    })),
+  )
   return plan.map((planned) => planned.result!)
 }
 
-async function requireRawFiles(ctx: ToolContext, ids: string[]): Promise<void> {
+export async function requireRawFiles(ctx: ToolContext, ids: string[]): Promise<void> {
   const badId = ids.find((id) => !isUuid(id))
   if (badId) throw new ToolError(`"${badId}" is not a raw_file id`)
   if (ids.length === 0) return
@@ -261,36 +279,36 @@ async function requireRawFiles(ctx: ToolContext, ids: string[]): Promise<void> {
   if (missing) throw new ToolError(`no raw_file "${missing}" for this business`)
 }
 
-// Item 3.16: what was entered from each source, for the Import page. Rows
-// with no source have nothing to attach this to.
-async function recordImportRuns(ctx: ToolContext, records: RecordInput[], plan: Planned[], defaultRawFileId?: string): Promise<void> {
-  const entries = plan
-    .map((planned, index) => ({ planned, index, rawFileId: planned.signals.rawFileId ?? defaultRawFileId }))
-    .filter((entry): entry is typeof entry & { rawFileId: string } => Boolean(entry.rawFileId))
-  const runs = groupBy(entries, (entry) => `${entry.rawFileId} ${entry.planned.entityType.key}`)
+interface ImportEntry {
+  index: number
+  rawFileId?: string
+  entityTypeKey: string
+  // `changeId` for an update: the row itself existed before.
+  result: { status: string; rowId?: string; changeId?: string; error?: string }
+  rowData: Record<string, unknown>
+}
+
+// Item 3.16: what was entered or changed (3.40) from each source, for the
+// Import page. Rows with no source have nothing to attach this to.
+export async function saveImportRuns(ctx: ToolContext, operation: 'create' | 'update', all: ImportEntry[]): Promise<void> {
+  const entries = all.filter((entry): entry is ImportEntry & { rawFileId: string } => Boolean(entry.rawFileId))
+  const runs = groupBy(entries, (entry) => `${entry.rawFileId} ${entry.entityTypeKey}`)
   for (const run of runs.values()) {
-    const { rawFileId, planned } = run[0]!
+    const { rawFileId, entityTypeKey } = run[0]!
     const [inserted] = await ctx.db
       .insert(importRuns)
-      .values({ tenantId: ctx.tenantId, rawFileId, entityTypeKey: planned.entityType.key, proposedBy: ctx.actorId ?? 'ai' })
+      .values({ tenantId: ctx.tenantId, rawFileId, entityTypeKey, operation, proposedBy: ctx.actorId ?? 'ai' })
       .returning()
     await ctx.db.insert(importRunRows).values(
-      run.map(({ planned: row, index }) => ({
+      run.map(({ index, result, rowData }) => ({
         tenantId: ctx.tenantId,
         importRunId: inserted!.id,
         rowIndex: index,
-        status: row.result!.status,
-        rowId: row.result!.rowId ?? null,
-        // As submitted, except that a temporary key means nothing outside
-        // this call: where its row was created, keep the id, so a failed
-        // row can be retried on its own.
-        rowData: {
-          ...records[index]!.row,
-          ...Object.fromEntries(
-            [...row.dependencies].flatMap(([field, target]) => (plan[target]!.result?.rowId ? [[field, plan[target]!.result!.rowId]] : [])),
-          ),
-        },
-        error: row.result!.error ?? null,
+        status: result.status,
+        rowId: result.rowId ?? null,
+        changeRecordId: result.changeId ?? null,
+        rowData,
+        error: result.error ?? null,
       })),
     )
   }

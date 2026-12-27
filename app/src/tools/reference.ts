@@ -41,13 +41,14 @@ export async function resolveRefNames(
   ctx: ToolContext,
   entityType: EntityTypeRecord & { fields: FieldRecord[] },
   patch: Record<string, unknown>,
+  namesOf = (entityTypeKey: string) => loadEntityNames(ctx.db, ctx.tenantId, entityTypeKey),
 ): Promise<Record<string, unknown>> {
   const resolved = { ...patch }
   for (const field of entityType.fields) {
     const value = patch[field.key]
     if (field.type !== 'ref' || !field.refEntityTypeKey || !(field.refEntityTypeKey in writeRegistry)) continue
     if (typeof value !== 'string' || isUuid(value)) continue
-    resolved[field.key] = (await requireByNameOrId(ctx, field.refEntityTypeKey, value)).id
+    resolved[field.key] = pickByNameOrId(await namesOf(field.refEntityTypeKey), field.refEntityTypeKey, value).id
   }
   return resolved
 }

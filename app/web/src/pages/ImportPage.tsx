@@ -286,7 +286,10 @@ function RecordRow({ row, fileId }: { row: ImportFileRow; fileId: string }) {
   return (
     <tr>
       <td>{row.rowIndex + 1}</td>
-      <td>{row.entityTypeKey}</td>
+      <td>
+        {row.entityTypeKey}
+        <div className="pending-operation">{t(`pending.operation.${row.operation}` as TranslationKey)}</div>
+      </td>
       <td>{t(`import.outcome.${row.outcome}` as TranslationKey)}</td>
       <td>
         {row.outcome === 'failed' && row.error}

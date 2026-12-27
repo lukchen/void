@@ -45,6 +45,17 @@ and recipes, then dishes.
 同一次提交里没有名字的行用 \`"@key"\`。名字对应多行时会报错并列出候选，选 id，不要猜。
 分多次提交时，被引用的先录：先供应商和原料，再报价和配方，最后菜品。
 
+## Changing many rows / 批量修改
+
+\`batch_update\` changes many existing rows of one type in one call. Give each its \`id\` (an id or
+exact name) and only the fields to change. Rows without a name are found by their fields:
+\`id: {ingredient_id: "牛腩", supplier_id: "联发"}\` is that supplier's quote, plus \`price_per_unit\`
+if there are several. Each row stands alone, so tell the user which ones failed or are waiting.
+
+\`batch_update\` 一次修改同一类型的多行。每行写 \`id\`（id 或准确的名字）和要改的字段。没有名字的行用
+字段来指明：\`id: {ingredient_id: "牛腩", supplier_id: "联发"}\` 就是那条报价，同一供应商有多条时再加
+\`price_per_unit\`。每行各自生效，之后告诉用户哪些失败、哪些在等确认。
+
 ## Before creating anything / 创建前
 
 Call \`search_<entity_type>\` or \`resolve_entity\` first to check whether it already
