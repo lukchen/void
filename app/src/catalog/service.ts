@@ -56,6 +56,15 @@ export class Catalog {
     private readonly tenantId: string,
   ) {}
 
+  // Upsert, not a plain insert: the kernel's own default units/entity
+  // types/fields (everything registerAllEntityTypes and its callees
+  // register — see src/business/service.ts) get re-registered for every
+  // existing tenant whenever the server starts (syncCatalogDefaults), so a
+  // field whose type or description changed in code reaches tenants that
+  // already existed, not just new ones. An entity type or field a tenant
+  // (or their AI) created under its own key is never touched by this —
+  // upserting only overwrites a row whose key this call names, which is
+  // always a kernel-chosen key for the kernel's own callers.
   async registerUnit(input: UnitInput) {
     const parsed = unitInput.parse(input)
     const [row] = await this.db
@@ -67,6 +76,15 @@ export class Catalog {
         nameEn: parsed.name.en,
         descriptionZh: parsed.description?.zh,
         descriptionEn: parsed.description?.en,
+      })
+      .onConflictDoUpdate({
+        target: [catalogUnits.tenantId, catalogUnits.key],
+        set: {
+          nameZh: parsed.name.zh,
+          nameEn: parsed.name.en,
+          descriptionZh: parsed.description?.zh,
+          descriptionEn: parsed.description?.en,
+        },
       })
       .returning()
     return assertInserted(row)
@@ -84,6 +102,16 @@ export class Catalog {
         descriptionZh: parsed.description?.zh,
         descriptionEn: parsed.description?.en,
         createRiskTier: parsed.createRiskTier,
+      })
+      .onConflictDoUpdate({
+        target: [catalogEntityTypes.tenantId, catalogEntityTypes.key],
+        set: {
+          nameZh: parsed.name.zh,
+          nameEn: parsed.name.en,
+          descriptionZh: parsed.description?.zh,
+          descriptionEn: parsed.description?.en,
+          createRiskTier: parsed.createRiskTier,
+        },
       })
       .returning()
     return assertInserted(row)
@@ -118,6 +146,20 @@ export class Catalog {
         descriptionZh: parsed.description?.zh,
         descriptionEn: parsed.description?.en,
       })
+      .onConflictDoUpdate({
+        target: [catalogFields.tenantId, catalogFields.entityTypeId, catalogFields.key],
+        set: {
+          type: parsed.type,
+          unitId,
+          refEntityTypeKey: parsed.refEntityTypeKey,
+          required: parsed.required,
+          riskTier: parsed.riskTier,
+          nameZh: parsed.name.zh,
+          nameEn: parsed.name.en,
+          descriptionZh: parsed.description?.zh,
+          descriptionEn: parsed.description?.en,
+        },
+      })
       .returning()
     return assertInserted(row)
   }
@@ -143,6 +185,17 @@ export class Catalog {
         nameEn: parsed.name.en,
         descriptionZh: parsed.description?.zh,
         descriptionEn: parsed.description?.en,
+      })
+      .onConflictDoUpdate({
+        target: [catalogRelations.tenantId, catalogRelations.key],
+        set: {
+          fromEntityTypeId: from.id,
+          toEntityTypeId: to.id,
+          nameZh: parsed.name.zh,
+          nameEn: parsed.name.en,
+          descriptionZh: parsed.description?.zh,
+          descriptionEn: parsed.description?.en,
+        },
       })
       .returning()
     return assertInserted(row)
