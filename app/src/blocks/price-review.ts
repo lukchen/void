@@ -5,7 +5,6 @@ import { changeRecords, dishes, dishPrices } from '../db/schema.js'
 import { stores } from '../db/business-schema.js'
 import { loadEntityNames } from '../entities/names.js'
 import { calculateDishCost, DishCostError } from './dish-cost.js'
-import { CostAggregationError } from './cost.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
 type ChangeRecord = typeof changeRecords.$inferSelect
@@ -37,9 +36,9 @@ export interface PriceReviewCell {
 export interface PriceReviewRow {
   dishId: string
   dish: string
-  // Null when it cannot be computed yet — then "below cost" is unknown,
-  // not fine.
-  cost: string | null
+  // `complete: false` is a lower bound: a price under it is below cost for
+  // certain, one above it may still be. Null: not even that is known.
+  cost: { amount: string; complete: boolean } | null
   // Prices in force already (its own price, other channels).
   currentPrices: string[]
   cells: PriceReviewCell[]
@@ -163,11 +162,12 @@ export async function reviewFirstPrices(db: Database, tenantId: string): Promise
     if (own != null) current.set('|', own)
     const currentPrices = [...current.values()]
 
-    let cost: string | null = null
+    let cost: PriceReviewRow['cost'] = null
     try {
-      cost = (await calculateDishCost(db, tenantId, dishId)).totalCost
+      const { costSoFar, complete } = await calculateDishCost(db, tenantId, dishId)
+      cost = { amount: costSoFar, complete }
     } catch (error) {
-      if (!(error instanceof CostAggregationError) && !(error instanceof DishCostError)) throw error
+      if (!(error instanceof DishCostError)) throw error
     }
 
     rows.push({
@@ -185,7 +185,7 @@ export async function reviewFirstPrices(db: Database, tenantId: string): Promise
         const price = new Decimal(proposal.price)
         const others = [...currentPrices, ...proposals.filter((p) => p !== proposal && columnKeyOf(p) !== columnKey).map((p) => p.price)]
         const warnings: PriceWarning[] = []
-        if (cost !== null && price.lt(cost)) warnings.push('below_cost')
+        if (cost !== null && price.lt(cost.amount)) warnings.push('below_cost')
         if (isFarFromOthers(price, others.map((value) => new Decimal(value)))) warnings.push('far_from_others')
         if (proposals.filter((p) => columnKeyOf(p) === columnKey).length > 1) warnings.push('proposed_twice')
         const patch = proposal.record.patch as Record<string, unknown>

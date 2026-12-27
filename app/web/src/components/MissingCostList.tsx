@@ -2,7 +2,7 @@ import type { MissingCostInput } from '../api/client.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import { useRouter } from '../router/Router.js'
 
-// Everything that keeps a cost from being computed, each linked to the
+// Everything that keeps a cost from being complete, each linked to the
 // page that fixes it (items 3.20, 3.31).
 export function MissingCostList({ missing }: { missing: MissingCostInput[] }) {
   const { t } = useLocale()
@@ -23,7 +23,9 @@ export function MissingCostList({ missing }: { missing: MissingCostInput[] }) {
           >
             {item.name}
           </button>{' '}
-          {item.kind === 'quote' ? t('cost.missing.quote') : `${t('cost.missing.conversion')} ${item.fromUnit} → ${item.toUnit}`}
+          {item.kind === 'quote' && t('cost.missing.quote')}
+          {item.kind === 'conversion' && `${t('cost.missing.conversion')} ${item.fromUnit} → ${item.toUnit}`}
+          {item.kind === 'amount' && `${t('cost.missing.amount')} (${item.note})`}
         </li>
       ))}
     </ul>

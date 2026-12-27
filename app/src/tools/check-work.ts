@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { calculateDishCost } from '../blocks/dish-cost.js'
-import { CostAggregationError } from '../blocks/cost.js'
+import { describeMissing } from '../blocks/missing.js'
 import { businesses } from '../db/business-schema.js'
 import { quotes, suppliers } from '../db/schema.js'
 import { getNeededAttention } from '../overview/service.js'
@@ -17,7 +17,7 @@ export const GET_DISH_COST_TOOL_DEFINITION: ToolDefinition = {
   entityTypeKey: 'dish',
   operation: 'read',
   description:
-    'What one sale of a dish costs now, line by line: ingredient, quantity, quote and supplier used. If it cannot be computed, lists everything that is missing. Call it after entering a dish. 一道菜卖出一份的成本明细；算不出来时列出缺什么。',
+    'What one sale of a dish costs now, line by line: ingredient, quantity, quote and supplier used. If something is missing (an amount, a quote, a unit conversion), complete is false: it gives the cost so far and lists what is missing. Call it after entering a dish. 一道菜卖出一份的成本明细；有缺失时标为不完整，给出目前的部分并列出缺什么。',
   inputSchema: {
     type: 'object',
     properties: { dish: { type: 'string', description: 'The dish\'s name (either language) or id' } },
@@ -30,7 +30,7 @@ export const GET_NEEDED_ATTENTION_TOOL_DEFINITION: ToolDefinition = {
   entityTypeKey: '*',
   operation: 'read',
   description:
-    'The overview\'s list of what still needs work: changes waiting for the owner, dishes whose cost cannot be computed and why, ingredients without a preferred quote, order lines matched to no dish. Call it after entering data to check your own work. 总览页的「需要处理」清单。',
+    'The overview\'s list of what still needs work: changes waiting for the owner, dishes whose cost is incomplete and why, ingredients without a preferred quote, order lines matched to no dish. Call it after entering data to check your own work. 总览页的「需要处理」清单。',
   inputSchema: { type: 'object', properties: {}, required: [] },
 }
 
@@ -39,29 +39,24 @@ const dishCostInput = z.object({ dish: z.string().min(1) })
 export async function executeGetDishCost(ctx: ToolContext, input: Record<string, unknown>) {
   const { dish: reference } = dishCostInput.parse(input)
   const dish = await requireByNameOrId(ctx, 'dish', reference)
-  try {
-    const cost = await calculateDishCost(ctx.db, ctx.tenantId, dish.id)
-    const quoteIds = cost.lines.map((line) => line.quoteId)
-    const supplierRows = quoteIds.length
-      ? await ctx.db
-          .select({ quoteId: quotes.id, supplier: suppliers.name })
-          .from(quotes)
-          .innerJoin(suppliers, eq(suppliers.id, quotes.supplierId))
-          .where(inArray(quotes.id, quoteIds))
-      : []
-    const supplierByQuote = new Map(supplierRows.map((row) => [row.quoteId, row.supplier]))
-    const [business] = await ctx.db.select({ currency: businesses.currency }).from(businesses).where(eq(businesses.id, ctx.tenantId)).limit(1)
-    return {
-      dish: dish.label,
-      computable: true,
-      totalCost: cost.totalCost,
-      currency: business?.currency,
-      portion: cost.portion,
-      lines: cost.lines.map((line) => ({ ...line, supplier: supplierByQuote.get(line.quoteId) })),
-    }
-  } catch (error) {
-    if (!(error instanceof CostAggregationError)) throw error
-    return { dish: dish.label, computable: false, reason: error.message, missing: error.missing }
+  const cost = await calculateDishCost(ctx.db, ctx.tenantId, dish.id)
+  const quoteIds = cost.lines.map((line) => line.quoteId).filter((id): id is string => id !== null)
+  const supplierRows = quoteIds.length
+    ? await ctx.db
+        .select({ quoteId: quotes.id, supplier: suppliers.name })
+        .from(quotes)
+        .innerJoin(suppliers, eq(suppliers.id, quotes.supplierId))
+        .where(inArray(quotes.id, quoteIds))
+    : []
+  const supplierByQuote = new Map(supplierRows.map((row) => [row.quoteId, row.supplier]))
+  const [business] = await ctx.db.select({ currency: businesses.currency }).from(businesses).where(eq(businesses.id, ctx.tenantId)).limit(1)
+  const { missing, totalCost, costSoFar, ...rest } = cost
+  return {
+    dish: dish.label,
+    ...rest,
+    ...(cost.complete ? { totalCost } : { costSoFar, note: 'Incomplete: the real cost is higher or equal. Never report costSoFar as the cost of the dish.', missing: missing.map(describeMissing) }),
+    currency: business?.currency,
+    lines: cost.lines.map((line) => ({ ...line, supplier: line.quoteId ? supplierByQuote.get(line.quoteId) : undefined })),
   }
 }
 
@@ -70,7 +65,7 @@ export async function executeGetNeededAttention(ctx: ToolContext) {
   const named = (row: { nameZh: string | null; nameEn: string | null }) => labelOf({ name_zh: row.nameZh ?? '', name_en: row.nameEn ?? '' })
   return {
     pendingChanges: needed.pendingChanges,
-    dishesWithoutComputableCost: needed.dishesWithUncomputableCost.map((dish) => ({ id: dish.id, name: named(dish), reason: dish.error })),
+    dishesWithIncompleteCost: needed.dishesWithIncompleteCost.map((dish) => ({ id: dish.id, name: named(dish), reason: dish.error })),
     ingredientsWithoutPreferredQuote: needed.ingredientsWithoutPreferredQuote.map((row) => ({ id: row.id, name: named(row) })),
     unmatchedOrderLines: needed.unmatchedOrderLines,
   }

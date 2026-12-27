@@ -105,6 +105,17 @@ sold singly: leave it at 1. A dish that uses 250 g of a 6500 g batch: \`recipe_q
 一份用掉多少配方。一锅 15 个的茶叶蛋按个卖，保持 1；一份用掉 6500 克里的 250 克，就填
 \`recipe_quantity\` "250"、\`recipe_unit\` "g"。
 
+## Amounts the recipe does not give / 没写数量的原料
+
+"To taste", "half a piece", "TBD": never invent a number and never leave the line out. Create
+the line without \`quantity\`, with the recipe's words in \`quantity_note\`. The dish's cost
+is then marked incomplete and names it; report such a cost as "so far", never as the cost.
+Tap water and the like: set \`costs_nothing\` on the ingredient instead of a $0 quote.
+
+「适量」「半块」「待定」：不要编数字，也不要跳过这一行。照样建配方行，不填 \`quantity\`，把原话写进
+\`quantity_note\`。这道菜的成本会标为不完整并点名缺什么；转述时只能说「目前已知的部分」，不能当成成本。
+自来水这类不花钱的原料，在原料上设 \`costs_nothing\`，不要建 0 元报价。
+
 ## Unit conversions and yield loss / 单位换算与出成率（item 3.20）
 
 Every business already has the standard conversions (g/kg/lb/oz, ml/l/fl_oz/cup/qt/gal,
@@ -112,15 +123,14 @@ each/dozen) — never recreate one of these; \`create_unit_conversion\` will rej
 duplicate pair. Register a new \`unit_conversion\` only for something specific to one
 ingredient: a density ("1 ml of this sauce weighs 0.92 g") or a pack size ("1 case = 30
 lb"), always with that ingredient's \`ingredient_id\` set so it never leaks to another
-ingredient. If \`calculate_cost\`/a dish's cost tool fails with "no conversion path from
-X to Y for ingredient Z", that ingredient needs exactly that conversion — register it
+ingredient. If \`get_dish_cost\` lists "no conversion from X to Y for Z", that ingredient needs exactly that conversion — register it
 and retry, rather than guessing a workaround unit.
 
 每个商户创建时已经有标准换算（克/千克/磅/盎司，毫升/升/液量盎司/杯/夸脱/加仑，个/打）
 ——不要重复创建，\`create_unit_conversion\` 会拒绝重复的换算对。只在某个换算只对某一种
 原料成立时才新建 \`unit_conversion\`：密度换算（"这种酱汁 1 毫升重 0.92 克"）或包装规格
 （"1 箱 = 30 磅"），并且一定要带上该原料的 \`ingredient_id\`，否则会误用到别的原料上。
-如果成本计算工具报错"no conversion path from X to Y for ingredient Z"，说明那个原料
+如果 \`get_dish_cost\` 列出 "no conversion from X to Y for Z"，说明那个原料
 正好缺这一条换算——去注册它再重试，不要猜一个凑合的单位。
 
 Register a \`yield_ratio\` when prep loses weight (peeling, trimming, cooking down) —

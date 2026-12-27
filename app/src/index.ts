@@ -43,7 +43,7 @@ import { addMemberInput, createBusinessInput, updateBusinessInput, updateMemberR
 import { businesses } from './db/business-schema.js'
 import { chooseLocalAiTenant, currentLocalAiBusiness } from './mcp/local-ai.js'
 import { ClaudeDesktopConfigError, connectClaudeDesktop, disconnectClaudeDesktop } from './mcp/claude-desktop-config.js'
-import { CostAggregationError } from './blocks/cost.js'
+import type { MissingCostInput } from './blocks/missing.js'
 import { calculateDishCost, DishCostError } from './blocks/dish-cost.js'
 import { SalesSummaryError } from './blocks/sales.js'
 import { scaleToYield } from './blocks/yield-loss.js'
@@ -779,8 +779,10 @@ app.get('/recipes/:id/scale', async (c) => {
   const unit = c.req.query('unit')
   if (!quantity || !unit) return c.json({ error: '"quantity" and "unit" query params are required' }, 400)
   try {
-    const lines = await scaleToYield(db, actor.tenantId, c.req.param('id'), quantity, unit)
-    return c.json({ result: lines })
+    // Lines without an amount cannot be scaled; they are listed, not dropped.
+    const missing: MissingCostInput[] = []
+    const lines = await scaleToYield(db, actor.tenantId, c.req.param('id'), quantity, unit, (issue) => missing.push(issue))
+    return c.json({ result: lines, missing })
   } catch (error) {
     if (error instanceof Error) return c.json({ error: error.message }, 400)
     throw error
@@ -790,9 +792,8 @@ app.get('/recipes/:id/scale', async (c) => {
 // Item 3.14: the Dish page's "current cost broken down line by line"
 // (2.4) — same reasoning as /recipes/:id/scale, a View can't carry this
 // shape. With no quantity/unit it is the cost of one sale of the dish
-// (item 3.29, blocks/dish-cost.ts), never the whole batch. "A dish whose cost cannot be computed
-// says which ingredient has no quote" (not a 500): CostAggregationError
-// already names the ingredient in its message (blocks/cost.ts).
+// (item 3.29, blocks/dish-cost.ts), never the whole batch. A cost with
+// something missing is a normal answer marked incomplete (item 3.34).
 app.get('/dishes/:id/cost', async (c) => {
   let actor: Actor
   try {
@@ -808,7 +809,6 @@ app.get('/dishes/:id/cost', async (c) => {
     return c.json({ result: cost })
   } catch (error) {
     if (error instanceof DishCostError) return c.json({ error: error.message }, error.reason === 'no_dish' ? 404 : 400)
-    if (error instanceof CostAggregationError) return c.json({ error: error.message, missing: error.missing }, 422)
     if (error instanceof Error) return c.json({ error: error.message }, 400)
     throw error
   }

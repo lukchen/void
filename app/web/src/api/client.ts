@@ -349,7 +349,7 @@ export interface PriceReviewCell {
 
 export interface PriceReview {
   columns: Array<{ key: string; channel: string | null; store: string | null }>
-  rows: Array<{ dishId: string; dish: string; cost: string | null; currentPrices: string[]; cells: PriceReviewCell[] }>
+  rows: Array<{ dishId: string; dish: string; cost: { amount: string; complete: boolean } | null; currentPrices: string[]; cells: PriceReviewCell[] }>
 }
 
 export async function getPriceReview(tenantId: string): Promise<PriceReview> {
@@ -493,24 +493,31 @@ export interface ExpandedLine {
   unit: string
 }
 
+export interface ScaledRecipe {
+  lines: ExpandedLine[]
+  // Lines that could not be scaled, e.g. "to taste".
+  missing: MissingCostInput[]
+}
+
 // Item 2.3's scaleToYield, for the Recipe detail page's scale-to-quantity
 // control — a View can't carry this shape (one scalar result per row).
-export async function scaleRecipe(tenantId: string, recipeId: string, quantity: string, unit: string): Promise<ExpandedLine[]> {
-  const { result } = await request<{ result: ExpandedLine[] }>(
+export async function scaleRecipe(tenantId: string, recipeId: string, quantity: string, unit: string): Promise<ScaledRecipe> {
+  const { result, missing } = await request<{ result: ExpandedLine[]; missing: MissingCostInput[] }>(
     `/recipes/${recipeId}/scale?quantity=${encodeURIComponent(quantity)}&unit=${encodeURIComponent(unit)}`,
     { headers: { 'x-tenant-id': tenantId } },
   )
-  return result
+  return { lines: result, missing }
 }
 
 // What stops a cost from being computed (src/blocks/missing.ts).
 export interface MissingCostInput {
-  kind: 'quote' | 'conversion'
+  kind: 'quote' | 'conversion' | 'amount'
   entityTypeKey: 'ingredient' | 'recipe'
   id: string
   name: string
   fromUnit?: string
   toUnit?: string
+  note?: string
 }
 
 export interface CostLine {
@@ -518,21 +525,24 @@ export interface CostLine {
   ingredientName: string
   quantity: string
   unit: string
-  quoteId: string
+  quoteId: string | null
   quoteUnit: string
   pricePerUnit: string
   lineCost: string
 }
 
 export interface CostResult {
-  totalCost: string
+  complete: boolean
+  // Null unless complete; `costSoFar` is only the known part.
+  totalCost: string | null
+  costSoFar: string
+  missing: MissingCostInput[]
   portion: { quantity: string; unit: string }
   lines: CostLine[]
 }
 
 // Item 2.4's calculateCost, for the Dish detail page's line-by-line cost
-// breakdown. Throws ApiError with status 422 when an ingredient has no
-// preferred quote — the error message names which one.
+// breakdown. With something missing it is marked incomplete (item 3.34).
 export async function getDishCost(tenantId: string, dishId: string, quantity?: string, unit?: string): Promise<CostResult> {
   const params = quantity && unit ? `?quantity=${encodeURIComponent(quantity)}&unit=${encodeURIComponent(unit)}` : ''
   const { result } = await request<{ result: CostResult }>(`/dishes/${dishId}/cost${params}`, {
@@ -577,7 +587,7 @@ export async function fetchProvenanceFile(tenantId: string, provenanceId: string
 // Item 3.15's Overview page.
 export interface NeededAttention {
   pendingChanges: number
-  dishesWithUncomputableCost: Array<{ id: string; nameZh: string | null; nameEn: string | null; error: string; missing: MissingCostInput[] }>
+  dishesWithIncompleteCost: Array<{ id: string; nameZh: string | null; nameEn: string | null; error: string; missing: MissingCostInput[]; costSoFar: string | null }>
   ingredientsWithoutPreferredQuote: Array<{ id: string; nameZh: string | null; nameEn: string | null }>
   unmatchedOrderLines: number
 }

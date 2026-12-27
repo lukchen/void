@@ -42,6 +42,7 @@ async function loadLines(db: Database, tenantId: string, recipeId: string) {
       subRecipeId: recipeLines.subRecipeId,
       quantity: recipeLines.quantity,
       unit: recipeLines.unit,
+      quantityNote: recipeLines.quantityNote,
     })
     .from(recipeLines)
     .where(and(eq(recipeLines.tenantId, tenantId), eq(recipeLines.recipeId, recipeId)))
@@ -72,14 +73,16 @@ async function loadIngredient(db: Database, tenantId: string, ingredientId: stri
 // two different branches — even specified in different units — ends up
 // as one total line instead of two.
 //
-// A quantity that cannot be converted throws, naming the ingredient —
-// unless `onMissing` is given: then it is reported there and left out, so
+// A quantity that is unknown or cannot be converted throws, naming the
+// ingredient — unless `onMissing` is given: then it is reported there and left out, so
 // a caller can list everything missing instead of only the first.
 export async function expandRecipe(db: Database, tenantId: string, recipeId: string, onMissing?: OnMissing): Promise<ExpandedLine[]> {
   const edges = await loadConversionEdges(db, tenantId)
   const totals = new Map<string, { quantity: Decimal; unit: string }>()
 
-  function convertOrReport(amount: string, fromUnit: string, toUnit: string, about: Pick<MissingCostInput, 'entityTypeKey' | 'id' | 'name'>): string | null {
+  type About = Pick<MissingCostInput, 'entityTypeKey' | 'id' | 'name'>
+
+  function convertOrReport(amount: string, fromUnit: string, toUnit: string, about: About): string | null {
     try {
       return convertUnit(amount, fromUnit, toUnit, edges, about.entityTypeKey === 'ingredient' ? about.id : null)
     } catch (error) {
@@ -89,6 +92,12 @@ export async function expandRecipe(db: Database, tenantId: string, recipeId: str
       onMissing(missing)
       return null
     }
+  }
+
+  function reportNoAmount(about: About, note: string | null): void {
+    const missing: MissingCostInput = { kind: 'amount', ...about, note: note ?? '' }
+    if (!onMissing) throw new RecipeExpansionError(describeMissing(missing))
+    onMissing(missing)
   }
 
   async function walk(currentRecipeId: string, scaleFactor: Decimal, ancestry: Set<string>): Promise<void> {
@@ -103,21 +112,22 @@ export async function expandRecipe(db: Database, tenantId: string, recipeId: str
       if (line.ingredientId) {
         const existing = totals.get(line.ingredientId)
         const ingredient = await loadIngredient(db, tenantId, line.ingredientId)
-        const amount = scaleFactor.times(line.quantity)
-        const normalized = convertOrReport(amount.toString(), line.unit, ingredient.baseUnit, {
-          entityTypeKey: 'ingredient',
-          id: line.ingredientId,
-          name: nameOf(ingredient) || line.ingredientId,
-        })
+        const about: About = { entityTypeKey: 'ingredient', id: line.ingredientId, name: nameOf(ingredient) || line.ingredientId }
+        if (line.quantity === null || line.unit === null) {
+          reportNoAmount(about, line.quantityNote)
+          continue
+        }
+        const normalized = convertOrReport(scaleFactor.times(line.quantity).toString(), line.unit, ingredient.baseUnit, about)
         if (normalized === null) continue
         totals.set(line.ingredientId, { quantity: (existing?.quantity ?? new Decimal(0)).plus(normalized), unit: ingredient.baseUnit })
       } else if (line.subRecipeId) {
         const subRecipe = await loadRecipe(db, tenantId, line.subRecipeId)
-        const requested = convertOrReport(line.quantity, line.unit, subRecipe.yieldUnit, {
-          entityTypeKey: 'recipe',
-          id: line.subRecipeId,
-          name: nameOf(subRecipe) || line.subRecipeId,
-        })
+        const about: About = { entityTypeKey: 'recipe', id: line.subRecipeId, name: nameOf(subRecipe) || line.subRecipeId }
+        if (line.quantity === null || line.unit === null) {
+          reportNoAmount(about, line.quantityNote)
+          continue
+        }
+        const requested = convertOrReport(line.quantity, line.unit, subRecipe.yieldUnit, about)
         if (requested === null) continue
         const lineScale = new Decimal(requested).dividedBy(subRecipe.yieldQty)
         await walk(line.subRecipeId, scaleFactor.times(lineScale), nextAncestry)

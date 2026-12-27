@@ -78,7 +78,7 @@ describe('item 3.33 — first prices reviewed together', () => {
     const { rows } = await s.review()
     const warnings = Object.fromEntries(rows.flatMap((r) => r.cells.map((c) => [`${r.dish} ${c.price}`, c.warnings])))
     expect(warnings).toEqual({ '菜0 12': [], '菜0 15.60': [], '菜0 120': ['far_from_others'], '菜1 2.99': ['below_cost'], '菜2 3.00': [] })
-    expect(rows[0]!.cost).toBe('3')
+    expect(rows[0]!.cost).toEqual({ amount: '3', complete: true })
   })
 
   test('two proposals for one place: only one can be the first, even approved at the same moment', async () => {

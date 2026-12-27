@@ -1,12 +1,27 @@
-// Item 3.31: what stops a cost from being computed, as data — so the AI
+// Item 3.31: what keeps a cost from being complete, as data — so the AI
 // reads names in the message, and the UI can translate it and link to the
 // one page that fixes it.
+interface About {
+  entityTypeKey: 'ingredient' | 'recipe'
+  id: string
+  name: string
+}
+
 export type MissingCostInput =
-  | { kind: 'quote'; entityTypeKey: 'ingredient'; id: string; name: string }
-  | { kind: 'conversion'; entityTypeKey: 'ingredient' | 'recipe'; id: string; name: string; fromUnit: string; toUnit: string }
+  | (About & { kind: 'quote'; entityTypeKey: 'ingredient' })
+  | (About & { kind: 'conversion'; fromUnit: string; toUnit: string })
+  // Item 3.34: the recipe itself gives no amount. `note` is what it says.
+  | (About & { kind: 'amount'; note: string })
 
 export function describeMissing(missing: MissingCostInput): string {
-  return missing.kind === 'quote'
-    ? `no preferred quote for ${missing.name}`
-    : `no conversion from "${missing.fromUnit}" to "${missing.toUnit}" for ${missing.name}`
+  switch (missing.kind) {
+    case 'quote':
+      return `no preferred quote for ${missing.name}`
+    case 'conversion':
+      return `no conversion from "${missing.fromUnit}" to "${missing.toUnit}" for ${missing.name}`
+    case 'amount':
+      return `the recipe gives no amount for ${missing.name} ("${missing.note}")`
+  }
 }
+
+export const describeAllMissing = (missing: MissingCostInput[]): string => missing.map(describeMissing).join('; ')

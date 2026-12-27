@@ -198,8 +198,8 @@ describe('View block v1 (item 2.7): dishes joined with their 2.4 cost', () => {
     expect(riceCakeRow?._error).toBeUndefined()
     expect(porkRiceRow?._error).toBeUndefined()
 
-    expect(brokenRow?.cost).toBeUndefined()
-    expect(brokenRow?._error).toBe('no preferred quote for mystery spice')
+    expect(brokenRow?.cost).toBeNull()
+    expect(brokenRow?._incomplete).toBe('no preferred quote for mystery spice')
 
     // The ids referenced above are real rows, not leftovers from an
     // earlier run colliding by name — guards against a flaky fixture.

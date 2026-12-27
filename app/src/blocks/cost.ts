@@ -1,20 +1,17 @@
 import { and, desc, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Decimal } from 'decimal.js'
-import { quotes } from '../db/schema.js'
+import { ingredients, quotes } from '../db/schema.js'
 import { loadEntityNames } from '../entities/names.js'
-import { describeMissing, type MissingCostInput } from './missing.js'
+import { describeAllMissing, type MissingCostInput } from './missing.js'
 import { convertUnit, loadConversionEdges, UnitConversionError } from './unit-conversion.js'
 import { applyYieldLoss, scaleToYield } from './yield-loss.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
 
 export class CostAggregationError extends Error {
-  constructor(
-    // Everything that is missing, not just the first thing hit.
-    public readonly missing: MissingCostInput[],
-  ) {
-    super(missing.map(describeMissing).join('; '))
+  constructor(public readonly missing: MissingCostInput[]) {
+    super(describeAllMissing(missing))
     this.name = 'CostAggregationError'
   }
 }
@@ -24,14 +21,24 @@ export interface CostLine {
   ingredientName: string
   quantity: string
   unit: string
-  quoteId: string
+  // Null: this ingredient is marked as costing nothing.
+  quoteId: string | null
   quoteUnit: string
   pricePerUnit: string
   lineCost: string
 }
 
+// Item 3.34: a cost with something missing is still worth seeing, but must
+// never pass for the real one. `totalCost` exists only when nothing is
+// missing — anything reading it by name (a View, a Trigger, an Output)
+// gets null, not a number that is too low. `costSoFar` is what the known
+// lines add up to: a lower bound.
 export interface CostResult {
-  totalCost: string
+  complete: boolean
+  totalCost: string | null
+  costSoFar: string
+  // Everything that is missing, not just the first thing hit.
+  missing: MissingCostInput[]
   lines: CostLine[]
 }
 
@@ -45,7 +52,7 @@ export interface CostResult {
 // (item 2.8, src/features/calculation.ts) — a Condition trigger watching
 // "this ingredient's cost crossing a threshold" reads the same current
 // price this already computes, rather than a second lookup.
-async function findPreferredQuote(db: Database, tenantId: string, ingredientId: string) {
+async function findPreferredQuote(db: Database, tenantId: string, ingredientId: string): Promise<CurrentPrice | undefined> {
   const [row] = await db
     .select({ id: quotes.id, unit: quotes.unit, pricePerUnit: quotes.pricePerUnit })
     .from(quotes)
@@ -55,9 +62,32 @@ async function findPreferredQuote(db: Database, tenantId: string, ingredientId: 
   return row
 }
 
-export async function loadPreferredQuote(db: Database, tenantId: string, ingredientId: string) {
-  const row = await findPreferredQuote(db, tenantId, ingredientId)
-  if (row) return row
+interface CurrentPrice {
+  // Null when the price is not from a quote: the ingredient costs nothing.
+  id: string | null
+  unit: string
+  pricePerUnit: string
+}
+
+// ingredient id -> its base unit, for those marked as costing nothing.
+async function loadFreeIngredients(db: Database, tenantId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ id: ingredients.id, baseUnit: ingredients.baseUnit })
+    .from(ingredients)
+    .where(and(eq(ingredients.tenantId, tenantId), eq(ingredients.costsNothing, true)))
+  return new Map(rows.map((row) => [row.id, row.baseUnit]))
+}
+
+// The one rule for what an ingredient costs now (rule 5): nothing, if it
+// is marked so — whatever quotes it has — else its preferred quote.
+async function findCurrentPrice(db: Database, tenantId: string, ingredientId: string, free: Map<string, string>): Promise<CurrentPrice | undefined> {
+  const freeUnit = free.get(ingredientId)
+  return freeUnit === undefined ? findPreferredQuote(db, tenantId, ingredientId) : { id: null, unit: freeUnit, pricePerUnit: '0' }
+}
+
+export async function loadPreferredQuote(db: Database, tenantId: string, ingredientId: string): Promise<CurrentPrice> {
+  const price = await findCurrentPrice(db, tenantId, ingredientId, await loadFreeIngredients(db, tenantId))
+  if (price) return price
   const name = (await loadEntityNames(db, tenantId, 'ingredient', [ingredientId])).get(ingredientId)?.label
   throw new CostAggregationError([{ kind: 'quote', entityTypeKey: 'ingredient', id: ingredientId, name: name || ingredientId }])
 }
@@ -81,6 +111,9 @@ export async function loadPreferredQuote(db: Database, tenantId: string, ingredi
 // The formula is inspectable (rule 5): `lines` names exactly which quote,
 // which quantity and which conversion produced each ingredient's cost,
 // not just the total.
+//
+// What is missing never throws: the known part comes back marked
+// incomplete (see CostResult).
 export async function calculateCost(
   db: Database,
   tenantId: string,
@@ -88,8 +121,14 @@ export async function calculateCost(
   targetQuantity: string,
   targetUnit: string,
 ): Promise<CostResult> {
-  const missing: MissingCostInput[] = []
-  const usable = await scaleToYield(db, tenantId, recipeId, targetQuantity, targetUnit, (issue) => missing.push(issue))
+  const free = await loadFreeIngredients(db, tenantId)
+  // Keyed so a sub-recipe used twice reports each gap once.
+  const missing = new Map<string, MissingCostInput>()
+  const report = (issue: MissingCostInput) => {
+    // How much water is used cannot matter if water costs nothing.
+    if (!free.has(issue.id)) missing.set(JSON.stringify(issue), issue)
+  }
+  const usable = await scaleToYield(db, tenantId, recipeId, targetQuantity, targetUnit, report)
   const raw = await applyYieldLoss(db, tenantId, usable)
   const edges = await loadConversionEdges(db, tenantId)
 
@@ -99,9 +138,9 @@ export async function calculateCost(
   let total = new Decimal(0)
   for (const line of raw) {
     const about = { entityTypeKey: 'ingredient' as const, id: line.ingredientId, name: names.get(line.ingredientId)?.label || line.ingredientId }
-    const quote = await findPreferredQuote(db, tenantId, line.ingredientId)
+    const quote = await findCurrentPrice(db, tenantId, line.ingredientId, free)
     if (!quote) {
-      missing.push({ kind: 'quote', ...about })
+      report({ kind: 'quote', ...about })
       continue
     }
     let quantityInQuoteUnit: string
@@ -109,7 +148,7 @@ export async function calculateCost(
       quantityInQuoteUnit = convertUnit(line.quantity, line.unit, quote.unit, edges, line.ingredientId)
     } catch (error) {
       if (!(error instanceof UnitConversionError)) throw error
-      missing.push({ kind: 'conversion', ...about, fromUnit: line.unit, toUnit: quote.unit })
+      report({ kind: 'conversion', ...about, fromUnit: line.unit, toUnit: quote.unit })
       continue
     }
     const lineCost = new Decimal(quantityInQuoteUnit).times(quote.pricePerUnit)
@@ -126,6 +165,7 @@ export async function calculateCost(
     })
   }
 
-  if (missing.length > 0) throw new CostAggregationError(missing)
-  return { totalCost: total.toString(), lines }
+  const complete = missing.size === 0
+  const costSoFar = total.toString()
+  return { complete, totalCost: complete ? costSoFar : null, costSoFar, missing: [...missing.values()], lines }
 }

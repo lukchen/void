@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Decimal } from 'decimal.js'
 import { z } from 'zod'
-import { runCalculationBlock } from '../features/calculation.js'
+import { runCalculationField } from '../features/calculation.js'
 import { triggerFirings, triggers } from '../db/schema.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
@@ -75,8 +75,11 @@ export async function checkConditionTrigger(db: Database, tenantId: string, key:
   if (trigger.kind !== 'condition') throw new TriggerError(`trigger "${key}" is not a condition trigger`)
   const condition = triggerCondition.parse(trigger.condition)
 
-  const result = (await runCalculationBlock(db, tenantId, condition.block_key, condition.params)) as Record<string, unknown>
-  const value = new Decimal(result[condition.result_field] as string)
+  const field = await runCalculationField(db, tenantId, condition.block_key, condition.params, condition.result_field)
+  // Comparing part of a cost to a threshold would say "still fine" when
+  // nobody knows. The last known state stays as it was.
+  if (field.incomplete) throw new TriggerError(`trigger "${key}" cannot be checked: ${field.incomplete}`)
+  const value = new Decimal(field.value as string)
   const threshold = new Decimal(condition.threshold)
   const isTrueNow = compare(value, threshold, condition.operator)
 

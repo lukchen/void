@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { ApiError, getDishCost, listEntities, readEntityRow, updateEntityRow, type EntityTypeDef, type MissingCostInput } from '../../api/client.js'
+import { getDishCost, listEntities, readEntityRow, updateEntityRow, type EntityTypeDef } from '../../api/client.js'
 import { EntityForm } from '../../components/EntityForm.js'
 import { MissingCostList } from '../../components/MissingCostList.js'
 import { useBusinessStore } from '../../business/BusinessStoreContext.js'
@@ -61,10 +61,6 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
   const row = rowQuery.data
   const recipeId = row[toCamel('recipe_id')] as string | null
   const prices = pricesQuery.data?.rows ?? []
-
-  // "Say exactly what is missing and link to where to add it" (item 3.20).
-  const costError = costQuery.error
-  const missing = (costError instanceof ApiError ? (costError.body.missing as MissingCostInput[] | undefined) : undefined) ?? []
 
   return (
     <div className="data-detail">
@@ -127,13 +123,20 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
         {costQuery.isError && (
           <div className="settings-error">
             <p>{t('data.dish.costError')}</p>
-            {missing.length > 0 ? <MissingCostList missing={missing} /> : <p>{costError?.message}</p>}
+            <p>{costQuery.error.message}</p>
           </div>
         )}
         {costQuery.data && (
           <>
+            {/* "Say exactly what is missing and link to where to add it" (item 3.20). */}
+            {!costQuery.data.complete && (
+              <div className="settings-error">
+                <p>{t('cost.incompleteExplained')}</p>
+                <MissingCostList missing={costQuery.data.missing} />
+              </div>
+            )}
             <p>
-              {t('data.dish.costTotal')}: {costQuery.data.totalCost} ({t('data.dish.costPortion')} {costQuery.data.portion.quantity}{' '}
+              {costQuery.data.complete ? t('data.dish.costTotal') : t('data.dish.costSoFar')}: {costQuery.data.costSoFar} ({t('data.dish.costPortion')} {costQuery.data.portion.quantity}{' '}
               {costQuery.data.portion.unit})
             </p>
             <table className="settings-table">
@@ -153,7 +156,7 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
                       {line.quantity} {line.unit}
                     </td>
                     <td>
-                      {line.pricePerUnit} / {line.quoteUnit}
+                      {line.quoteId ? `${line.pricePerUnit} / ${line.quoteUnit}` : t('data.dish.costLine.free')}
                     </td>
                     <td>{line.lineCost}</td>
                   </tr>

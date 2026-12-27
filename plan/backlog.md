@@ -1157,7 +1157,7 @@ only, and each line opens its Google Doc.
 
 ---
 
-## 3.33 — Review many new prices at once · `in review`
+## 3.33 — Review many new prices at once · `done`
 
 Every platform price must be confirmed one at a time. Eight dishes on four platforms is about 30
 clicks before the owner has a menu; the full menu is over 100.
@@ -1172,7 +1172,7 @@ one of them still needs its own confirmation.
 
 ---
 
-## 3.34 — Unknown amounts are visible, not silently missing · `todo`
+## 3.34 — Unknown amounts are visible, not silently missing · `in review`
 
 The recipes say "适量" or "待定" for lard, onion, dried chili and others. A line needs a quantity,
 so they could only be left out, and the cost looks complete while being too low.

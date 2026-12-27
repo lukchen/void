@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { z } from 'zod'
-import { runCalculationBlock } from '../features/calculation.js'
+import { runCalculationField } from '../features/calculation.js'
 import { outputs } from '../db/schema.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
@@ -64,8 +64,10 @@ export async function renderOutput(db: Database, tenantId: string, key: string, 
 
   let allValues = values
   for (const calc of calculations) {
-    const result = (await runCalculationBlock(db, tenantId, calc.block_key, allValues)) as Record<string, unknown>
-    allValues = { ...allValues, [calc.output_key]: result[calc.result_field] }
+    const { value, incomplete } = await runCalculationField(db, tenantId, calc.block_key, allValues, calc.result_field)
+    // Printed text cannot carry a "so far" mark, so it is not printed.
+    if (incomplete) throw new OutputError(`output "${key}" cannot be rendered: ${incomplete}`)
+    allValues = { ...allValues, [calc.output_key]: value }
   }
 
   return substitute(output.template, allValues)
