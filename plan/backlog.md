@@ -1006,7 +1006,7 @@ Outside local mode, Members still works exactly as before.
 
 ---
 
-## 3.27 — Tests get their own database, never the real one · `in review`
+## 3.27 — Tests get their own database, never the real one · `done`
 
 Found by the user: an automated test run and `npm run dev` resolved the same `DATABASE_URL`
 — tests freely created and left behind thousands of businesses (4756 found in the real `void`
