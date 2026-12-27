@@ -1202,7 +1202,7 @@ ingredient page filters by category. "50 lb, $8.51" yields $0.1702/lb.
 
 ---
 
-## 3.36 — Dish details, and dishes without a recipe · `in review`
+## 3.36 — Dish details, and dishes without a recipe · `done`
 
 - Menu category, Chinese and English descriptions, active or paused
 - Allergens shown per dish, derived from its ingredients through sub-recipes, plus ones stated by
@@ -1215,7 +1215,7 @@ ingredient. A dish using 生抽 lists soy and wheat.
 
 ---
 
-## 3.37 — Choices, add-ons and combos · `todo`
+## 3.37 — Choices, add-ons and combos · `in review`
 
 The old menu has required choices (thick, wide or udon noodles; tea egg or fried egg; spice level),
 removals, paid add-ons, combos for one and combos for two. None fits today's model.
@@ -1229,7 +1229,7 @@ removals, paid add-ons, combos for one and combos for two. None fits today's mod
 
 ---
 
-## 3.38 — Channel fees · `todo`
+## 3.38 — Channel fees · `in review`
 
 A channel stores only names. The old data has rates (Fantuan 30%, DoorDash 30%, Uber Eats 23%,
 direct pickup 2.6%) that have nowhere to go.
@@ -1392,3 +1392,10 @@ Work that should exist but isn't scheduled. Append here rather than implementing
   happens to, so the generic form shows them shuffled (来源 first, 中文名称 last), and the order can
   change after a sync. Found while adding eight quote fields in item 3.35. The list now puts
   names first, but a real fix needs a `position` column on `catalog_fields`.
+- The Pending page shows a change's references as raw ids and its type as a catalog key: a new
+  channel fee reads `channel_id: "ba53d2be-…"`, `channel_fee`, so whoever confirms it cannot see
+  which channel it is for. It should show names (`withRefNames` already resolves them for rows)
+  and catalog labels. Found while checking 3.38 in the browser; affects every entity type.
+- A date-only value in a date field other than `effective_at` (e.g. `quote.quoted_at`) is still
+  read as midnight UTC, which shows as the evening before in Boston. 3.38 fixed `effective_at`,
+  where it decides which orders a price or fee applies to; the rest needs a look at existing rows.

@@ -9,6 +9,7 @@ import { listEntityRows } from '../entities/service.js'
 import { GraphLayer, type GraphNode } from '../graph/service.js'
 import { normalizeName } from '../vector/text-match.js'
 import { idColumn, resolveTable, tenantIdColumn, toPatch, writeRegistry } from '../writer/registry.js'
+import { effectiveFromLocalDay } from './effective-date.js'
 import { isSerializedBuffer, Writer } from '../writer/service.js'
 import { MAX_SEARCH_LIMIT, type ToolOperation } from './generate.js'
 import { validatePatchAgainstCatalog } from './validate.js'
@@ -33,6 +34,9 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   orders_store_channel_platform_order_id_unique: 'This order was already imported for this store and channel.',
   recipe_lines_exactly_one_reference: 'A recipe line needs either an ingredient or a sub-recipe — never both, never neither.',
   recipe_lines_no_direct_self_reference: 'A recipe line cannot use its own recipe as its sub-recipe.',
+  channel_fees_place_and_time: 'This channel already has a fee starting at that moment.',
+  channel_fees_percent_range: 'commission_percent must be between 0 and 100 (30 for 30%).',
+  channel_fees_flat_not_negative: 'A flat fee cannot be negative.',
   recipe_lines_quantity_or_note: 'A recipe line without a quantity needs a quantity_note with the recipe\'s own words, e.g. "to taste".',
   recipe_lines_quantity_has_unit: 'A recipe line with a quantity needs its unit.',
   catalog_unit_conversions_factor_positive: 'A unit conversion factor must be greater than zero.',
@@ -355,7 +359,7 @@ async function proposeRow(
   const { resolveRefNames } = await import('./reference.js')
   const resolved = await resolveRefNames(ctx, entityType, rest)
   const writer = new Writer(ctx.db, ctx.tenantId, ctx.catalog)
-  const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, resolved), {
+  const patch = await attachProvenance(writer, entityType, coerceFieldTypes(entityType.fields, await effectiveFromLocalDay(ctx, resolved)), {
     rawFileId: signals.rawFileId,
     locator: signals.sourceLocation,
     enteredBy: signals.enteredBy,

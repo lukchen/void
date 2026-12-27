@@ -125,6 +125,12 @@ for what a person or the source says; those from ingredients are worked out (\`g
 还没有配方：照样建菜品，不填 \`recipe_id\`，不要编配方。买来直接卖的（罐装饮料）填 \`ingredient_id\`。
 \`stated_allergens\` 只记录人或原文明确说的；由原料推算的部分系统会算（\`get_dish_allergens\`）。
 
+## Channel fees / 渠道费用
+
+What a platform keeps goes in \`channel_fee\`: \`commission_percent\` "30" for 30%, \`flat_fee\` per
+order, and \`effective_at\`. A new rate is a new row; past rows cannot be changed.
+平台抽成记在 \`channel_fee\`：30% 填 "30"，每单固定费用填 \`flat_fee\`，并写生效日期。费率变了就新建一条，旧的不能改。
+
 ## Amounts the recipe does not give / 没写数量的原料
 
 "To taste", "half a piece", "TBD": never invent a number and never leave the line out. Create
