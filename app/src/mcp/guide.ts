@@ -69,6 +69,41 @@ with \`status: "pending"\` and tell the user what's waiting on them.
 owner 能）——做完一批工作后，用 \`status: "pending"\` 调一下 \`list_changes\`，把等待
 处理的内容告诉用户。
 
+## Unit conversions and yield loss / 单位换算与出成率（item 3.20）
+
+Every business already has the standard conversions (g/kg/lb/oz, ml/l/fl_oz/cup/qt/gal,
+each/dozen) — never recreate one of these; \`create_unit_conversion\` will reject a
+duplicate pair. Register a new \`unit_conversion\` only for something specific to one
+ingredient: a density ("1 ml of this sauce weighs 0.92 g") or a pack size ("1 case = 30
+lb"), always with that ingredient's \`ingredient_id\` set so it never leaks to another
+ingredient. If \`calculate_cost\`/a dish's cost tool fails with "no conversion path from
+X to Y for ingredient Z", that ingredient needs exactly that conversion — register it
+and retry, rather than guessing a workaround unit.
+
+每个商户创建时已经有标准换算（克/千克/磅/盎司，毫升/升/液量盎司/杯/夸脱/加仑，个/打）
+——不要重复创建，\`create_unit_conversion\` 会拒绝重复的换算对。只在某个换算只对某一种
+原料成立时才新建 \`unit_conversion\`：密度换算（"这种酱汁 1 毫升重 0.92 克"）或包装规格
+（"1 箱 = 30 磅"），并且一定要带上该原料的 \`ingredient_id\`，否则会误用到别的原料上。
+如果成本计算工具报错"no conversion path from X to Y for ingredient Z"，说明那个原料
+正好缺这一条换算——去注册它再重试，不要猜一个凑合的单位。
+
+Register a \`yield_ratio\` when prep loses weight (peeling, trimming, cooking down) —
+the ratio is usable weight out divided by raw weight in, e.g. \`0.9\` after peeling. If
+the user tells you two plain quantities ("10 lb bought, 8 lb usable"), divide them
+yourself (usable / raw, as an exact decimal string — never a float) rather than asking
+them to compute the ratio. An ingredient with no registered ratio is assumed to have no
+loss (ratio 1) — register one explicitly rather than leaving real trim loss unmodeled.
+Creating either a conversion or a ratio for the first time is auto-approved; changing
+an existing one always needs the owner's confirmation (rule 8) — tell the user that
+when you propose a change to one that already exists.
+
+当处理会损耗重量时（去皮、修整、收汁）才注册 \`yield_ratio\`——这个比例是处理后的可用
+重量除以买入的原料重量，比如去皮后是 \`0.9\`。如果用户直接告诉你两个称重数字（"买了 10
+磅，能用 8 磅"），自己算出比例（可用 / 原料，写成精确的十进制字符串，绝不用浮点数），
+不要让用户自己去算。没有登记出成率的原料默认视为没有损耗（比例为 1）——如果实际有损耗，
+应该显式登记，而不是放着不管。第一次创建换算或出成率都会自动通过；修改已有的一条则
+始终需要 owner 确认（规则 8）——提出修改已有记录时要告诉用户这一点。
+
 ## Retrying safely / 安全重试
 
 If a call times out or the connection drops, it's safe to retry it with the exact same

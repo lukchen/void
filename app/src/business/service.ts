@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { hashPassword } from '../auth/password.js'
+import { registerStandardUnitConversions } from '../blocks/unit-conversion.js'
 import { registerStoreEntityType } from '../catalog/business-entities.js'
 import { registerCoreEntityTypes } from '../catalog/core-entities.js'
 import { registerFeatureEntityType } from '../catalog/feature-entities.js'
@@ -9,6 +10,7 @@ import { registerOutputEntityType } from '../catalog/output-entities.js'
 import { registerProvenanceEntityTypes } from '../catalog/provenance-entities.js'
 import { Catalog } from '../catalog/service.js'
 import { registerTriggerEntityType } from '../catalog/trigger-entities.js'
+import { registerUnitConversionEntityTypes } from '../catalog/unit-conversion-entities.js'
 import { registerEntityAliasEntityType } from '../catalog/vector-entities.js'
 import { registerViewEntityType } from '../catalog/view-entities.js'
 import { businesses, memberships, stores, users } from '../db/business-schema.js'
@@ -34,6 +36,7 @@ async function registerAllEntityTypes(catalog: Catalog): Promise<void> {
   await registerTriggerEntityType(catalog)
   await registerOutputEntityType(catalog)
   await registerEntityAliasEntityType(catalog)
+  await registerUnitConversionEntityTypes(catalog)
 }
 
 interface NewBusinessAndStore {
@@ -79,6 +82,9 @@ export async function createBusinessWithFirstStore(
 
   const catalog = new Catalog(tx as unknown as Database, business.id)
   await registerAllEntityTypes(catalog)
+  // Item 3.20: every business gets the standard unit conversions so a
+  // recipe can cost out with no setup — see src/blocks/unit-conversion.ts.
+  await registerStandardUnitConversions(tx as unknown as Database, business.id)
 
   return { businessId: business.id, storeId: store.id }
 }

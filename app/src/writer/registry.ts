@@ -1,6 +1,6 @@
 import { getTableColumns } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
-import { channels, dishPrices, dishes, entityAliases, expenses, features, ingredients, orderLines, orders, outputs, provenance, quotes, rawFiles, recipeLines, recipes, stores, suppliers, triggers, views } from '../db/schema.js'
+import { catalogUnitConversions, catalogYieldRatios, channels, dishPrices, dishes, entityAliases, expenses, features, ingredients, orderLines, orders, outputs, provenance, quotes, rawFiles, recipeLines, recipes, stores, suppliers, triggers, views } from '../db/schema.js'
 
 // Every core table a writer may target, keyed by its catalog entity type.
 // This is the kernel-level "which physical table does this entity type
@@ -57,6 +57,12 @@ export const writeRegistry: Record<string, PgTable> = {
   raw_file: rawFiles,
   provenance: provenance,
   store: stores,
+  // Item 3.20: the unit-conversion/yield-loss domain blocks' own tables
+  // (src/blocks/unit-conversion.ts, src/blocks/yield-loss.ts), fronted by
+  // the same generic Writer path as any other entity type — see
+  // src/catalog/unit-conversion-entities.ts.
+  unit_conversion: catalogUnitConversions,
+  yield_ratio: catalogYieldRatios,
 }
 
 export class UnknownEntityTypeError extends Error {

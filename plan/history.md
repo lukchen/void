@@ -16,6 +16,49 @@
 
 ---
 
+## 2026-12-26 — 3.20：单位换算与出成率，人和 AI 都能用
+
+**改了什么**：`registerUnitConversion`/`registerYieldRatio`（2.1/2.3 留下的积木）之前只有测试在
+调，没有任何真实商户真的拥有过一条换算或出成率记录。`src/blocks/unit-conversion.ts` 新增
+`STANDARD_UNIT_CONVERSIONS`（克/千克/磅/盎司；毫升/升/液量盎司/杯/夸脱/加仑；个/打，9 条，
+都是精确十进制字符串，rule 1）和 `registerStandardUnitConversions`，在
+`createBusinessWithFirstStore` 里和其它目录默认值同一个事务里调用一次——新建商户自动拥有，不用
+额外步骤。已存在的商户由新迁移 `0025`（对 `catalog_unit_conversions`/`catalog_entity_types`/
+`catalog_fields` 都用 `ON CONFLICT DO NOTHING`/`WHERE NOT EXISTS`，可以在已经手动加过部分数据
+的库上重复安全执行）原样补齐。新增 `src/catalog/unit-conversion-entities.ts`，把
+`unit_conversion`/`yield_ratio` 注册成普通目录实体类型（rule 3/rule 10——不是新写一套专门的
+工具代码，而是复用已有的通用 create/update/search 生成机制），`factor`/`ratio`
+字段单独标 `riskTier: 'confirm'`，于是创建新换算或出成率自动通过，改一条已有的则总要人工确认
+（rule 8，和「改价格要确认」同一个道理：悄悄漂移的成本输入和悄悄漂移的价格一样危险）。
+`src/writer/registry.ts` 加上这两个实体类型到物理表的映射，二者就能走生成的
+`create_unit_conversion`/`update_unit_conversion`/`create_yield_ratio`/`update_yield_ratio`
+工具了。
+
+`src/blocks/yield-loss.ts` 新增纯函数 `ratioFromQuantities(rawQuantity, usableQuantity)`——
+backlog 要求「按大白话问出成率：『买 10 磅、能用 8 磅』，并显示算出来的比例」，这个函数就是
+那个除法（可用 / 原料，精确除法，不经过浮点数），原料页面的出成率表单和 AI 指南里都复用同一个
+算法，保证两边算出来的数永远一致。原料页面（`IngredientDetail.tsx`）新增两个区块：「单位换算
+（本原料专用）」——列出已注册的换算、一个新增表单（源单位/目标单位/系数）；「出成率」——显示
+当前比例（没有就显示「视为 100% 无损耗」），表单按「买入量/可用量/单位」三个输入框实时算出
+比例再提交，而不是让人自己拿计算器除。`DishDetail.tsx` 的成本错误提示（2.4/3.14 留下的）原来
+只把缺报价的原料 id 显示成文字，现在解析出原料 id 后渲染成一个按钮，点一下直接跳转到那个原料
+的页面——backlog 原文「成本算不出来时，准确说明缺什么、并链接到补充的地方」，之前只做到了
+「说明缺什么」，这次补上「链接到补充的地方」。`src/mcp/guide.ts` 新增一节，讲清楚什么时候该加
+换算（只对某个原料成立的密度/包装规格，带上 `ingredient_id`，否则会漏到别的原料）、什么时候
+该加出成率（会掉重量的处理步骤），以及创建自动过、改已有的要走人工确认这条规则。
+
+**为什么**：backlog 验收案例写得很具体——「80 g 用 $3.00/lb 报价的原料，不用任何手动设置就能
+算出手算的那个数」「出成率 80% 会把成本相应抬高」「按箱报价的原料会显示缺什么，补上箱规格后（
+人工或 AI 都行）就能算了」——这三条背后其实是同一个缺口：2.1/2.3 两个积木写好了却没有任何
+默认数据、任何界面、任何 AI 指引让人真的用上它们，有木有数据库表不等于有产品功能。
+
+**推翻 / 取代**：无——`convertUnit`/`scaleToYield`/`applyYieldLoss` 的算法本身一行没改，这次
+只是把它们接上默认数据、Writer、界面和 AI 指南。
+
+**影响**：`plan/backlog.md` 3.20 → `in review`；3.21（把照片和文件交给 AI）接下来要做。
+
+---
+
 ## 2026-12-26 — 3.19：本机接入 AI 免令牌
 
 **改了什么**：`src/mcp/stdio.ts` 的 token 判定抽成 `src/mcp/session.ts` 的
