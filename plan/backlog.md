@@ -1260,6 +1260,24 @@ quote says which ingredient and supplier it is.
 
 ---
 
+## 3.40 — Change many rows in one call · `todo`
+
+Found 2026-12-27 while preparing the second batch of real data. Creating many rows is one call;
+changing them is one call per row. Giving the 80 existing ingredients a category, or the 108
+existing quotes their brand and pack size, would take 188 calls.
+
+- `batch_update`: rows identified by id or exact name, each with only the fields to change, and
+  each through the Writer exactly like a single `update_<entity_type>`: same risk tier, conflict
+  check, provenance and undo. A bad row is reported and the others still go through
+- Quotes have no name: accept ingredient + supplier (+ price when one supplier has several); more
+  than one match is an error listing them
+- The Import page shows these runs too, so updates from a source are as traceable as creates
+
+**Acceptance:** 80 ingredients get a category in one call by name. A batch that also changes one
+allergen leaves only that row pending. Undoing one row leaves the others as they are.
+
+---
+
 ## Stage 3 acceptance — done by the user with their own AI, not a task for Claude Code
 
 > Replaces item 3.5 (removed 2026-12-25 at the user's request). There is deliberately no
