@@ -60,7 +60,7 @@ import {
 } from './import/service.js'
 import { getDataSummary, getNeededAttention, getSystemStatus } from './overview/service.js'
 import { Provenance } from './provenance/service.js'
-import { coerceFieldTypes, executeTool, omitBinaryFields, ToolError } from './tools/execute.js'
+import { coerceFieldTypes, executeTool, isPostgresError, omitBinaryFields, ToolError, toToolError } from './tools/execute.js'
 import { generateToolDefinitions } from './tools/generate.js'
 import { executeBatchCreate } from './tools/batch.js'
 import { FIXED_TOOL_DEFINITIONS } from './tools/fixed.js'
@@ -456,6 +456,9 @@ app.get('/settings/local-ai/status', async (c) => {
 function handleWriterError(c: Context, error: unknown) {
   if (error instanceof WriterConflictError) return c.json({ error: error.message }, 409)
   if (error instanceof WriterError) return c.json({ error: error.message }, 400)
+  // Item 3.28: the row itself can be what's wrong (it points at something
+  // since removed, say) — that's the reviewer's to read, not a 500.
+  if (isPostgresError(error)) return c.json({ error: toToolError(error).message }, 400)
   throw error
 }
 
@@ -545,8 +548,9 @@ app.post('/change-records/bulk-approve', async (c) => {
       const record = await writer.approve(id, actor.userId)
       results.push({ id, status: 'ok', record })
     } catch (error) {
-      if (!(error instanceof WriterError)) throw error
-      results.push({ id, status: 'error', error: error.message })
+      // Item 3.28: whatever went wrong belongs to this one record — the
+      // others in the request are still decided.
+      results.push({ id, status: 'error', error: toToolError(error).message })
     }
   }
   return c.json({ results })
@@ -570,8 +574,9 @@ app.post('/change-records/bulk-reject', async (c) => {
       const record = await writer.reject(id, actor.userId)
       results.push({ id, status: 'ok', record })
     } catch (error) {
-      if (!(error instanceof WriterError)) throw error
-      results.push({ id, status: 'error', error: error.message })
+      // Item 3.28: whatever went wrong belongs to this one record — the
+      // others in the request are still decided.
+      results.push({ id, status: 'error', error: toToolError(error).message })
     }
   }
   return c.json({ results })

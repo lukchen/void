@@ -1076,7 +1076,7 @@ there, merely invisible.
 
 ---
 
-## 3.28 — Approving a pending change that contains a date fails · `todo`
+## 3.28 — Approving a pending change that contains a date fails · `in review`
 
 Bug, blocks the owner now. Approving any pending create or update with a date field returns
 500: `value.toISOString is not a function`. `change_records.patch` is JSON, so the date comes
