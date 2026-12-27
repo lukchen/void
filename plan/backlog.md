@@ -898,7 +898,7 @@ set to a non-loopback address, connecting without a token fails.
 
 ---
 
-## 3.20 — Unit conversions and yield loss: usable by people and AI · `in review`
+## 3.20 — Unit conversions and yield loss: usable by people and AI · `done`
 
 `registerUnitConversion` and `registerYieldRatio` are called by nothing but tests, so no real
 business can have either. Confirmed 2026-12-26: a recipe in g with a quote in lb returns "no
