@@ -173,7 +173,8 @@ export function DishDetail({ entityType, id }: { entityType: EntityTypeDef; id: 
         {costQuery.data && (
           <>
             <p>
-              {t('data.dish.costTotal')}: {costQuery.data.totalCost}
+              {t('data.dish.costTotal')}: {costQuery.data.totalCost} ({t('data.dish.costPortion')} {costQuery.data.portion.quantity}{' '}
+              {costQuery.data.portion.unit})
             </p>
             <table className="settings-table">
               <thead>

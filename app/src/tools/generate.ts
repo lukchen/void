@@ -49,7 +49,8 @@ function jsonSchemaType(field: FieldRecord): { type: string; format?: string; it
 
 function fieldDescription(field: FieldRecord): string {
   const label = `${field.name.en} / ${field.name.zh}`
-  return field.type === 'ref' ? `${label} (id of a "${field.refEntityTypeKey}")` : label
+  const described = field.description.en ? `${label} — ${field.description.en}` : label
+  return field.type === 'ref' ? `${described} (id of a "${field.refEntityTypeKey}")` : described
 }
 
 // Item 3.4: every create/update tool accepts these two optional, always-

@@ -105,6 +105,7 @@ export function EntityForm({
         <label key={field.key}>
           {localized(field.name, locale)}
           {field.required && <span className="data-field-required"> *</span>}
+          {localized(field.description, locale) && <small className="data-field-help">{localized(field.description, locale)}</small>}
           {field.type === 'boolean' ? (
             <input type="checkbox" checked={Boolean(draft[field.key])} onChange={(e) => setField(field.key, e.target.checked)} />
           ) : field.type === 'date' ? (

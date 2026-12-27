@@ -250,6 +250,23 @@ export async function registerCoreEntityTypes(catalog: Catalog): Promise<void> {
   })
   await catalog.addField({
     entityTypeKey: 'dish',
+    key: 'recipe_quantity',
+    type: 'number',
+    name: { zh: '每份用量', en: 'recipe amount per sale' },
+    description: {
+      zh: '卖出一份用掉多少配方产出，默认 1（单位同配方产出单位）。例：一锅 15 个的茶叶蛋按个卖，填 1',
+      en: 'How much of the recipe one sale uses. Default 1, in the recipe\'s own yield unit — e.g. 1 for tea eggs sold singly from a pot of 15',
+    },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish',
+    key: 'recipe_unit',
+    type: 'string',
+    name: { zh: '每份用量单位', en: 'recipe amount unit' },
+    description: { zh: '留空即为配方的产出单位', en: 'Leave empty for the recipe\'s own yield unit' },
+  })
+  await catalog.addField({
+    entityTypeKey: 'dish',
     key: 'price',
     type: 'number',
     riskTier: 'confirm',

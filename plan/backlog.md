@@ -1076,7 +1076,7 @@ there, merely invisible.
 
 ---
 
-## 3.28 — Approving a pending change that contains a date fails · `in review`
+## 3.28 — Approving a pending change that contains a date fails · `done`
 
 Bug, blocks the owner now. Approving any pending create or update with a date field returns
 500: `value.toISOString is not a function`. `change_records.patch` is JSON, so the date comes
@@ -1094,7 +1094,7 @@ the UI and take effect. Undoing a change to a dated field restores the original 
 
 ---
 
-## 3.29 — A dish made from a batch recipe costs one portion, not the batch · `todo`
+## 3.29 — A dish made from a batch recipe costs one portion, not the batch · `in review`
 
 Bug. `GET /dishes/:id/cost` defaults to the recipe's whole yield. 茶叶蛋 (a pot of 15) shows
 $1.64 instead of about $0.11, on every page that shows dish cost.

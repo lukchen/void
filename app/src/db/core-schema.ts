@@ -151,6 +151,11 @@ export const dishes = pgTable(
     nameZh: text('name_zh'),
     nameEn: text('name_en'),
     recipeId: uuid('recipe_id').notNull(),
+    // Item 3.29: how much of the recipe one sale uses — a pot of 15 tea
+    // eggs sold one at a time is 1, not 15. A null unit means the recipe's
+    // own yield unit. Read only through blocks/dish-cost.ts.
+    recipeQuantity: numeric('recipe_quantity').notNull().default('1'),
+    recipeUnit: text('recipe_unit'),
     // Menu price — what a customer pays. Distinct from cost (what the
     // ingredients cost), which is deliberately still not a stored column
     // (rule 6, computed in Stage 4). Added for item 1.5, whose acceptance
@@ -166,6 +171,7 @@ export const dishes = pgTable(
       foreignColumns: [recipes.id],
       name: 'dishes_recipe_id_fkey',
     }),
+    check('dishes_recipe_quantity_positive', sql`${table.recipeQuantity} > 0`),
   ],
 )
 
