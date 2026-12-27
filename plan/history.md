@@ -17,6 +17,33 @@
 
 ---
 
+## 2026-12-27 — 3.24：数据页默认只显示常用类型，其余收进"高级"
+
+**改了什么**：`DataPage.tsx` 的 `EntityTypePicker` 原来把 `catalog.listEntityTypes()` 返回的
+全部类型平铺成一个按钮列表——目前共 24 种，里面混着积木引擎自己的定义
+（`feature`/`view`/`trigger`/`output`/`entity_alias`/`unit_conversion`/`yield_ratio`）、系统
+记账用的 `raw_file`/`provenance`，以及本该通过父记录查看、不该单独平铺浏览的子行
+（`recipe_line`/`dish_price`/`order_line`）——老板想找 `ingredient`/`dish` 得先扫过这一堆。
+
+新增 `ADVANCED_ENTITY_TYPES`，一张"已知内部/工程类型"的黑名单（上面这 12 个），不在这张名单
+里的一律进"常用"列表直接显示；"高级"区默认收起，点一下"显示高级类型"才展开。刻意用黑名单
+而不是白名单——以后任何新注册的实体类型（不管是下一阶段加的，还是用户自己的 AI 通过 graph
+层临时建的）默认进"常用"可见列表，不需要为了让它显示而改前端代码；只有明确属于"系统/工程"
+这一类的才需要加进黑名单。
+
+隐藏不等于不可达：`OverviewPage.tsx` 的"需要处理"区块点进 `order_line` 这类被收进高级区的类型
+时，走的是直接设置 URL 的 `type` 参数跳转，`DataPage` 一见 `type` 已经有效就跳过选择器直接显示
+对应表格——这条路径本来就不经过选择器，这次改动不影响它。
+
+**为什么**：开始 Stage 3 验收前用户点名要改的三处之一——"数据页只留老板常用的类型，其他收进
+'高级'"。
+
+**推翻 / 取代**：无。
+
+**影响**：`plan/backlog.md` 3.24 → `in review`（合并后补上提交哈希）。
+
+---
+
 ## 2026-12-26 — 3.22：AI 和人都能看懂的错误
 
 **改了什么**：之前任何写入工具（`create_<entity>`/`update_<entity>`/`batch_create`）都不检查

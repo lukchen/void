@@ -972,7 +972,7 @@ step has data, the dashboard replaces it.
 
 ---
 
-## 3.24 — Data page: common types by default, the rest under "Advanced" · `in progress`
+## 3.24 — Data page: common types by default, the rest under "Advanced" · `in review`
 
 The data page's type picker lists every registered entity type flatly — including catalog
 plumbing (`feature`, `view`, `trigger`, `output`, `entity_alias`, `unit_conversion`,
