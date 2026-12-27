@@ -1,3 +1,4 @@
+import { useAuth } from '../auth/AuthContext.js'
 import { useBusinessStore } from '../business/BusinessStoreContext.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import { BusinessSection } from './settings/BusinessSection.js'
@@ -13,6 +14,12 @@ import { StoresSection } from './settings/StoresSection.js'
 export function SettingsPage() {
   const { t } = useLocale()
   const { role } = useBusinessStore()
+  // Item 3.25: local mode (3.18/3.19) resolves every request to the one
+  // local owner regardless of session — there's no real access control
+  // to configure, so a Members section that invites people by
+  // email/password implies a login system that was deliberately
+  // removed. Hidden, not disabled: it would do nothing here anyway.
+  const { localMode } = useAuth()
 
   if (role !== 'owner') {
     return (
@@ -28,7 +35,7 @@ export function SettingsPage() {
       <h1>{t('nav.settings')}</h1>
       <BusinessSection />
       <StoresSection />
-      <MembersSection />
+      {!localMode && <MembersSection />}
       <ConnectAiSection />
     </section>
   )
