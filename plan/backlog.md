@@ -1410,6 +1410,30 @@ one step, gone from every list, and back after one undo.
 
 ---
 
+## 3.49 — Platform offers and what is really received · `todo`
+
+Do after 3.48, before the owner has her AI enter the offers. Asked for by the owner 2026-12-28: some
+menu prices are set higher on purpose because the platform runs an offer on them, so a price alone
+does not say what a sale brings in. Void has nowhere to record an offer.
+
+- Offer: channel, optional store, name, dates (open-ended allowed), and what it applies to: whole
+  order, dishes, or a category
+- Kinds seen on NoodleFan's platforms: money off above an amount ("满 25 减 10"), money or percent off
+  a dish, a fixed special price for new or returning customers with a daily limit, group-buy price
+- Who pays for it, the restaurant or the platform, as a share; unknown stays unknown, never 0
+- Whether commission is charged on the price before or after the offer, or not at all
+- Offers change what is earned, so creating or changing one is confirm-tier. Past orders keep the
+  offers they had (rule 6)
+- A price that departs from the pattern on a channel with an offer is not flagged as odd; the
+  offer is named instead
+- Write a short proposal with three worked examples and stop for the owner's approval, as in 3.37.
+  Margin after offers and commission stays in Stage 4
+
+**Acceptance:** agreed in the proposal, using one whole-order offer, one dish offer and one the
+platform pays part of.
+
+---
+
 ## 3.44 — Find things the way an owner looks for them · `todo`
 
 Depends on 3.41. "Data" opens on 17 type names (选项组, 渠道费用, 报价…), which is our schema.
