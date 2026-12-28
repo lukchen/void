@@ -1278,7 +1278,7 @@ allergen leaves only that row pending. Undoing one row leaves the others as they
 
 ---
 
-## 3.41 — Owner screens: agree on the layout first · `in review`
+## 3.41 — Owner screens: agree on the layout first · `done`
 
 Found 2026-12-27, the first time the owner opened Void with real data in it. She could not tell what
 "待处理" meant, or whether the page was meant for her or for developers. It is for her. The
