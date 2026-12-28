@@ -3,6 +3,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Decimal } from 'decimal.js'
 import { z } from 'zod'
 import { catalogYieldRatios, recipes } from '../db/schema.js'
+import type { CostCache } from './cost-cache.js'
 import { type ExpandedLine, expandRecipe, type OnMissing, type RecipeLine } from './recipe-expansion.js'
 import { convertUnit, decimalString, loadConversionEdges } from './unit-conversion.js'
 
@@ -88,8 +89,8 @@ export function rawQuantityFor(usableQuantity: string, ratio: string): string {
 // Ingredients with no registered ratio pass through unchanged (ratio 1 —
 // no loss modeled), but one that *is* registered is always applied, never
 // silently skipped in favor of assuming 1:1.
-export async function applyYieldLoss(db: Database, tenantId: string, lines: ExpandedLine[]): Promise<ExpandedLine[]> {
-  const ratios = await loadYieldRatios(db, tenantId)
+export async function applyYieldLoss(db: Database, tenantId: string, lines: ExpandedLine[], cache?: CostCache): Promise<ExpandedLine[]> {
+  const ratios = cache ? await cache.yieldRatios() : await loadYieldRatios(db, tenantId)
   return lines.map((line) => ({
     ...line,
     quantity: rawQuantityFor(line.quantity, ratios.get(line.ingredientId) ?? '1'),
@@ -111,18 +112,22 @@ export async function scaleToYield(
   targetUnit: string,
   onMissing?: OnMissing,
   ownLines?: RecipeLine[],
+  cache?: CostCache,
 ): Promise<ExpandedLine[]> {
-  const [recipe] = await db
-    .select({ yieldQty: recipes.yieldQty, yieldUnit: recipes.yieldUnit })
-    .from(recipes)
-    .where(and(eq(recipes.tenantId, tenantId), eq(recipes.id, recipeId)))
-    .limit(1)
+  const recipe = cache
+    ? await cache.recipe(recipeId)
+    : await db
+        .select({ yieldQty: recipes.yieldQty, yieldUnit: recipes.yieldUnit })
+        .from(recipes)
+        .where(and(eq(recipes.tenantId, tenantId), eq(recipes.id, recipeId)))
+        .limit(1)
+        .then(([row]) => row)
   if (!recipe) throw new YieldLossError(`recipe ${recipeId} not found`)
 
-  const edges = await loadConversionEdges(db, tenantId)
+  const edges = cache ? await cache.conversionEdges() : await loadConversionEdges(db, tenantId)
   const targetInYieldUnit = new Decimal(convertUnit(targetQuantity, targetUnit, recipe.yieldUnit, edges))
 
-  const asDeclared = await expandRecipe(db, tenantId, recipeId, onMissing, ownLines)
+  const asDeclared = await expandRecipe(db, tenantId, recipeId, onMissing, ownLines, cache)
   // Multiply before dividing, line by line, rather than precomputing one
   // `target / yieldQty` scale factor and multiplying every line by that.
   // `target / yieldQty` is often a repeating decimal (e.g. 1000/6500) that

@@ -3,6 +3,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Decimal } from 'decimal.js'
 import { ingredients, recipeLines, recipes } from '../db/schema.js'
 import { labelOf } from '../entities/names.js'
+import type { CostCache } from './cost-cache.js'
 import { describeMissing, type MissingCostInput } from './missing.js'
 import { convertUnit, loadConversionEdges, UnitConversionError } from './unit-conversion.js'
 
@@ -25,19 +26,25 @@ export type OnMissing = (missing: MissingCostInput) => void
 
 const nameOf = (row: { nameZh: string | null; nameEn: string | null }) => labelOf({ name_zh: row.nameZh ?? '', name_en: row.nameEn ?? '' })
 
-async function loadRecipe(db: Database, tenantId: string, recipeId: string) {
-  const [row] = await db
-    .select({ id: recipes.id, nameZh: recipes.nameZh, nameEn: recipes.nameEn, yieldQty: recipes.yieldQty, yieldUnit: recipes.yieldUnit })
-    .from(recipes)
-    .where(and(eq(recipes.tenantId, tenantId), eq(recipes.id, recipeId)))
-    .limit(1)
+async function loadRecipe(db: Database, tenantId: string, recipeId: string, cache?: CostCache) {
+  const row = cache
+    ? await cache.recipe(recipeId)
+    : await db
+        .select({ id: recipes.id, nameZh: recipes.nameZh, nameEn: recipes.nameEn, yieldQty: recipes.yieldQty, yieldUnit: recipes.yieldUnit })
+        .from(recipes)
+        .where(and(eq(recipes.tenantId, tenantId), eq(recipes.id, recipeId)))
+        .limit(1)
+        .then(([r]) => r)
   if (!row) throw new RecipeExpansionError(`recipe ${recipeId} not found`)
   return row
 }
 
 export type RecipeLine = Pick<typeof recipeLines.$inferSelect, 'ingredientId' | 'subRecipeId' | 'quantity' | 'unit' | 'quantityNote'>
 
-export async function loadRecipeLines(db: Database, tenantId: string, recipeId: string): Promise<RecipeLine[]> {
+// `cache` (item 3.50) shares one read of a sub-recipe's lines across every
+// dish in a request that uses it, instead of one query per dish.
+export async function loadRecipeLines(db: Database, tenantId: string, recipeId: string, cache?: CostCache): Promise<RecipeLine[]> {
+  if (cache) return cache.recipeLines(recipeId)
   return db
     .select({
       ingredientId: recipeLines.ingredientId,
@@ -50,12 +57,15 @@ export async function loadRecipeLines(db: Database, tenantId: string, recipeId: 
     .where(and(eq(recipeLines.tenantId, tenantId), eq(recipeLines.recipeId, recipeId)))
 }
 
-async function loadIngredient(db: Database, tenantId: string, ingredientId: string) {
-  const [row] = await db
-    .select({ baseUnit: ingredients.baseUnit, nameZh: ingredients.nameZh, nameEn: ingredients.nameEn })
-    .from(ingredients)
-    .where(and(eq(ingredients.tenantId, tenantId), eq(ingredients.id, ingredientId)))
-    .limit(1)
+async function loadIngredient(db: Database, tenantId: string, ingredientId: string, cache?: CostCache) {
+  const row = cache
+    ? await cache.ingredient(ingredientId)
+    : await db
+        .select({ baseUnit: ingredients.baseUnit, nameZh: ingredients.nameZh, nameEn: ingredients.nameEn })
+        .from(ingredients)
+        .where(and(eq(ingredients.tenantId, tenantId), eq(ingredients.id, ingredientId)))
+        .limit(1)
+        .then(([r]) => r)
   if (!row) throw new RecipeExpansionError(`ingredient ${ingredientId} not found`)
   return row
 }
@@ -81,8 +91,8 @@ async function loadIngredient(db: Database, tenantId: string, ingredientId: stri
 //
 // `ownLines` stands in for the recipe's own lines (not its sub-recipes'),
 // for a dish ordered with something swapped or left out (item 3.37).
-export async function expandRecipe(db: Database, tenantId: string, recipeId: string, onMissing?: OnMissing, ownLines?: RecipeLine[]): Promise<ExpandedLine[]> {
-  const edges = await loadConversionEdges(db, tenantId)
+export async function expandRecipe(db: Database, tenantId: string, recipeId: string, onMissing?: OnMissing, ownLines?: RecipeLine[], cache?: CostCache): Promise<ExpandedLine[]> {
+  const edges = cache ? await cache.conversionEdges() : await loadConversionEdges(db, tenantId)
   const totals = new Map<string, { quantity: Decimal; unit: string }>()
 
   type About = Pick<MissingCostInput, 'entityTypeKey' | 'id' | 'name'>
@@ -112,11 +122,11 @@ export async function expandRecipe(db: Database, tenantId: string, recipeId: str
     const nextAncestry = new Set(ancestry)
     nextAncestry.add(currentRecipeId)
 
-    const lines = ancestry.size === 0 && ownLines ? ownLines : await loadRecipeLines(db, tenantId, currentRecipeId)
+    const lines = ancestry.size === 0 && ownLines ? ownLines : await loadRecipeLines(db, tenantId, currentRecipeId, cache)
     for (const line of lines) {
       if (line.ingredientId) {
         const existing = totals.get(line.ingredientId)
-        const ingredient = await loadIngredient(db, tenantId, line.ingredientId)
+        const ingredient = await loadIngredient(db, tenantId, line.ingredientId, cache)
         const about: About = { entityTypeKey: 'ingredient', id: line.ingredientId, name: nameOf(ingredient) || line.ingredientId }
         if (line.quantity === null || line.unit === null) {
           reportNoAmount(about, line.quantityNote)
@@ -126,7 +136,7 @@ export async function expandRecipe(db: Database, tenantId: string, recipeId: str
         if (normalized === null) continue
         totals.set(line.ingredientId, { quantity: (existing?.quantity ?? new Decimal(0)).plus(normalized), unit: ingredient.baseUnit })
       } else if (line.subRecipeId) {
-        const subRecipe = await loadRecipe(db, tenantId, line.subRecipeId)
+        const subRecipe = await loadRecipe(db, tenantId, line.subRecipeId, cache)
         const about: About = { entityTypeKey: 'recipe', id: line.subRecipeId, name: nameOf(subRecipe) || line.subRecipeId }
         if (line.quantity === null || line.unit === null) {
           reportNoAmount(about, line.quantityNote)

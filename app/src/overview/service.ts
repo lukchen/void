@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { MissingCostInput } from '../blocks/missing.js'
+import { CostCache } from '../blocks/cost-cache.js'
 import { calculateDishCost } from '../blocks/dish-cost.js'
 import { changeRecords, dishes, ingredients, orderLines, orders, rawFiles, recipes, suppliers } from '../db/schema.js'
 import { isEventListenerConnected } from '../events/listener.js'
@@ -99,10 +100,16 @@ export async function getNeededAttention(db: Database, tenantId: string, storeId
   // Item 3.43 (checked 2026-12-28): costing 49 dishes one at a time took
   // 3-13 s — almost entirely round trips to Postgres, which overlap fine,
   // so dishes are costed several at once rather than one after another.
+  // Item 3.50: that overlap didn't cut how many queries each dish made —
+  // measured at 2599 for 43 dishes, 354 of them distinct. One `CostCache`
+  // shared across every dish in this one call means the unit-conversion
+  // table, yield ratios and a sub-recipe or ingredient several dishes have
+  // in common are each read once, not once per dish.
   const pendingQuoteIngredientIds = await ingredientIdsWithPendingQuote(db, tenantId)
+  const cache = new CostCache(db, tenantId)
   const results = await mapWithConcurrency(dishRows, 8, async (dish) => {
     try {
-      const { complete, missing, costSoFar, totalCost } = await calculateDishCost(db, tenantId, dish.id)
+      const { complete, missing, costSoFar, totalCost } = await calculateDishCost(db, tenantId, dish.id, {}, cache)
       return { dish, row: { ...dish, complete, totalCost, costSoFar, missing } }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

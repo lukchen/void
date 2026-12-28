@@ -2,7 +2,8 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Decimal } from 'decimal.js'
 import { ingredients, quotes, recipes } from '../db/schema.js'
-import { loadEntityNames } from '../entities/names.js'
+import { labelOf, loadEntityNames } from '../entities/names.js'
+import type { CostCache } from './cost-cache.js'
 import { describeAllMissing, type MissingCostInput } from './missing.js'
 import type { DishPart } from './dish-choices.js'
 import type { ExpandedLine, OnMissing, RecipeLine } from './recipe-expansion.js'
@@ -66,7 +67,7 @@ export async function findPreferredQuote(db: Database, tenantId: string, ingredi
   return row
 }
 
-interface CurrentPrice {
+export interface CurrentPrice {
   // Null when the price is not from a quote: the ingredient costs nothing.
   id: string | null
   unit: string
@@ -74,7 +75,7 @@ interface CurrentPrice {
 }
 
 // ingredient id -> its base unit, for those marked as costing nothing.
-async function loadFreeIngredients(db: Database, tenantId: string): Promise<Map<string, string>> {
+export async function loadFreeIngredients(db: Database, tenantId: string): Promise<Map<string, string>> {
   const rows = await db
     .select({ id: ingredients.id, baseUnit: ingredients.baseUnit })
     .from(ingredients)
@@ -83,10 +84,13 @@ async function loadFreeIngredients(db: Database, tenantId: string): Promise<Map<
 }
 
 // The one rule for what an ingredient costs now (rule 5): nothing, if it
-// is marked so — whatever quotes it has — else its preferred quote.
-async function findCurrentPrice(db: Database, tenantId: string, ingredientId: string, free: Map<string, string>): Promise<CurrentPrice | undefined> {
+// is marked so — whatever quotes it has — else its preferred quote. `cache`
+// (item 3.50), when given, shares one lookup of the same ingredient's
+// quote across every dish a request costs, instead of one query each.
+async function findCurrentPrice(db: Database, tenantId: string, ingredientId: string, free: Map<string, string>, cache?: CostCache): Promise<CurrentPrice | undefined> {
   const freeUnit = free.get(ingredientId)
-  return freeUnit === undefined ? findPreferredQuote(db, tenantId, ingredientId) : { id: null, unit: freeUnit, pricePerUnit: '0' }
+  if (freeUnit !== undefined) return { id: null, unit: freeUnit, pricePerUnit: '0' }
+  return cache ? cache.preferredQuote(ingredientId) : findPreferredQuote(db, tenantId, ingredientId)
 }
 
 export async function loadPreferredQuote(db: Database, tenantId: string, ingredientId: string): Promise<CurrentPrice> {
@@ -124,63 +128,95 @@ export async function calculateCost(
   recipeId: string,
   targetQuantity: string,
   targetUnit: string,
+  cache?: CostCache,
 ): Promise<CostResult> {
-  return costOf(db, tenantId, (report) => scaleToYield(db, tenantId, recipeId, targetQuantity, targetUnit, report))
+  return costOf(db, tenantId, (report) => scaleToYield(db, tenantId, recipeId, targetQuantity, targetUnit, report, undefined, cache), cache)
 }
 
 // The same for everything one sale of a dish is made of (items 3.36, 3.37).
-// `alreadyMissing` is what was found missing while working that out.
-export async function calculatePartsCost(db: Database, tenantId: string, parts: DishPart[], alreadyMissing: MissingCostInput[] = []): Promise<CostResult> {
-  return costOf(db, tenantId, async (report) => {
-    alreadyMissing.forEach(report)
-    const lines = new Map<string, ExpandedLine>()
-    for (const part of parts) {
-      if (part.quantity === null || part.unit === null) continue
-      const expanded = part.recipeId
-        ? await recipePart(db, tenantId, part.recipeId, part.quantity, part.unit, report, part.lines)
-        : [{ ingredientId: part.ingredientId!, quantity: part.quantity, unit: part.unit }]
-      // Noodles in two dishes of a combo are one line of noodles.
-      for (const line of expanded) {
-        const key = `${line.ingredientId} ${line.unit}`
-        const same = lines.get(key)
-        lines.set(key, same ? { ...same, quantity: new Decimal(same.quantity).plus(line.quantity).toString() } : line)
+// `alreadyMissing` is what was found missing while working that out. `cache`
+// (item 3.50) is shared by a caller costing many dishes in one request — see
+// cost-cache.ts — and left undefined by a caller costing just one.
+export async function calculatePartsCost(db: Database, tenantId: string, parts: DishPart[], alreadyMissing: MissingCostInput[] = [], cache?: CostCache): Promise<CostResult> {
+  return costOf(
+    db,
+    tenantId,
+    async (report) => {
+      alreadyMissing.forEach(report)
+      const lines = new Map<string, ExpandedLine>()
+      for (const part of parts) {
+        if (part.quantity === null || part.unit === null) continue
+        const expanded = part.recipeId
+          ? await recipePart(db, tenantId, part.recipeId, part.quantity, part.unit, report, part.lines, cache)
+          : [{ ingredientId: part.ingredientId!, quantity: part.quantity, unit: part.unit }]
+        // Noodles in two dishes of a combo are one line of noodles.
+        for (const line of expanded) {
+          const key = `${line.ingredientId} ${line.unit}`
+          const same = lines.get(key)
+          lines.set(key, same ? { ...same, quantity: new Decimal(same.quantity).plus(line.quantity).toString() } : line)
+        }
       }
-    }
-    return [...lines.values()]
-  })
+      return [...lines.values()]
+    },
+    cache,
+  )
 }
 
-async function recipePart(db: Database, tenantId: string, recipeId: string, quantity: string, unit: string, report: OnMissing, lines?: RecipeLine[]): Promise<ExpandedLine[]> {
-  const [recipe] = await db.select({ yieldUnit: recipes.yieldUnit }).from(recipes).where(and(eq(recipes.tenantId, tenantId), eq(recipes.id, recipeId)))
+async function recipePart(db: Database, tenantId: string, recipeId: string, quantity: string, unit: string, report: OnMissing, lines?: RecipeLine[], cache?: CostCache): Promise<ExpandedLine[]> {
+  const recipe = cache
+    ? await cache.recipe(recipeId)
+    : await db
+        .select({ yieldUnit: recipes.yieldUnit })
+        .from(recipes)
+        .where(and(eq(recipes.tenantId, tenantId), eq(recipes.id, recipeId)))
+        .then(([row]) => row)
   try {
-    if (recipe) convertUnit(quantity, unit, recipe.yieldUnit, await loadConversionEdges(db, tenantId))
+    if (recipe) convertUnit(quantity, unit, recipe.yieldUnit, cache ? await cache.conversionEdges() : await loadConversionEdges(db, tenantId))
   } catch (error) {
     if (!(error instanceof UnitConversionError)) throw error
     const name = (await loadEntityNames(db, tenantId, 'recipe', [recipeId])).get(recipeId)?.label || recipeId
     report({ kind: 'conversion', entityTypeKey: 'recipe', id: recipeId, name, fromUnit: unit, toUnit: recipe!.yieldUnit })
     return []
   }
-  return scaleToYield(db, tenantId, recipeId, quantity, unit, report, lines)
+  return scaleToYield(db, tenantId, recipeId, quantity, unit, report, lines, cache)
 }
 
-async function costOf(db: Database, tenantId: string, usableLines: (report: OnMissing) => Promise<ExpandedLine[]>): Promise<CostResult> {
-  const free = await loadFreeIngredients(db, tenantId)
+// `cache` (item 3.50): the unit-conversion table, yield ratios and "costs
+// nothing" ingredients are the same for every dish a request costs — shared
+// here instead of reread once per dish. Scoped to the one call that creates
+// it (dish-cost.ts, index.ts §recipe cost) and never reused across requests,
+// so a write right after is still read fresh by whatever comes next.
+async function costOf(db: Database, tenantId: string, usableLines: (report: OnMissing) => Promise<ExpandedLine[]>, cache?: CostCache): Promise<CostResult> {
+  const free = cache ? await cache.freeIngredients() : await loadFreeIngredients(db, tenantId)
   // Keyed so a sub-recipe used twice reports each gap once.
   const missing = new Map<string, MissingCostInput>()
   const report = (issue: MissingCostInput) => {
     // How much water is used cannot matter if water costs nothing.
     if (!free.has(issue.id)) missing.set(JSON.stringify(issue), issue)
   }
-  const raw = await applyYieldLoss(db, tenantId, await usableLines(report))
-  const edges = await loadConversionEdges(db, tenantId)
+  const raw = await applyYieldLoss(db, tenantId, await usableLines(report), cache)
+  const edges = cache ? await cache.conversionEdges() : await loadConversionEdges(db, tenantId)
 
-  const names = await loadEntityNames(db, tenantId, 'ingredient', raw.map((line) => line.ingredientId))
+  // One ingredient's name is the same wherever it costs a line — read via
+  // the shared cache (already holding it for unit conversion) rather than
+  // this request's own batch-per-call lookup, once per dish/option it
+  // prices instead of once per call to this function.
+  const names = cache
+    ? new Map(
+        await Promise.all(
+          [...new Set(raw.map((line) => line.ingredientId))].map(async (id): Promise<[string, string | undefined]> => {
+            const row = await cache.ingredient(id)
+            return [id, (row && labelOf({ name_zh: row.nameZh ?? '', name_en: row.nameEn ?? '' })) || undefined]
+          }),
+        ),
+      )
+    : new Map([...(await loadEntityNames(db, tenantId, 'ingredient', raw.map((line) => line.ingredientId)))].map(([id, entity]) => [id, entity.label]))
 
   const lines: CostLine[] = []
   let total = new Decimal(0)
   for (const line of raw) {
-    const about = { entityTypeKey: 'ingredient' as const, id: line.ingredientId, name: names.get(line.ingredientId)?.label || line.ingredientId }
-    const quote = await findCurrentPrice(db, tenantId, line.ingredientId, free)
+    const about = { entityTypeKey: 'ingredient' as const, id: line.ingredientId, name: names.get(line.ingredientId) || line.ingredientId }
+    const quote = await findCurrentPrice(db, tenantId, line.ingredientId, free, cache)
     if (!quote) {
       report({ kind: 'quote', ...about })
       continue
