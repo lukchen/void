@@ -1425,7 +1425,7 @@ see "Stage 3 acceptance" below.)
 
 ---
 
-## 3.50 — `needed-attention` and the first-prices table open in under 1 s, for real · `in review`
+## 3.50 — `needed-attention` and the first-prices table open in under 1 s, for real · `done`
 
 **Do this now, right after 3.47, before 3.48.** Found 2026-12-28: on the 43-dish test fixture,
 `GET /overview/needed-attention` issues 2599 queries; de-duplicated, only 354 distinct queries are
