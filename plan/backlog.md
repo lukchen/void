@@ -1326,7 +1326,7 @@ of them without scrolling a list of single changes and without asking what a wor
 
 ---
 
-## 3.43 — Home shows what matters, once · `todo`
+## 3.43 — Home shows what matters, once · `in progress`
 
 Depends on 3.41. Home listed 32 dishes with incomplete cost, about 150 lines, nearly all of them
 the same dozen or so gaps repeated in every combo.
