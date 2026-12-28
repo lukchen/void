@@ -1369,6 +1369,37 @@ the same dozen or so gaps repeated in every combo.
 **Acceptance:** with the real data, everything that needs work fits on one screen, each cause
 listed once with the number of dishes it affects.
 
+**Fixed 2026-12-28, checked again on the real data:**
+
+- Dish costing now runs concurrently (up to 8 dishes at once) instead of one at a time.
+  `GET /overview/needed-attention` on the real data went from 3–13 s to consistently ~1–1.2 s.
+  Not quite always under 1 s — the remaining time is round trips to the WSL-hosted Postgres, not
+  redundant queries, so going further means either a bigger connection pool or a cache; a cache
+  was ruled out for now since a stale read could show a wrong cost right after a price change
+  (rule 6, rule 9). The page itself now keeps showing its last result while refetching
+  (`placeholderData: keepPreviousData`), and a burst of writes (e.g. the AI entering 200 prices)
+  coalesces into one refresh instead of one per write (`useLiveUpdates.ts` debounces the
+  `overview` query key by 500 ms)
+- The dish table excludes combos (by `dish_components` membership — the one structural,
+  language-neutral signal the schema has for "this dish is made of other dishes") and shows the
+  first 8 (incomplete first), rest behind "全部". **Sides and drinks are still listed** next to
+  mains: there is no schema-level "course/kind" field to tell a side or a drink from a main
+  dish without hardcoding this tenant's own category names, which rule 11 forbids. Logged as a
+  new Unsorted item below rather than guessed at
+- An ingredient whose estimated price is pending the owner's confirmation no longer lists again
+  as missing on Home (it already shows once, under "需要确认的估价")
+- "没有配方" dishes are grouped into one entry ("17 道菜还没有配方") instead of one row each
+- A missing amount now has its own "填用量" button next to "填用量"'s missing-price sibling,
+  filling every recipe line still at "适量" for that ingredient at once (there is one
+  `recipe_line` per ingredient per sub-recipe, shared by every dish that uses it — never one
+  real amount that legitimately differs row to row for the same ingredient)
+- Wording now follows the mock-up's own questions ("牛油多少钱一磅？"), in the display language
+  only (fixed a real bug while here: the human list endpoint returns the raw DB row's camelCase
+  property names, not the catalog's snake_case keys that the AI-tool endpoints use — the
+  "ask for the supplier only if it cannot be told" lookup was silently always asking)
+- Column headings now line up with their numbers (`<th>` was missing the `ok-n` class its `<td>`
+  siblings had)
+
 ---
 
 ## 3.47 — The AI can take back what it proposed · `todo`
@@ -1663,3 +1694,10 @@ Work that should exist but isn't scheduled. Append here rather than implementing
 - Menus are read from the platforms' own pages by the owner's AI, about 200 prices at a time.
   Comparing a fresh menu with what Void has and proposing only the differences (new, gone, changed)
   would make this a weekly habit rather than a project. Found 2026-12-28.
+- Nothing in the schema says a dish is a "main sold on its own" vs. a side, a drink, or a
+  combo — only "is this dish built from other dishes" (`dish_components`) is structural and
+  language-neutral. 3.43's Home dish table uses that to drop combos, but sides and drinks still
+  list next to mains; naming NoodleFan's own menu-category labels to filter further would
+  hardcode one tenant's language into kernel-adjacent code (rule 11). Would need a real field —
+  maybe a `role`/`kind` on `menu_category` or `dish` itself, defined as data like everything
+  else. Found 2026-12-28 while fixing 3.43's "sides, drinks and combos are not on Home".

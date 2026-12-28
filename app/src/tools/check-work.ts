@@ -77,7 +77,7 @@ export const GET_NEEDED_ATTENTION_TOOL_DEFINITION: ToolDefinition = {
   entityTypeKey: '*',
   operation: 'read',
   description:
-    'The Home page\'s list of what still needs work: changes waiting for the owner, dishes whose cost is incomplete and why, gaps grouped by cause (one entry per missing quote, amount or recipe, with how many dishes it affects — same grouping the page shows), order lines matched to no dish. Call it after entering data to check your own work. 首页「需要处理」的清单，缺口按原因分组，同一页面一致。',
+    'The Home page\'s list of what still needs work: changes waiting for the owner, dishes whose cost is incomplete and why, gaps grouped by cause (one entry per missing quote or amount, with how many dishes it affects; every dish with no recipe at all is one combined entry, not one each — same grouping the page shows), order lines matched to no dish. Call it after entering data to check your own work. 首页「需要处理」的清单，缺口按原因分组，同一页面一致。',
   inputSchema: { type: 'object', properties: {}, required: [] },
 }
 
@@ -170,7 +170,11 @@ export async function executeGetNeededAttention(ctx: ToolContext) {
       name: named(dish),
       reason: dish.missing.length > 0 ? describeAllMissing(dish.missing) : dish.error,
     })),
-    gaps: needed.gaps.map((gap) => ({ kind: gap.kind, id: gap.id, name: gap.name, reason: describeMissing(gap), affectedDishes: gap.affectedDishIds.length })),
+    gaps: needed.gaps.map((gap) =>
+      gap.kind === 'no_recipe'
+        ? { kind: gap.kind, id: null, name: null, reason: `${gap.affectedDishIds.length} dishes have no recipe yet`, affectedDishes: gap.affectedDishIds.length }
+        : { kind: gap.kind, id: gap.id, name: gap.name, reason: describeMissing(gap), affectedDishes: gap.affectedDishIds.length },
+    ),
     unmatchedOrderLines: needed.unmatchedOrderLines,
   }
 }

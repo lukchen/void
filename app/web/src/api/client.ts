@@ -466,7 +466,9 @@ export interface ListEntitiesOptions {
   offset?: number
   sort?: string
   order?: 'asc' | 'desc'
-  filters?: Record<string, string>
+  // Null finds the rows without a value — the same `?field=` (empty)
+  // convention the route itself reads (src/index.ts's `/entities/:type`).
+  filters?: Record<string, string | null>
 }
 
 export interface ListEntitiesResult {
@@ -484,7 +486,7 @@ export async function listEntities(tenantId: string, entityTypeKey: string, opti
   params.set('offset', String(options.offset ?? 0))
   if (options.sort) params.set('sort', options.sort)
   if (options.order) params.set('order', options.order)
-  for (const [key, value] of Object.entries(options.filters ?? {})) params.set(key, value)
+  for (const [key, value] of Object.entries(options.filters ?? {})) params.set(key, value ?? '')
 
   const { result, total } = await request<{ result: Record<string, unknown>[]; total: number }>(
     `/entities/${encodeURIComponent(entityTypeKey)}?${params.toString()}`,
@@ -554,16 +556,25 @@ export async function scaleRecipe(tenantId: string, recipeId: string, quantity: 
   return { lines: result, missing }
 }
 
-// What stops a cost from being computed (src/blocks/missing.ts).
-export interface MissingCostInput {
-  kind: 'quote' | 'conversion' | 'amount' | 'recipe' | 'choice' | 'swap' | 'option_amount' | 'option_price' | 'dish_price'
+// What stops a cost from being computed (src/blocks/missing.ts) — a real
+// discriminated union, not a flat shape with every field optional, so
+// `gap.kind === 'quote'` narrows away `fromUnit`/`toUnit`/`note` the way
+// the backend's own type does.
+interface MissingAbout {
   entityTypeKey: 'ingredient' | 'recipe' | 'dish' | 'option_group' | 'option'
   id: string
   name: string
-  fromUnit?: string
-  toUnit?: string
-  note?: string
 }
+export type MissingCostInput =
+  | (MissingAbout & { kind: 'quote'; entityTypeKey: 'ingredient' })
+  | (MissingAbout & { kind: 'conversion'; fromUnit: string; toUnit: string })
+  | (MissingAbout & { kind: 'amount'; note: string })
+  | (MissingAbout & { kind: 'recipe'; entityTypeKey: 'dish' })
+  | (MissingAbout & { kind: 'choice'; entityTypeKey: 'option_group' })
+  | (MissingAbout & { kind: 'swap'; entityTypeKey: 'option' })
+  | (MissingAbout & { kind: 'option_amount'; entityTypeKey: 'option' })
+  | (MissingAbout & { kind: 'option_price'; entityTypeKey: 'option' })
+  | (MissingAbout & { kind: 'dish_price'; entityTypeKey: 'dish' })
 
 export interface CostLine {
   ingredientId: string
@@ -688,7 +699,10 @@ export interface DishCostRow {
 
 // One cause, shared by every dish it affects — src/overview/service.ts's
 // own comment says why this is grouped rather than one entry per dish.
-export type AttentionGap = MissingCostInput & { affectedDishIds: string[] }
+// `no_recipe` is the one exception: every dish with no recipe at all is
+// its own distinct entity, so it is combined into one entry instead of
+// one per dish.
+export type AttentionGap = (MissingCostInput & { affectedDishIds: string[] }) | { kind: 'no_recipe'; affectedDishIds: string[] }
 
 export interface NeededAttention {
   pendingChanges: number

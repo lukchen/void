@@ -74,6 +74,19 @@ describe('item 3.31 — the AI checks its own work', () => {
     expect(needed.gaps.find((g: any) => g.kind === 'conversion').reason).not.toMatch(UUID)
   })
 
+  test('get_needed_attention combines every dish with no recipe into one gap, not one per dish', async () => {
+    const { call, create } = await setUp()
+    await create('dish', { name_zh: '新菜A' })
+    await create('dish', { name_zh: '新菜B' })
+
+    const needed = await call('get_needed_attention')
+
+    const noRecipe = needed.gaps.filter((g: any) => g.kind === 'no_recipe')
+    expect(noRecipe).toHaveLength(1)
+    expect(noRecipe[0]).toMatchObject({ id: null, name: null, affectedDishes: 2 })
+    expect(noRecipe[0].reason).not.toMatch(UUID)
+  })
+
   test('search returns the total, pages without repeats, and matches part of a name in either language', async () => {
     const { call } = await setUp()
     const rows = Array.from({ length: 120 }, (_, i) => ({ name_zh: `原料${i}`, name_en: `item ${i}%`, base_unit: 'g' }))

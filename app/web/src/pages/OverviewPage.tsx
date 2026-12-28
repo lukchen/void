@@ -1,4 +1,4 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import {
   createEntityRow,
@@ -9,12 +9,13 @@ import {
   listEntities,
   putBackChanges,
   readEntityRow,
+  updateEntityRow,
   type AttentionGap,
   type DishCostRow,
   type SalesRangeOption,
 } from '../api/client.js'
 import { ALL_STORES, useBusinessStore } from '../business/BusinessStoreContext.js'
-import { fill, list, money, numberProblem, unitName } from '../decisions.js'
+import { fill, list, money, numberProblem, shortName, unitName } from '../decisions.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import { useRouter } from '../router/Router.js'
 import { DecisionCards, useCurrency, useNeedsYourOk } from './ok/shared.js'
@@ -112,12 +113,40 @@ function costCell(row: DishCostRow, symbol: string, t: (key: TranslationKey) => 
   return t('overview.dishes.unknown')
 }
 
-function DishCostTable({ rows }: { rows: DishCostRow[] }) {
+const DEFAULT_DISH_ROWS = 8
+
+// A dish missing its recipe entirely knows nothing at all — reading as
+// "no recipe" rather than "1 short" is what tells that apart from a dish
+// that is merely missing one price or amount (item 3.43, checked
+// 2026-12-28).
+function accuracyTag(row: DishCostRow, t: (key: TranslationKey) => string) {
+  if (row.complete) return <span className="ok-tag ok-tag-good">{t('overview.dishes.complete')}</span>
+  if (row.missing.some((item) => item.kind === 'recipe')) return <span className="ok-tag ok-tag-bad">{t('overview.dishes.noRecipe')}</span>
+  if (row.missing.length > 0) return <span className="ok-tag ok-tag-warn">{fill(t('overview.dishes.missing'), { n: row.missing.length })}</span>
+  return <span className="ok-tag ok-tag-bad">{t('overview.dishes.unknown')}</span>
+}
+
+// `comboIds`: dishes that are themselves made of other dishes
+// (dish_components) are left off entirely — their own cost is just the
+// sum of what their parts already show here, so listing both would only
+// repeat the same gaps. Checked on the real data 2026-12-28: a full,
+// unfiltered 49-row table made this page 2600 px tall with the gaps
+// list beside it staying short — the very complaint this item exists to
+// fix — so only the first few show, the rest behind "全部", same pattern
+// as the gaps list.
+function DishCostTable({ rows, comboIds }: { rows: DishCostRow[]; comboIds: Set<string> }) {
   const { t, locale } = useLocale()
   const { setParams, navigate } = useRouter()
   const symbol = useCurrency()
-  if (rows.length === 0) return null
-  const sorted = [...rows].sort((a, b) => (a.nameZh ?? a.nameEn ?? '').localeCompare(b.nameZh ?? b.nameEn ?? '', locale))
+  const [showAll, setShowAll] = useState(false)
+  const sellable = rows.filter((row) => !comboIds.has(row.id))
+  if (sellable.length === 0) return null
+  // Incomplete first — what needs attention — then alphabetical.
+  const sorted = [...sellable].sort((a, b) => {
+    if (a.complete !== b.complete) return a.complete ? 1 : -1
+    return (a.nameZh ?? a.nameEn ?? '').localeCompare(b.nameZh ?? b.nameEn ?? '', locale)
+  })
+  const shown = showAll ? sorted : sorted.slice(0, DEFAULT_DISH_ROWS)
   const goTo = (id: string) => {
     setParams((p) => {
       p.set('type', 'dish')
@@ -133,13 +162,13 @@ function DishCostTable({ rows }: { rows: DishCostRow[] }) {
         <thead>
           <tr>
             <th>{t('overview.dishes.dish')}</th>
-            <th>{t('overview.dishes.price')}</th>
-            <th>{t('overview.dishes.cost')}</th>
+            <th className="ok-n">{t('overview.dishes.price')}</th>
+            <th className="ok-n">{t('overview.dishes.cost')}</th>
             <th>{t('overview.dishes.accuracy')}</th>
           </tr>
         </thead>
         <tbody>
-          {sorted.map((row) => (
+          {shown.map((row) => (
             <tr key={row.id}>
               <td>
                 <button type="button" className="ok-price" onClick={() => goTo(row.id)}>
@@ -148,19 +177,16 @@ function DishCostTable({ rows }: { rows: DishCostRow[] }) {
               </td>
               <td className="ok-n">{row.price ? money(row.price, symbol) : '—'}</td>
               <td className="ok-n">{costCell(row, symbol, t)}</td>
-              <td>
-                {row.complete ? (
-                  <span className="ok-tag ok-tag-good">{t('overview.dishes.complete')}</span>
-                ) : row.missing.length > 0 ? (
-                  <span className="ok-tag ok-tag-warn">{fill(t('overview.dishes.missing'), { n: row.missing.length })}</span>
-                ) : (
-                  <span className="ok-tag ok-tag-bad">{t('overview.dishes.unknown')}</span>
-                )}
-              </td>
+              <td>{accuracyTag(row, t)}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      {sorted.length > DEFAULT_DISH_ROWS && (
+        <button type="button" className="ok-link" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? t('overview.gaps.showFewer') : fill(t('overview.gaps.showAll'), { n: sorted.length })}
+        </button>
+      )}
     </section>
   )
 }
@@ -170,18 +196,45 @@ function today(): string {
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
 }
 
+type QuoteGap = Extract<AttentionGap, { kind: 'quote' }>
+type AmountGap = Extract<AttentionGap, { kind: 'amount' }>
+
+// The owner's own question, in her words (rule 13) — the mock-up's own
+// phrasing ("牛油多少钱一磅？"), not the entity-key-shaped reasons
+// `cost.missing.*` gives the AI and the dish detail page. `quote` is the
+// one exception: its question also names a unit, which needs its own
+// ingredient lookup, so QuoteGapRow builds it separately instead of
+// calling this.
+function gapQuestion(gap: AttentionGap, name: string, t: (key: TranslationKey) => string): string {
+  switch (gap.kind) {
+    case 'amount':
+      return fill(t('overview.gaps.ask.amount'), { name })
+    case 'recipe':
+      return fill(t('overview.gaps.ask.recipe'), { name })
+    case 'choice':
+      return fill(t('overview.gaps.ask.choice'), { name })
+    case 'swap':
+      return fill(t('overview.gaps.ask.swap'), { name })
+    case 'option_amount':
+      return fill(t('overview.gaps.ask.option_amount'), { name })
+    case 'option_price':
+      return fill(t('overview.gaps.ask.option_price'), { name })
+    case 'dish_price':
+      return fill(t('overview.gaps.ask.dish_price'), { name })
+    case 'conversion':
+      return fill(t('overview.gaps.ask.conversion'), { name, fromUnit: gap.fromUnit, toUnit: gap.toUnit })
+    default:
+      return name
+  }
+}
+
 // Filling a quote is the one gap whose fix is a single, unambiguous
 // value shared by every dish that needs it (the ingredient's own
 // preferred quote) — so it fills in place, saves instantly (risk tier
 // `auto` for a brand-new quote, writer/service.ts's resolveRiskTier) and
-// can be undone. An "适量" amount gap is deliberately NOT filled here:
-// it is reported once per ingredient but lives on one `recipe_line` per
-// dish, which can each have a genuinely different real amount — a single
-// number typed on Home would risk silently writing the wrong amount
-// into whichever row happened to share the name. Those stay a link to
-// where they're entered, like every other kind of gap.
-function FillQuote({ gap }: { gap: AttentionGap }) {
-  const { t } = useLocale()
+// can be undone.
+function FillQuote({ gap, known }: { gap: QuoteGap; known: ReturnType<typeof useQuery<{ baseUnit: string; supplierId: string | null }>> }) {
+  const { t, locale } = useLocale()
   const { tenantId } = useBusinessStore()
   const symbol = useCurrency()
   const queryClient = useQueryClient()
@@ -190,24 +243,6 @@ function FillQuote({ gap }: { gap: AttentionGap }) {
   const [supplier, setSupplier] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [savedChangeId, setSavedChangeId] = useState<string | null>(null)
-
-  // The supplier nobody need be asked for: whoever this ingredient was
-  // last quoted by, if anyone (item 3.43: "ask for the supplier only if
-  // it cannot be told").
-  const known = useQuery({
-    queryKey: ['overview', 'last-quote', tenantId, gap.id],
-    queryFn: async () => {
-      const [ingredient, lastQuotes] = await Promise.all([
-        readEntityRow(tenantId, 'ingredient', gap.id),
-        listEntities(tenantId, 'quote', { filters: { ingredient_id: gap.id }, sort: 'quoted_at', order: 'desc', limit: 1 }),
-      ])
-      return {
-        baseUnit: (ingredient?.base_unit as string | undefined) ?? '',
-        supplierId: (lastQuotes.rows[0]?.supplier_id as string | undefined) ?? null,
-      }
-    },
-    enabled: open,
-  })
 
   const save = useMutation({
     mutationFn: () =>
@@ -269,7 +304,7 @@ function FillQuote({ gap }: { gap: AttentionGap }) {
       }}
     >
       <label>
-        {symbol} <input autoFocus inputMode="decimal" value={price} aria-label={gap.name} onChange={(event) => setPrice(event.target.value)} />
+        {symbol} <input autoFocus inputMode="decimal" value={price} aria-label={shortName(gap.name, locale)} onChange={(event) => setPrice(event.target.value)} />
         {known.data?.baseUnit ? `/${unitName(known.data.baseUnit, t)}` : ''}
       </label>
       {needsSupplier && (
@@ -289,16 +324,158 @@ function FillQuote({ gap }: { gap: AttentionGap }) {
   )
 }
 
-function GapsList({ gaps }: { gaps: AttentionGap[] }) {
+// The label and the fill form share one lookup: the unit the question
+// asks a price "per" is the same unit the form needs (item 3.43's own
+// mock-up asks "牛油多少钱一磅？" rather than naming the ingredient
+// alone), and the supplier nobody need be asked for — whoever this
+// ingredient was last quoted by, if anyone ("ask for the supplier only
+// if it cannot be told").
+function QuoteGapRow({ gap }: { gap: QuoteGap }) {
+  const { t, locale } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const known = useQuery({
+    queryKey: ['overview', 'last-quote', tenantId, gap.id],
+    queryFn: async () => {
+      const [ingredient, lastQuotes] = await Promise.all([
+        readEntityRow(tenantId, 'ingredient', gap.id),
+        listEntities(tenantId, 'quote', { filters: { ingredient_id: gap.id }, sort: 'quoted_at', order: 'desc', limit: 1 }),
+      ])
+      return {
+        baseUnit: (ingredient?.base_unit as string | undefined) ?? '',
+        // /entities/:type (listEntities) returns the raw Drizzle row —
+        // camelCase JS property names, unlike the snake_case catalog keys
+        // read_<entity> (readEntityRow) returns.
+        supplierId: (lastQuotes.rows[0]?.supplierId as string | undefined) ?? null,
+      }
+    },
+  })
+  const name = shortName(gap.name, locale)
+  const question = known.data?.baseUnit ? fill(t('overview.gaps.ask.quote'), { name, unit: unitName(known.data.baseUnit, t) }) : name
+
+  return (
+    <>
+      <div>
+        <strong>{question}</strong>
+        <small>{fill(t('overview.gaps.affects'), { n: gap.affectedDishIds.length })}</small>
+      </div>
+      <FillQuote gap={gap} known={known} />
+    </>
+  )
+}
+
+// Item 3.43 (checked 2026-12-28): a missing amount gets the same
+// fill-in-place treatment a missing price does. This is safe because the
+// gap is only raised for a `recipe_line` that still has no amount at all
+// ("适量"/to-taste) — filling one shared number writes it to every such
+// row for this ingredient, never overwriting a real amount someone
+// already entered (those rows never reported this gap in the first
+// place, so they are never touched).
+function FillAmount({ gap, name }: { gap: AmountGap; name: string }) {
   const { t } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [quantity, setQuantity] = useState('')
+  const [unit, setUnit] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [savedChangeIds, setSavedChangeIds] = useState<string[] | null>(null)
+
+  const known = useQuery({
+    queryKey: ['overview', 'missing-amount', tenantId, gap.id],
+    queryFn: async () => {
+      const [ingredient, lines] = await Promise.all([
+        readEntityRow(tenantId, 'ingredient', gap.id),
+        listEntities(tenantId, 'recipe_line', { filters: { ingredient_id: gap.id, quantity: null } }),
+      ])
+      return { baseUnit: (ingredient?.base_unit as string | undefined) ?? '', lineIds: lines.rows.map((row) => row.id as string) }
+    },
+    enabled: open,
+  })
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const ids = known.data?.lineIds ?? []
+      const results = await Promise.all(ids.map((id) => updateEntityRow(tenantId, 'recipe_line', id, { quantity: quantity.trim(), unit: unit.trim(), quantity_note: null })))
+      return results.map((result) => result.id)
+    },
+    onSuccess: async (ids) => {
+      setSavedChangeIds(ids)
+      setOpen(false)
+      await queryClient.invalidateQueries({ queryKey: ['overview', 'needed-attention'] })
+    },
+    onError: (e: Error) => setError(e.message),
+  })
+
+  const undo = useMutation({
+    mutationFn: (ids: string[]) => putBackChanges(tenantId, ids),
+    onSuccess: async () => {
+      setSavedChangeIds(null)
+      await queryClient.invalidateQueries({ queryKey: ['overview', 'needed-attention'] })
+    },
+  })
+
+  if (savedChangeIds) {
+    return (
+      <span className="ok-inline">
+        {t('overview.gaps.saved')}
+        <button type="button" className="ok-link" disabled={undo.isPending} onClick={() => undo.mutate(savedChangeIds)}>
+          {t('ok.undo')}
+        </button>
+      </span>
+    )
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="ok-btn2" onClick={() => setOpen(true)}>
+        {t('overview.gaps.fillAmount')}
+      </button>
+    )
+  }
+
+  return (
+    <form
+      className="ok-wide ok-inline"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const problem = numberProblem(quantity, 'quantity', t)
+        if (problem) return setError(problem)
+        if (!unit.trim()) return setError(t('overview.gaps.unitHint'))
+        setError(null)
+        save.mutate()
+      }}
+    >
+      <label>
+        {t('overview.gaps.quantity')} <input autoFocus inputMode="decimal" value={quantity} aria-label={name} onChange={(event) => setQuantity(event.target.value)} />
+      </label>
+      <label>
+        {t('overview.gaps.unit')} <input value={unit} placeholder={known.data?.baseUnit} onChange={(event) => setUnit(event.target.value)} />
+      </label>
+      <button type="submit" className="ok-btn" disabled={save.isPending || known.isPending}>
+        {t('ok.save')}
+      </button>
+      <button type="button" className="ok-btn2" onClick={() => setOpen(false)}>
+        {t('ok.cancel')}
+      </button>
+      {error && <span className="settings-error">{error}</span>}
+    </form>
+  )
+}
+
+function GapsList({ gaps }: { gaps: AttentionGap[] }) {
+  const { t, locale } = useLocale()
   const { setParams, navigate } = useRouter()
   const [showAll, setShowAll] = useState(false)
   const shown = showAll ? gaps : gaps.slice(0, 5)
-  const goTo = (gap: AttentionGap) => {
+  const goToEntity = (entityTypeKey: string, id: string) => {
     setParams((p) => {
-      p.set('type', gap.entityTypeKey)
-      p.set('id', gap.id)
+      p.set('type', entityTypeKey)
+      p.set('id', id)
     })
+    navigate('data')
+  }
+  const goToDishes = () => {
+    setParams((p) => p.set('type', 'dish'))
     navigate('data')
   }
 
@@ -310,27 +487,47 @@ function GapsList({ gaps }: { gaps: AttentionGap[] }) {
       ) : (
         <>
           <ul className="ok-rows">
-            {shown.map((gap) => (
-              <li key={`${gap.kind} ${gap.entityTypeKey} ${gap.id}`}>
-                <div>
-                  {gap.kind === 'quote' ? (
-                    <strong>
-                      {gap.name} {t('cost.missing.quote')}
-                    </strong>
-                  ) : (
-                    <button type="button" className="ok-price" onClick={() => goTo(gap)}>
-                      {gap.name}{' '}
-                      {gap.kind === 'recipe' && t('cost.missing.recipe')}
-                      {(gap.kind === 'choice' || gap.kind === 'swap' || gap.kind === 'option_amount' || gap.kind === 'option_price' || gap.kind === 'dish_price') && t(`cost.missing.${gap.kind}`)}
-                      {gap.kind === 'conversion' && `${t('cost.missing.conversion')} ${gap.fromUnit} → ${gap.toUnit}`}
-                      {gap.kind === 'amount' && `${t('cost.missing.amount')} (${gap.note})`}
+            {shown.map((gap) => {
+              if (gap.kind === 'no_recipe') {
+                return (
+                  <li key="no_recipe">
+                    <div>
+                      <button type="button" className="ok-price" onClick={goToDishes}>
+                        {fill(t('overview.gaps.noRecipe'), { n: gap.affectedDishIds.length })}
+                      </button>
+                    </div>
+                  </li>
+                )
+              }
+              const key = `${gap.kind} ${gap.entityTypeKey} ${gap.id}`
+              const name = shortName(gap.name, locale)
+              if (gap.kind === 'quote') return (
+                <li key={key}>
+                  <QuoteGapRow gap={gap} />
+                </li>
+              )
+              if (gap.kind === 'amount') {
+                return (
+                  <li key={key}>
+                    <div>
+                      <strong>{gapQuestion(gap, name, t)}</strong>
+                      <small>{fill(t('overview.gaps.affects'), { n: gap.affectedDishIds.length })}</small>
+                    </div>
+                    <FillAmount gap={gap} name={name} />
+                  </li>
+                )
+              }
+              return (
+                <li key={key}>
+                  <div>
+                    <button type="button" className="ok-price" onClick={() => goToEntity(gap.entityTypeKey, gap.id)}>
+                      {gapQuestion(gap, name, t)}
                     </button>
-                  )}
-                  <small>{fill(t('overview.gaps.affects'), { n: gap.affectedDishIds.length })}</small>
-                </div>
-                {gap.kind === 'quote' && <FillQuote gap={gap} />}
-              </li>
-            ))}
+                    <small>{fill(t('overview.gaps.affects'), { n: gap.affectedDishIds.length })}</small>
+                  </div>
+                </li>
+              )
+            })}
           </ul>
           {gaps.length > 5 && (
             <button type="button" className="ok-link" onClick={() => setShowAll((v) => !v)}>
@@ -395,9 +592,9 @@ function SalesSection({ storeId, unmatchedOrderLines }: { storeId: string | unde
                 <thead>
                   <tr>
                     <th>{t('overview.sales.total')}</th>
-                    <th>{t('overview.sales.orders')}</th>
-                    <th>{t('overview.sales.itemsSold')}</th>
-                    <th>{t('overview.sales.grossSales')}</th>
+                    <th className="ok-n">{t('overview.sales.orders')}</th>
+                    <th className="ok-n">{t('overview.sales.itemsSold')}</th>
+                    <th className="ok-n">{t('overview.sales.grossSales')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -414,9 +611,9 @@ function SalesSection({ storeId, unmatchedOrderLines }: { storeId: string | unde
                 <thead>
                   <tr>
                     <th></th>
-                    <th>{t('overview.sales.orders')}</th>
-                    <th>{t('overview.sales.itemsSold')}</th>
-                    <th>{t('overview.sales.grossSales')}</th>
+                    <th className="ok-n">{t('overview.sales.orders')}</th>
+                    <th className="ok-n">{t('overview.sales.itemsSold')}</th>
+                    <th className="ok-n">{t('overview.sales.grossSales')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -435,9 +632,9 @@ function SalesSection({ storeId, unmatchedOrderLines }: { storeId: string | unde
                 <thead>
                   <tr>
                     <th></th>
-                    <th>{t('overview.sales.orders')}</th>
-                    <th>{t('overview.sales.itemsSold')}</th>
-                    <th>{t('overview.sales.grossSales')}</th>
+                    <th className="ok-n">{t('overview.sales.orders')}</th>
+                    <th className="ok-n">{t('overview.sales.itemsSold')}</th>
+                    <th className="ok-n">{t('overview.sales.grossSales')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -502,10 +699,24 @@ export function OverviewPage() {
 
   const effectiveStoreId = storeId === ALL_STORES ? undefined : storeId
   const hasOrders = useQuery({ queryKey: ['overview', 'has-orders', tenantId], queryFn: () => hasAnyRows(tenantId, 'order') })
+  // Item 3.43 (checked 2026-12-28): "every write starts it again before
+  // the last one finished" — a burst of writes (e.g. the AI entering 200
+  // prices) used to leave the page blank between each refetch.
+  // `keepPreviousData` keeps showing the last real result while a new one
+  // is on its way (useLiveUpdates.ts debounces the refetches themselves).
   const needed = useQuery({
     queryKey: ['overview', 'needed-attention', tenantId, effectiveStoreId ?? ALL_STORES],
     queryFn: () => getNeededAttention(tenantId, effectiveStoreId),
     enabled: !stillOnboarding,
+    placeholderData: keepPreviousData,
+  })
+  // Combos (dish_components) are excluded from the dish-cost table —
+  // see DishCostTable's own comment.
+  const comboIds = useQuery({
+    queryKey: ['overview', 'combo-dishes', tenantId],
+    queryFn: async () => new Set((await listEntities(tenantId, 'dish_component', { limit: 200 })).rows.map((row) => row.dishId as string)),
+    enabled: !stillOnboarding,
+    placeholderData: keepPreviousData,
   })
 
   return (
@@ -539,7 +750,7 @@ export function OverviewPage() {
         <div className="ok-page">
           <SystemWarning />
           <NeedsYourOkSection />
-          {needed.data && <DishCostTable rows={needed.data.dishCosts} />}
+          {needed.data && <DishCostTable rows={needed.data.dishCosts} comboIds={comboIds.data ?? new Set()} />}
           {needed.data && <GapsList gaps={needed.data.gaps} />}
           {hasOrders.data && <SalesSection storeId={effectiveStoreId} unmatchedOrderLines={needed.data?.unmatchedOrderLines ?? 0} />}
         </div>

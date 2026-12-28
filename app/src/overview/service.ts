@@ -5,6 +5,7 @@ import { calculateDishCost } from '../blocks/dish-cost.js'
 import { changeRecords, dishes, ingredients, orderLines, orders, rawFiles, recipes, suppliers } from '../db/schema.js'
 import { isEventListenerConnected } from '../events/listener.js'
 import { isBossRunning } from '../jobs/boss.js'
+import { mapWithConcurrency } from '../lib/concurrency.js'
 
 type Database = NodePgDatabase<Record<string, unknown>>
 
@@ -37,7 +38,15 @@ export interface DishCostRow {
 // by `(kind, entityTypeKey, id)`, which is already how `calculateCost`
 // (blocks/cost.ts) itself dedupes within a single dish, so a sub-recipe
 // reached by several dishes reports under the same id each time.
-export type AttentionGap = MissingCostInput & { affectedDishIds: string[] }
+//
+// `kind: 'recipe'` is the one exception: each dish with no recipe at all
+// is its own distinct entity, so grouping by id would still produce one
+// row per dish — exactly the "14 of the same gap, 14 times" item 3.43
+// exists to fix. Checked on the real data 2026-12-28: 14 newly-imported
+// dishes had no recipe yet, each listed separately. Every `recipe`-kind
+// gap is merged into one combined `no_recipe` entry instead, read as "N
+// dishes have no recipe yet" rather than naming any one of them.
+export type AttentionGap = (MissingCostInput & { affectedDishIds: string[] }) | { kind: 'no_recipe'; affectedDishIds: string[] }
 
 export interface NeededAttention {
   pendingChanges: number
@@ -61,6 +70,19 @@ export interface NeededAttention {
 // cause that needs the owner's attention on Home — it would just be a
 // second, unexplained list repeating part of what the gaps below already
 // say.
+// Item 3.43 (checked 2026-12-28): an ingredient the AI already proposed a
+// price for — pending the owner's OK in "needs your OK" — must not also
+// show up here as a gap still needing one. It is not a second thing to
+// fix; showing it as both would contradict the top of the same page
+// (rule 13) and sends the owner to fill in something already filled.
+async function ingredientIdsWithPendingQuote(db: Database, tenantId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ ingredientId: sql<string | null>`${changeRecords.patch}->>'ingredient_id'` })
+    .from(changeRecords)
+    .where(and(eq(changeRecords.tenantId, tenantId), eq(changeRecords.entityTypeKey, 'quote'), eq(changeRecords.status, 'pending')))
+  return new Set(rows.map((row) => row.ingredientId).filter((id): id is string => Boolean(id)))
+}
+
 export async function getNeededAttention(db: Database, tenantId: string, storeId?: string): Promise<NeededAttention> {
   const [pendingRow] = await db
     .select({ count: sql<number>`count(*)::int` })
@@ -74,24 +96,40 @@ export async function getNeededAttention(db: Database, tenantId: string, storeId
     // A paused dish needs nothing from anyone until it is back.
     .where(and(eq(dishes.tenantId, tenantId), eq(dishes.paused, false)))
 
-  const dishCosts: DishCostRow[] = []
-  const gapsByKey = new Map<string, AttentionGap>()
-  for (const dish of dishRows) {
+  // Item 3.43 (checked 2026-12-28): costing 49 dishes one at a time took
+  // 3-13 s — almost entirely round trips to Postgres, which overlap fine,
+  // so dishes are costed several at once rather than one after another.
+  const pendingQuoteIngredientIds = await ingredientIdsWithPendingQuote(db, tenantId)
+  const results = await mapWithConcurrency(dishRows, 8, async (dish) => {
     try {
       const { complete, missing, costSoFar, totalCost } = await calculateDishCost(db, tenantId, dish.id)
-      dishCosts.push({ ...dish, complete, totalCost, costSoFar, missing })
-      for (const item of missing) {
-        const key = `${item.kind} ${item.entityTypeKey} ${item.id}`
-        const existing = gapsByKey.get(key)
-        if (existing) existing.affectedDishIds.push(dish.id)
-        else gapsByKey.set(key, { ...item, affectedDishIds: [dish.id] })
-      }
+      return { dish, row: { ...dish, complete, totalCost, costSoFar, missing } }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      dishCosts.push({ ...dish, complete: false, totalCost: null, costSoFar: null, missing: [], error: message })
+      return { dish, row: { ...dish, complete: false, totalCost: null, costSoFar: null, missing: [], error: message } }
+    }
+  })
+
+  const dishCosts: DishCostRow[] = []
+  const gapsByKey = new Map<string, AttentionGap>()
+  const noRecipeDishIds: string[] = []
+  for (const { dish, row } of results) {
+    dishCosts.push(row)
+    for (const item of row.missing) {
+      if (item.kind === 'quote' && pendingQuoteIngredientIds.has(item.id)) continue
+      if (item.kind === 'recipe') {
+        noRecipeDishIds.push(dish.id)
+        continue
+      }
+      const key = `${item.kind} ${item.entityTypeKey} ${item.id}`
+      const existing = gapsByKey.get(key)
+      if (existing) existing.affectedDishIds.push(dish.id)
+      else gapsByKey.set(key, { ...item, affectedDishIds: [dish.id] })
     }
   }
-  const gaps = [...gapsByKey.values()].sort((a, b) => b.affectedDishIds.length - a.affectedDishIds.length)
+  const gaps = [...gapsByKey.values()]
+  if (noRecipeDishIds.length > 0) gaps.push({ kind: 'no_recipe', affectedDishIds: noRecipeDishIds })
+  gaps.sort((a, b) => b.affectedDishIds.length - a.affectedDishIds.length)
 
   const unmatchedConditions = [eq(orders.tenantId, tenantId), isNull(orderLines.dishId)]
   if (storeId) unmatchedConditions.push(eq(orders.storeId, storeId))

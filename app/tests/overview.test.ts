@@ -126,6 +126,52 @@ describe('overview/service — getNeededAttention', () => {
     expect(result.pendingChanges).toBe(1)
     expect(result.unmatchedOrderLines).toBe(1)
   })
+
+  test('does not list a quote gap the AI already proposed, pending the owner\'s OK', async () => {
+    const tenantId = await setUpTenant()
+    const [ingredient] = await db.insert(ingredients).values({ tenantId, nameEn: 'awaiting confirmation', baseUnit: 'g' }).returning()
+    if (!ingredient) throw new Error('insert failed')
+    const [recipe] = await db.insert(recipes).values({ tenantId, nameEn: 'recipe', yieldQty: '1', yieldUnit: 'serving' }).returning()
+    if (!recipe) throw new Error('insert failed')
+    await db.insert(recipeLines).values({ tenantId, recipeId: recipe.id, ingredientId: ingredient.id, quantity: '10', unit: 'g' })
+    const [dish] = await db.insert(dishes).values({ tenantId, nameEn: 'dish', recipeId: recipe.id }).returning()
+    if (!dish) throw new Error('insert failed')
+
+    // The AI's own estimate, still pending — not yet a real row in `quotes`.
+    await db.insert(changeRecords).values({
+      tenantId,
+      entityTypeKey: 'quote',
+      rowId: randomUUID(),
+      operation: 'create',
+      patch: { ingredient_id: ingredient.id, price_per_unit: '1.00', unit: 'g' },
+      riskTier: 'confirm',
+      status: 'pending',
+      proposedBy: 'test',
+    })
+
+    const result = await getNeededAttention(db, tenantId)
+
+    // The dish's own accuracy is still honestly incomplete — the price
+    // just isn't real yet — but it is not also listed as a gap to fix:
+    // the owner already has it in "needs your OK".
+    expect(result.dishCosts.find((d) => d.id === dish.id)).toMatchObject({ complete: false })
+    expect(result.gaps).toEqual([])
+  })
+
+  test('groups every dish with no recipe at all into one gap, not one per dish', async () => {
+    const tenantId = await setUpTenant()
+    const [dishA] = await db.insert(dishes).values({ tenantId, nameEn: 'new dish A' }).returning()
+    const [dishB] = await db.insert(dishes).values({ tenantId, nameEn: 'new dish B' }).returning()
+    if (!dishA || !dishB) throw new Error('insert failed')
+
+    const result = await getNeededAttention(db, tenantId)
+
+    expect(result.gaps).toEqual([{ kind: 'no_recipe', affectedDishIds: expect.arrayContaining([dishA.id, dishB.id]) }])
+    expect(result.gaps[0]?.affectedDishIds).toHaveLength(2)
+    for (const dish of result.dishCosts) {
+      if (dish.id === dishA.id || dish.id === dishB.id) expect(dish.missing).toEqual([{ kind: 'recipe', entityTypeKey: 'dish', id: dish.id, name: dish.id === dishA.id ? 'new dish A' : 'new dish B' }])
+    }
+  })
 })
 
 describe('overview/service — getDataSummary', () => {
