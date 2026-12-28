@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Decimal } from 'decimal.js'
 import { useState } from 'react'
 import {
   createEntityRow,
@@ -141,10 +142,16 @@ function DishCostTable({ rows, comboIds }: { rows: DishCostRow[]; comboIds: Set<
   const [showAll, setShowAll] = useState(false)
   const sellable = rows.filter((row) => !comboIds.has(row.id))
   if (sellable.length === 0) return null
-  // Incomplete first — what needs attention — then alphabetical.
+  // Item 3.50: by takeout (自取) price, highest first — with no course or
+  // kind field on a dish (rule 11: nothing here may assume this tenant's
+  // own menu categories), mains sort to the top on their own because they
+  // cost more than a side or a drink, which is exactly the eight the
+  // mock-up wants shown without naming a single category. A dish with no
+  // price yet sorts last, then alphabetically among ties.
   const sorted = [...sellable].sort((a, b) => {
-    if (a.complete !== b.complete) return a.complete ? 1 : -1
-    return (a.nameZh ?? a.nameEn ?? '').localeCompare(b.nameZh ?? b.nameEn ?? '', locale)
+    if ((a.price === null) !== (b.price === null)) return a.price === null ? 1 : -1
+    const byPrice = a.price !== null && b.price !== null ? new Decimal(b.price).comparedTo(a.price) : 0
+    return byPrice || (a.nameZh ?? a.nameEn ?? '').localeCompare(b.nameZh ?? b.nameEn ?? '', locale)
   })
   const shown = showAll ? sorted : sorted.slice(0, DEFAULT_DISH_ROWS)
   const goTo = (id: string) => {

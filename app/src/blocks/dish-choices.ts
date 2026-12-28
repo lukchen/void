@@ -4,6 +4,7 @@ import { Decimal } from 'decimal.js'
 import { z } from 'zod'
 import { dishComponents, dishes, dishOptionGroups, ingredients, optionChanges, optionGroups, options, recipes } from '../db/schema.js'
 import { groupBy, labelOf, loadEntityNames } from '../entities/names.js'
+import type { CostCache } from './cost-cache.js'
 import type { MissingCostInput } from './missing.js'
 import { loadRecipeLines, type RecipeLine } from './recipe-expansion.js'
 
@@ -243,26 +244,29 @@ interface DishBase {
   lines: RecipeLine[]
 }
 
-export async function loadDishBase(db: Database, tenantId: string, dishId: string, override: { quantity?: string; unit?: string } = {}): Promise<DishBase> {
-  const [dish] = await db
-    .select({
-      recipeId: dishes.recipeId,
-      ingredientId: dishes.ingredientId,
-      quantity: dishes.recipeQuantity,
-      unit: dishes.recipeUnit,
-      yieldUnit: recipes.yieldUnit,
-      baseUnit: ingredients.baseUnit,
-    })
-    .from(dishes)
-    .leftJoin(recipes, and(eq(recipes.id, dishes.recipeId), eq(recipes.tenantId, dishes.tenantId)))
-    .leftJoin(ingredients, and(eq(ingredients.id, dishes.ingredientId), eq(ingredients.tenantId, dishes.tenantId)))
-    .where(and(eq(dishes.tenantId, tenantId), eq(dishes.id, dishId)))
-    .limit(1)
+export async function loadDishBase(db: Database, tenantId: string, dishId: string, override: { quantity?: string; unit?: string } = {}, cache?: CostCache): Promise<DishBase> {
+  const dish = cache
+    ? await cache.dishBaseRow(dishId)
+    : await db
+        .select({
+          recipeId: dishes.recipeId,
+          ingredientId: dishes.ingredientId,
+          quantity: dishes.recipeQuantity,
+          unit: dishes.recipeUnit,
+          yieldUnit: recipes.yieldUnit,
+          baseUnit: ingredients.baseUnit,
+        })
+        .from(dishes)
+        .leftJoin(recipes, and(eq(recipes.id, dishes.recipeId), eq(recipes.tenantId, dishes.tenantId)))
+        .leftJoin(ingredients, and(eq(ingredients.id, dishes.ingredientId), eq(ingredients.tenantId, dishes.tenantId)))
+        .where(and(eq(dishes.tenantId, tenantId), eq(dishes.id, dishId)))
+        .limit(1)
+        .then(([row]) => row)
   if (!dish) throw new DishCostError('no such dish')
   const defaultUnit = dish.yieldUnit ?? dish.baseUnit
   const portion = defaultUnit ? { quantity: override.quantity ?? dish.quantity, unit: override.unit ?? dish.unit ?? defaultUnit } : null
   const lines = dish.recipeId
-    ? await loadRecipeLines(db, tenantId, dish.recipeId)
+    ? await loadRecipeLines(db, tenantId, dish.recipeId, cache)
     : dish.ingredientId && portion
       ? [{ ingredientId: dish.ingredientId, subRecipeId: null, ...portion, quantityNote: null }]
       : []
@@ -285,6 +289,7 @@ export async function partsFromAdded(
   added: AppliedChanges['added'],
   factor = new Decimal(1),
   path: string[] = [],
+  cache?: CostCache,
 ): Promise<{ parts: DishPart[]; missing: MissingCostInput[]; dishIds: string[] }> {
   const result = { parts: [] as DishPart[], missing: [] as MissingCostInput[], dishIds: [] as string[] }
   for (const { change, quantity, unit } of added) {
@@ -292,7 +297,7 @@ export async function partsFromAdded(
     if (change.addIngredientId) result.parts.push({ ingredientId: change.addIngredientId, ...amount })
     if (change.addRecipeId) result.parts.push({ recipeId: change.addRecipeId, ...amount })
     if (change.addDishId) {
-      const inner = await composeDish(db, tenantId, change.addDishId, { factor: factor.times(quantity!), path })
+      const inner = await composeDish(db, tenantId, change.addDishId, { factor: factor.times(quantity!), path }, cache)
       result.parts.push(...inner.parts)
       result.missing.push(...inner.missing)
       result.dishIds.push(...inner.dishIds)
@@ -304,16 +309,20 @@ export async function partsFromAdded(
 // Item 3.37: what one sale of a dish is made of, for a given choice — the
 // one answer (rule 5) that its cost, price and allergens are all worked
 // out from. Without `choices`, required groups stand at their default.
+// `cache` (item 3.50): shared by a caller composing many dishes in one
+// request, so a sub-recipe or ingredient reached by more than one of them
+// is read once; left undefined by a caller composing just one.
 export async function composeDish(
   db: Database,
   tenantId: string,
   dishId: string,
   { choices = [], portion: override, factor = new Decimal(1), path = [] }: { choices?: DishChoice[]; portion?: { quantity?: string; unit?: string }; factor?: Decimal; path?: string[] } = {},
+  cache?: CostCache,
 ): Promise<DishComposition> {
   if (path.includes(dishId)) throw new DishCostError('a combo contains itself')
   const inside = [...path, dishId]
-  const base = await loadDishBase(db, tenantId, dishId, override)
-  const [groups, components] = await Promise.all([loadOptionGroups(db, tenantId, dishId), loadComponents(db, tenantId, dishId)])
+  const base = await loadDishBase(db, tenantId, dishId, override, cache)
+  const [groups, components] = await Promise.all([cache ? cache.optionGroups(dishId) : loadOptionGroups(db, tenantId, dishId), cache ? cache.components(dishId) : loadComponents(db, tenantId, dishId)])
   const stray = choices.find((choice) => choice.componentId && !components.some((component) => component.id === choice.componentId))
   if (stray) throw new DishChoiceError(`${stray.componentId} is not part of this combo`)
 
@@ -324,7 +333,7 @@ export async function composeDish(
   }
   const picked = pick(groups, choices.filter((choice) => !choice.componentId), missing)
   const applied = applyChanges(base.lines, picked)
-  const added = await partsFromAdded(db, tenantId, applied.added, factor, inside)
+  const added = await partsFromAdded(db, tenantId, applied.added, factor, inside, cache)
 
   const result: DishComposition = {
     portion: base.portion,
@@ -342,11 +351,17 @@ export async function composeDish(
     dishIds: [dishId, ...added.dishIds],
   }
   for (const component of components) {
-    const inner = await composeDish(db, tenantId, component.dishId, {
-      choices: choices.filter((choice) => choice.componentId === component.id).map((choice) => ({ ...choice, componentId: null })),
-      factor: factor.times(component.quantity),
-      path: inside,
-    })
+    const inner = await composeDish(
+      db,
+      tenantId,
+      component.dishId,
+      {
+        choices: choices.filter((choice) => choice.componentId === component.id).map((choice) => ({ ...choice, componentId: null })),
+        factor: factor.times(component.quantity),
+        path: inside,
+      },
+      cache,
+    )
     result.parts.push(...inner.parts)
     result.selected.push(...inner.selected.map((option) => ({ ...option, componentId: component.id })))
     result.missing.push(...inner.missing)

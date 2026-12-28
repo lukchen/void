@@ -5,6 +5,7 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { changeRecords, dishComponents, dishes, dishOptionGroups, dishPrices, optionPrices, options } from '../db/schema.js'
 import { stores } from '../db/business-schema.js'
 import { loadEntityNames } from '../entities/names.js'
+import { CostCache } from './cost-cache.js'
 import { DishChoiceError } from './dish-choices.js'
 import { calculateDishCost, DishCostError } from './dish-cost.js'
 import { describeOption, optionGainOnDish } from './dish-options.js'
@@ -137,6 +138,28 @@ async function replacesPrice(db: Database, tenantId: string, proposed: ProposedP
   return existing !== undefined
 }
 
+// Same check as `replacesPrice`, against rows the caller already has in
+// memory instead of a fresh query — for `reviewFirstPrices` below, which
+// reads its own consistent snapshot once per request (rule 6/9: nothing
+// here is an approval, so there is no lock to respect). `replacesPrice`
+// itself stays a live, per-row query: `Writer.approve` needs it correct
+// under the lock it takes at approval time, not a snapshot from earlier.
+function replacesPriceFrom(
+  proposed: ProposedPrice,
+  dishPriceRows: Array<{ dishId: string; channelId: string; storeId: string | null }>,
+  optionPriceRows: Array<{ optionId: string; channelId: string | null; storeId: string | null }>,
+  dishOwnPrices: Map<string, string | null>,
+): boolean {
+  if (proposed.kind === 'option') {
+    const orWider = (value: string | null, id: string | null) => (id ? value === id || value === null : value === null)
+    return optionPriceRows.some((row) => row.optionId === proposed.id && orWider(row.channelId, proposed.channelId) && orWider(row.storeId, proposed.storeId))
+  }
+  if (proposed.channelId === null) return dishOwnPrices.get(proposed.id) != null
+  return dishPriceRows.some(
+    (row) => row.dishId === proposed.id && row.channelId === proposed.channelId && (proposed.storeId ? row.storeId === proposed.storeId || row.storeId === null : row.storeId === null),
+  )
+}
+
 // For Writer.approve to run inside its own transaction. The dish (or
 // option) is locked first, so two approvals of the same one cannot both find it
 // unpriced.
@@ -189,6 +212,7 @@ async function dishesBelowCostWith(
   // Shared by the whole review: a dish's cost, by dish and what is chosen.
   costs: Map<string, Promise<string | null>>,
   costAsItComes: (dishId: string) => Promise<string | null>,
+  cache: CostCache,
 ): Promise<string[]> {
   const memo = (key: string, work: () => Promise<string | null>) => {
     if (!costs.has(key)) costs.set(key, work())
@@ -196,7 +220,7 @@ async function dishesBelowCostWith(
   }
   const costOf = (dishId: string, choices: Array<{ optionId: string; componentId: string | null }>) =>
     memo(`${dishId}|${choices.map((choice) => `${choice.optionId}@${choice.componentId ?? ''}`).join()}`, () =>
-      calculateDishCost(db, tenantId, dishId, { choices }).then(
+      calculateDishCost(db, tenantId, dishId, { choices }, cache).then(
         (cost) => cost.costSoFar,
         (error: unknown) => {
           // Paused, or needs more than one choice: nothing to say.
@@ -238,7 +262,7 @@ async function dishesBelowCostWith(
     // With the option it costs at most what it costs as it comes, plus what
     // the option puts in. Where the price covers that, there is nothing
     // more to work out; most places end here.
-    const [asItComes, gain] = await Promise.all([costAsItComes(dishId), memo(`gain|${of}|${proposed.id}`, () => optionGainOnDish(db, tenantId, of, proposed.id))])
+    const [asItComes, gain] = await Promise.all([costAsItComes(dishId), memo(`gain|${of}|${proposed.id}`, () => optionGainOnDish(db, tenantId, of, proposed.id, cache))])
     if (asItComes !== null && gain !== null && !takes.lt(new Decimal(gain).times(quantity).plus(asItComes))) continue
     const cost = await costOf(dishId, [{ optionId: proposed.id, componentId }])
     if (cost !== null && takes.lt(cost) && !below.includes(dish.name)) below.push(dish.name)
@@ -298,16 +322,21 @@ export async function reviewFirstPrices(db: Database, tenantId: string): Promise
   ])
   const categoryNames = await loadEntityNames(db, tenantId, 'menu_category')
   const storeNames = new Map(storeRows.map((row) => [row.id, row.name]))
+  const dishOwnPrices = new Map(dishRows.map((row) => [row.id, row.price]))
   const allDishes = await db.select({ id: dishes.id, nameZh: dishes.nameZh, nameEn: dishes.nameEn, price: dishes.price }).from(dishes).where(and(eq(dishes.tenantId, tenantId), eq(dishes.paused, false)))
   const dishInfo = new Map(allDishes.map((dish) => [dish.id, { name: dish.nameZh || dish.nameEn || dish.id, price: dish.price }]))
   const optionCosts = new Map<string, Promise<string | null>>()
-  // Each dish is costed once, however often the review needs it.
+  // Each dish is costed once, however often the review needs it. Item 3.50:
+  // one `CostCache` shared by every one of those dishes, so the unit-
+  // conversion table and a sub-recipe or ingredient more than one shares
+  // are each read once for the whole review, not once per dish.
+  const cache = new CostCache(db, tenantId)
   const dishCosts = new Map<string, Promise<PriceReviewRow['cost']>>()
   const dishCost = (id: string) => {
     if (!dishCosts.has(id)) {
       dishCosts.set(
         id,
-        calculateDishCost(db, tenantId, id).then(
+        calculateDishCost(db, tenantId, id, {}, cache).then(
           ({ costSoFar, complete }) => (costSoFar === null ? null : { amount: costSoFar, complete }),
           (error: unknown) => {
             if (error instanceof DishCostError) return null
@@ -322,7 +351,7 @@ export async function reviewFirstPrices(db: Database, tenantId: string): Promise
   // Name and cost of what is priced; null while it is itself still pending
   // (that is approved first, on its own).
   const describe = async (kind: 'dish' | 'option', id: string): Promise<Pick<PriceReviewRow, 'name' | 'cost'> | null> => {
-    if (kind === 'option') return describeOption(db, tenantId, id)
+    if (kind === 'option') return describeOption(db, tenantId, id, cache)
     const name = dishNames.get(id)?.label
     if (name === undefined) return null
     return { name, cost: await dishCost(id) }
@@ -334,7 +363,7 @@ export async function reviewFirstPrices(db: Database, tenantId: string): Promise
   for (const { kind, id } of [...dishIds.map((id) => ({ kind: 'dish' as const, id })), ...optionIds.map((id) => ({ kind: 'option' as const, id }))]) {
     const proposals: ProposedPrice[] = []
     for (const candidate of candidates) {
-      if (candidate.kind === kind && candidate.id === id && !(await replacesPrice(db, tenantId, candidate))) proposals.push(candidate)
+      if (candidate.kind === kind && candidate.id === id && !replacesPriceFrom(candidate, dishPriceRows, optionPriceRows, dishOwnPrices)) proposals.push(candidate)
     }
     if (proposals.length === 0) continue
     const described = await describe(kind, id)
@@ -352,7 +381,8 @@ export async function reviewFirstPrices(db: Database, tenantId: string): Promise
     // An extra that is charged for is compared with what it costs. One that
     // is free is part of the dish, so the whole dish is looked at (item 3.42).
     if (kind === 'option') {
-      for (const proposal of proposals) if (new Decimal(proposal.price).isZero()) below.set(proposal, await dishesBelowCostWith(db, tenantId, proposal, dishInfo, optionCosts, async (dishId) => (await dishCost(dishId))?.amount ?? null))
+      for (const proposal of proposals)
+        if (new Decimal(proposal.price).isZero()) below.set(proposal, await dishesBelowCostWith(db, tenantId, proposal, dishInfo, optionCosts, async (dishId) => (await dishCost(dishId))?.amount ?? null, cache))
     }
 
     rows.push({
