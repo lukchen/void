@@ -130,3 +130,89 @@ describe('item 3.17 — idempotent retries and list_changes', () => {
     expect(mine.some((r) => r.id === supplier.id)).toBe(true)
   })
 })
+
+// Item 3.47: the AI taking back its own pending proposals before the
+// owner decides on them.
+describe('withdraw_changes', () => {
+  // dish_price is `createRiskTier: 'confirm'` (every first price needs a
+  // human) — the same kind of pending proposal as the real 158-prices
+  // scenario item 3.47 exists for.
+  async function pendingDishPrice(ctx: ToolContext, overrides: Record<string, unknown> = {}, actorId?: string) {
+    const scoped: ToolContext = actorId ? { ...ctx, actorId } : ctx
+    const recipe = (await executeTool(scoped, 'create_recipe', { name_zh: '撤回配方', yield_qty: '1', yield_unit: 'serving' })) as any
+    const dish = (await executeTool(scoped, 'create_dish', { name_zh: '撤回测试菜', recipe_id: recipe.rowId })) as any
+    const channel = (await executeTool(scoped, 'create_channel', { key: `withdraw-test-${randomUUID()}` })) as any
+    const dishPrice = (await executeTool(scoped, 'create_dish_price', {
+      dish_id: dish.rowId,
+      channel_id: channel.rowId,
+      price: '10.00',
+      effective_at: '2026-12-01',
+      ...overrides,
+    })) as any
+    expect(dishPrice.status).toBe('pending')
+    return dishPrice
+  }
+
+  test('withdraws by id, scoped to the caller\'s own proposal, and never applies it', async () => {
+    const { ctx } = await setUpTenant()
+    const dishPrice = await pendingDishPrice(ctx)
+
+    const result = (await executeTool(ctx, 'withdraw_changes', { id: dishPrice.id })) as any
+    expect(result.withdrawn).toBe(1)
+    expect(result.results).toEqual([{ id: dishPrice.id, status: 'ok' }])
+
+    const [record] = (await executeTool(ctx, 'list_changes', { status: 'withdrawn' })) as any[]
+    expect(record?.id).toBe(dishPrice.id)
+    const row = await executeTool(ctx, 'read_dish_price', { id: dishPrice.rowId })
+    expect(row).toBeNull()
+  })
+
+  test('withdraws every matching pending change of one entity type, leaving others alone', async () => {
+    const { ctx } = await setUpTenant()
+    const priceA = await pendingDishPrice(ctx)
+    const priceB = await pendingDishPrice(ctx)
+    const ingredient = (await executeTool(ctx, 'create_ingredient', { name_zh: '撤回无关', name_en: 'unrelated', base_unit: 'g' })) as any
+    const allergenChange = (await executeTool(ctx, 'update_ingredient', { id: ingredient.rowId, allergens: ['nuts'] })) as any
+    expect(allergenChange.status).toBe('pending')
+
+    const result = (await executeTool(ctx, 'withdraw_changes', { entity_type_key: 'dish_price' })) as any
+    expect(result.withdrawn).toBe(2)
+    expect(result.results.map((r: any) => r.id).sort()).toEqual([priceA.id, priceB.id].sort())
+
+    const dishChangeStillPending = (await executeTool(ctx, 'list_changes', { status: 'pending', entity_type_key: 'ingredient' })) as any[]
+    expect(dishChangeStillPending.some((r) => r.id === allergenChange.id)).toBe(true)
+  })
+
+  test('withdraws by the raw_file a proposal\'s value was read from', async () => {
+    const { ctx } = await setUpTenant()
+    const rawFile = (await executeTool(ctx, 'create_raw_file', { kind: 'spreadsheet', original_name: '9月报价单.xlsx', mime_type: 'text/csv', url: 'https://example.com/sept.csv' })) as any
+    const otherFile = (await executeTool(ctx, 'create_raw_file', { kind: 'spreadsheet', original_name: '本月报价单.xlsx', mime_type: 'text/csv', url: 'https://example.com/current.csv' })) as any
+
+    const fromSeptember = await pendingDishPrice(ctx, { __raw_file_id__: rawFile.rowId })
+    const fromThisMonth = await pendingDishPrice(ctx, { __raw_file_id__: otherFile.rowId })
+
+    const result = (await executeTool(ctx, 'withdraw_changes', { raw_file_id: rawFile.rowId })) as any
+    expect(result.withdrawn).toBe(1)
+    expect(result.results).toEqual([{ id: fromSeptember.id, status: 'ok' }])
+
+    const stillPending = (await executeTool(ctx, 'list_changes', { status: 'pending', entity_type_key: 'dish_price' })) as any[]
+    expect(stillPending.some((r) => r.id === fromThisMonth.id)).toBe(true)
+  })
+
+  test('never touches a pending proposal from a different caller', async () => {
+    const { ctx } = await setUpTenant()
+    const dishPrice = await pendingDishPrice(ctx, {}, 'local-ai')
+
+    const result = (await executeTool({ ...ctx, actorId: 'other-ai' }, 'withdraw_changes', { id: dishPrice.id })) as any
+    expect(result.withdrawn).toBe(0)
+    expect(result.results).toEqual([])
+
+    const [record] = (await executeTool(ctx, 'list_changes', { status: 'pending' })) as any[]
+    expect(record?.id).toBe(dishPrice.id)
+  })
+
+  test('refuses a call with no filter at all', async () => {
+    const { ctx } = await setUpTenant()
+    await expect(executeTool(ctx, 'withdraw_changes', {})).rejects.toThrow(/id, entity_type_key or raw_file_id/)
+  })
+})

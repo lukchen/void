@@ -1,0 +1,2 @@
+ALTER TABLE "change_records" DROP CONSTRAINT "change_records_status_valid";--> statement-breakpoint
+ALTER TABLE "change_records" ADD CONSTRAINT "change_records_status_valid" CHECK ("change_records"."status" IN ('pending', 'approved', 'rejected', 'undone', 'withdrawn'));

@@ -349,6 +349,10 @@ async function executeToolInner(ctx: ToolContext, toolName: string, input: Recor
     const { executeListChanges } = await import('./changes.js')
     return executeListChanges(ctx, input)
   }
+  if (toolName === 'withdraw_changes') {
+    const { executeWithdrawChanges } = await import('./changes.js')
+    return executeWithdrawChanges(ctx, input)
+  }
   if (toolName === 'list_files_to_import') {
     const { executeListFilesToImport } = await import('./imports.js')
     return executeListFilesToImport(ctx)

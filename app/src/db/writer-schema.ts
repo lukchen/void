@@ -58,7 +58,11 @@ export const changeRecords = pgTable(
     ),
     check(
       'change_records_status_valid',
-      sql`${table.status} IN ('pending', 'approved', 'rejected', 'undone')`,
+      // Item 3.47: a pending change the AI takes back before anyone
+      // decides on it — distinct from the owner declining it ('rejected')
+      // or reversing one already applied ('undone'); history must tell
+      // these three apart.
+      sql`${table.status} IN ('pending', 'approved', 'rejected', 'undone', 'withdrawn')`,
     ),
     uniqueIndex('change_records_idempotency_key_unique')
       .on(table.tenantId, table.entityTypeKey, table.idempotencyKey)

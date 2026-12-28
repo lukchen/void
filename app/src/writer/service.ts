@@ -268,6 +268,32 @@ export class Writer {
     })
   }
 
+  // Item 3.47: the AI taking back its own proposal before anyone decides
+  // on it — distinct from the owner declining it (`reject`, a decision
+  // about the data) and from reversing one already applied (`undo`).
+  // Nothing in force changes (rule 8 is never reached), so this needs no
+  // confirmation of its own; only who proposed it may withdraw it.
+  async withdraw(changeRecordId: string, by: string, now: Date = new Date()): Promise<ChangeRecord> {
+    return this.db.transaction(async (tx) => {
+      const database = tx as Database
+      const record = await this.lockChangeRecord(database, changeRecordId)
+      if (record.status !== 'pending') {
+        throw new WriterError(`change record "${changeRecordId}" is "${record.status}", not pending`)
+      }
+      if (record.proposedBy !== by) {
+        throw new WriterError(`change record "${changeRecordId}" was not proposed by "${by}"`)
+      }
+
+      const [updated] = await database
+        .update(changeRecords)
+        .set({ status: 'withdrawn', decidedBy: by, decidedAt: now })
+        .where(eq(changeRecords.id, changeRecordId))
+        .returning()
+      await notifyChange(database, { tenantId: this.tenantId, entityTypeKey: 'change_record', operation: 'update' })
+      return assertInserted(updated)
+    })
+  }
+
   // Restores the prior value and is itself recorded (rule 9) — a new
   // change record documenting the undo, linked back via `undoes`, so
   // history shows both the original change and its undo.

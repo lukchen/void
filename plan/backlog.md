@@ -1371,7 +1371,7 @@ listed once with the number of dishes it affects.
 
 ---
 
-## 3.47 — The AI can take back what it proposed · `todo`
+## 3.47 — The AI can take back what it proposed · `in review`
 
 **Do this right after 3.43; it blocks the owner.** Found 2026-12-28 while entering the current menus.
 158 prices from September were still waiting for her when the platforms' current prices arrived. Of
