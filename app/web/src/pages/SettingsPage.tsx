@@ -3,6 +3,7 @@ import { useBusinessStore } from '../business/BusinessStoreContext.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import { BusinessSection } from './settings/BusinessSection.js'
 import { ConnectAiSection } from './settings/ConnectAiSection.js'
+import { DeveloperDetailsSection } from './settings/DeveloperDetailsSection.js'
 import { StartupSection } from '../components/Startup.js'
 import { MembersSection } from './settings/MembersSection.js'
 import { StoresSection } from './settings/StoresSection.js'
@@ -39,6 +40,7 @@ export function SettingsPage() {
       {!localMode && <MembersSection />}
       <ConnectAiSection />
       <StartupSection />
+      <DeveloperDetailsSection />
     </section>
   )
 }

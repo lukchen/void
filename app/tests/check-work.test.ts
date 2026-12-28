@@ -68,7 +68,23 @@ describe('item 3.31 — the AI checks its own work', () => {
     expect(needed.dishesWithIncompleteCost).toHaveLength(1)
     expect(needed.dishesWithIncompleteCost[0]).toMatchObject({ name: '小米辣拌面' })
     expect(needed.dishesWithIncompleteCost[0].reason).not.toMatch(UUID)
-    expect(needed.ingredientsWithoutPreferredQuote.map((i: any) => i.name).sort()).toEqual(["小米辣 / bird's eye chili", '粗面'].sort())
+    // Item 3.43: the same gaps, grouped by cause, that the Home page shows.
+    expect(needed.gaps.map((g: any) => g.name).sort()).toEqual(["小米辣 / bird's eye chili", '粗面'].sort())
+    expect(needed.gaps.every((g: any) => g.affectedDishes === 1)).toBe(true)
+    expect(needed.gaps.find((g: any) => g.kind === 'conversion').reason).not.toMatch(UUID)
+  })
+
+  test('get_needed_attention combines every dish with no recipe into one gap, not one per dish', async () => {
+    const { call, create } = await setUp()
+    await create('dish', { name_zh: '新菜A' })
+    await create('dish', { name_zh: '新菜B' })
+
+    const needed = await call('get_needed_attention')
+
+    const noRecipe = needed.gaps.filter((g: any) => g.kind === 'no_recipe')
+    expect(noRecipe).toHaveLength(1)
+    expect(noRecipe[0]).toMatchObject({ id: null, name: null, affectedDishes: 2 })
+    expect(noRecipe[0].reason).not.toMatch(UUID)
   })
 
   test('search returns the total, pages without repeats, and matches part of a name in either language', async () => {

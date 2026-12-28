@@ -466,7 +466,9 @@ export interface ListEntitiesOptions {
   offset?: number
   sort?: string
   order?: 'asc' | 'desc'
-  filters?: Record<string, string>
+  // Null finds the rows without a value — the same `?field=` (empty)
+  // convention the route itself reads (src/index.ts's `/entities/:type`).
+  filters?: Record<string, string | null>
 }
 
 export interface ListEntitiesResult {
@@ -484,7 +486,7 @@ export async function listEntities(tenantId: string, entityTypeKey: string, opti
   params.set('offset', String(options.offset ?? 0))
   if (options.sort) params.set('sort', options.sort)
   if (options.order) params.set('order', options.order)
-  for (const [key, value] of Object.entries(options.filters ?? {})) params.set(key, value)
+  for (const [key, value] of Object.entries(options.filters ?? {})) params.set(key, value ?? '')
 
   const { result, total } = await request<{ result: Record<string, unknown>[]; total: number }>(
     `/entities/${encodeURIComponent(entityTypeKey)}?${params.toString()}`,
@@ -504,8 +506,18 @@ export async function readEntityRow(tenantId: string, entityTypeKey: string, id:
 
 // Create/edit forms submit through the same generated create_<entity>/
 // update_<entity> tools the AI uses (rule 10) — no parallel write path.
-export async function createEntityRow(tenantId: string, entityTypeKey: string, patch: Record<string, unknown>): Promise<{ rowId: string; status: string }> {
-  const { result } = await request<{ result: { rowId: string; status: string } }>(`/tools/create_${entityTypeKey}`, {
+// `id` is the change record's own id (every create/update tool returns
+// one, src/tools/execute.ts) — distinct from `rowId`, the entity row it
+// affects. Callers that apply instantly (risk tier `auto`) can still be
+// undone, through it, via `putBackChanges`.
+export interface EntityWriteResult {
+  id: string
+  rowId: string
+  status: string
+}
+
+export async function createEntityRow(tenantId: string, entityTypeKey: string, patch: Record<string, unknown>): Promise<EntityWriteResult> {
+  const { result } = await request<{ result: EntityWriteResult }>(`/tools/create_${entityTypeKey}`, {
     method: 'POST',
     headers: { 'x-tenant-id': tenantId },
     body: JSON.stringify(patch),
@@ -513,13 +525,8 @@ export async function createEntityRow(tenantId: string, entityTypeKey: string, p
   return result
 }
 
-export async function updateEntityRow(
-  tenantId: string,
-  entityTypeKey: string,
-  id: string,
-  patch: Record<string, unknown>,
-): Promise<{ rowId: string; status: string }> {
-  const { result } = await request<{ result: { rowId: string; status: string } }>(`/tools/update_${entityTypeKey}`, {
+export async function updateEntityRow(tenantId: string, entityTypeKey: string, id: string, patch: Record<string, unknown>): Promise<EntityWriteResult> {
+  const { result } = await request<{ result: EntityWriteResult }>(`/tools/update_${entityTypeKey}`, {
     method: 'POST',
     headers: { 'x-tenant-id': tenantId },
     body: JSON.stringify({ id, ...patch }),
@@ -549,16 +556,25 @@ export async function scaleRecipe(tenantId: string, recipeId: string, quantity: 
   return { lines: result, missing }
 }
 
-// What stops a cost from being computed (src/blocks/missing.ts).
-export interface MissingCostInput {
-  kind: 'quote' | 'conversion' | 'amount' | 'recipe' | 'choice' | 'swap' | 'option_amount' | 'option_price' | 'dish_price'
+// What stops a cost from being computed (src/blocks/missing.ts) — a real
+// discriminated union, not a flat shape with every field optional, so
+// `gap.kind === 'quote'` narrows away `fromUnit`/`toUnit`/`note` the way
+// the backend's own type does.
+interface MissingAbout {
   entityTypeKey: 'ingredient' | 'recipe' | 'dish' | 'option_group' | 'option'
   id: string
   name: string
-  fromUnit?: string
-  toUnit?: string
-  note?: string
 }
+export type MissingCostInput =
+  | (MissingAbout & { kind: 'quote'; entityTypeKey: 'ingredient' })
+  | (MissingAbout & { kind: 'conversion'; fromUnit: string; toUnit: string })
+  | (MissingAbout & { kind: 'amount'; note: string })
+  | (MissingAbout & { kind: 'recipe'; entityTypeKey: 'dish' })
+  | (MissingAbout & { kind: 'choice'; entityTypeKey: 'option_group' })
+  | (MissingAbout & { kind: 'swap'; entityTypeKey: 'option' })
+  | (MissingAbout & { kind: 'option_amount'; entityTypeKey: 'option' })
+  | (MissingAbout & { kind: 'option_price'; entityTypeKey: 'option' })
+  | (MissingAbout & { kind: 'dish_price'; entityTypeKey: 'dish' })
 
 export interface CostLine {
   ingredientId: string
@@ -668,11 +684,30 @@ export async function fetchProvenanceFile(tenantId: string, provenanceId: string
   return { blob, mimeType: response.headers.get('content-type') ?? blob.type }
 }
 
-// Item 3.15's Overview page.
+// Item 3.15's Overview page, restructured by item 3.43.
+export interface DishCostRow {
+  id: string
+  nameZh: string | null
+  nameEn: string | null
+  price: string | null
+  complete: boolean
+  totalCost: string | null
+  costSoFar: string | null
+  missing: MissingCostInput[]
+  error?: string
+}
+
+// One cause, shared by every dish it affects — src/overview/service.ts's
+// own comment says why this is grouped rather than one entry per dish.
+// `no_recipe` is the one exception: every dish with no recipe at all is
+// its own distinct entity, so it is combined into one entry instead of
+// one per dish.
+export type AttentionGap = (MissingCostInput & { affectedDishIds: string[] }) | { kind: 'no_recipe'; affectedDishIds: string[] }
+
 export interface NeededAttention {
   pendingChanges: number
-  dishesWithIncompleteCost: Array<{ id: string; nameZh: string | null; nameEn: string | null; error: string; missing: MissingCostInput[]; costSoFar: string | null }>
-  ingredientsWithoutPreferredQuote: Array<{ id: string; nameZh: string | null; nameEn: string | null }>
+  dishCosts: DishCostRow[]
+  gaps: AttentionGap[]
   unmatchedOrderLines: number
 }
 

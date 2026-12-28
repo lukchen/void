@@ -1,21 +1,24 @@
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import {
-  getDataSummary,
+  createEntityRow,
   getNeededAttention,
   getSalesSummary,
   getSystemStatus,
   hasAnyRows,
-  listChanges,
-  listEntityTypeDefs,
+  listEntities,
+  putBackChanges,
+  readEntityRow,
+  updateEntityRow,
+  type AttentionGap,
+  type DishCostRow,
   type SalesRangeOption,
 } from '../api/client.js'
 import { ALL_STORES, useBusinessStore } from '../business/BusinessStoreContext.js'
-import { MissingCostList } from '../components/MissingCostList.js'
+import { fill, list, money, numberProblem, shortName, unitName } from '../decisions.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import { useRouter } from '../router/Router.js'
-import { localized } from './data/shared.js'
-import { useNeedsYourOk } from './ok/shared.js'
+import { DecisionCards, useCurrency, useNeedsYourOk } from './ok/shared.js'
 import type { TranslationKey } from '../i18n/translations.js'
 
 // Item 3.11's first-run checklist, shown instead of the dashboard below
@@ -40,148 +43,511 @@ const RANGE_LABEL_KEY: Record<SalesRangeOption, TranslationKey> = {
   custom: 'overview.sales.range.custom',
 }
 
-function formatTimestamp(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : ''
+// "Database, job queue and live connection are hidden while they work. If
+// one fails, say what the owner should do." (item 3.43) — the full detail
+// lives in Settings (DeveloperDetailsSection) and is read from the same
+// query, so there is one definition of "healthy", not two.
+function SystemWarning() {
+  const { t, locale } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const { navigate } = useRouter()
+  const query = useQuery({ queryKey: ['overview', 'system-status', tenantId], queryFn: () => getSystemStatus(tenantId), refetchInterval: 30_000 })
+  const data = query.data
+  if (!data) return null
+  const problems = [!data.database && t('overview.status.database'), !data.jobWorker && t('overview.status.jobWorker'), !data.liveConnection && t('overview.status.liveConnection')].filter(
+    (name): name is string => Boolean(name),
+  )
+  if (problems.length === 0) return null
+
+  return (
+    <p className="ok-c12 ok-warn">
+      {fill(t('overview.status.warn'), { names: list(problems, locale) })}{' '}
+      <button type="button" className="ok-link" onClick={() => navigate('settings')}>
+        {t('nav.settings')}
+      </button>
+    </p>
+  )
 }
 
-function NeededAttentionSection({ storeId }: { storeId: string | undefined }) {
+// Item 3.43's top block: the same cards the Pending page shows, reusing
+// `useNeedsYourOk` so the badge, the Pending page and Home can never
+// disagree on what needs the owner's OK.
+function NeedsYourOkSection() {
+  const { t } = useLocale()
+  const { navigate } = useRouter()
+  const data = useNeedsYourOk().data
+  if (!data) return null
+  const cards = data.decisions.filter((decision) => decision.kind !== 'single')
+  const singles = data.decisions.filter((decision) => decision.kind === 'single')
+  if (cards.length === 0 && singles.length === 0) return null
+
+  return (
+    <section className="ok-card ok-c12">
+      <h2>{t('nav.pending')}</h2>
+      <DecisionCards data={data} onOpen={(key) => navigate('pending', key)} />
+      {singles.length > 0 && (
+        <p className="ok-sub">
+          {fill(t('overview.ok.singles'), { n: singles.length })}{' '}
+          <button type="button" className="ok-link" onClick={() => navigate('pending')}>
+            {t('ok.check')}
+          </button>
+        </p>
+      )}
+      {cards.length > 0 && (
+        <button type="button" className="ok-link" onClick={() => navigate('pending')}>
+          {t('overview.ok.seeAll')}
+        </button>
+      )}
+    </section>
+  )
+}
+
+// Item 3.43: "至少" rather than the mockup's own "约" — this app already
+// says "at least" everywhere else a partial cost is shown (FirstPricesPage),
+// and a partial sum can only be a lower bound, never an over- or
+// under-estimate — so this keeps the one phrasing rather than adding a
+// second one for the same fact (rule 5's spirit).
+function costCell(row: DishCostRow, symbol: string, t: (key: TranslationKey) => string): string {
+  if (row.complete && row.totalCost !== null) return money(row.totalCost, symbol)
+  if (row.costSoFar !== null) return `${t('ok.atLeast')} ${money(row.costSoFar, symbol)}`
+  return t('overview.dishes.unknown')
+}
+
+const DEFAULT_DISH_ROWS = 8
+
+// A dish missing its recipe entirely knows nothing at all — reading as
+// "no recipe" rather than "1 short" is what tells that apart from a dish
+// that is merely missing one price or amount (item 3.43, checked
+// 2026-12-28).
+function accuracyTag(row: DishCostRow, t: (key: TranslationKey) => string) {
+  if (row.complete) return <span className="ok-tag ok-tag-good">{t('overview.dishes.complete')}</span>
+  if (row.missing.some((item) => item.kind === 'recipe')) return <span className="ok-tag ok-tag-bad">{t('overview.dishes.noRecipe')}</span>
+  if (row.missing.length > 0) return <span className="ok-tag ok-tag-warn">{fill(t('overview.dishes.missing'), { n: row.missing.length })}</span>
+  return <span className="ok-tag ok-tag-bad">{t('overview.dishes.unknown')}</span>
+}
+
+// `comboIds`: dishes that are themselves made of other dishes
+// (dish_components) are left off entirely — their own cost is just the
+// sum of what their parts already show here, so listing both would only
+// repeat the same gaps. Checked on the real data 2026-12-28: a full,
+// unfiltered 49-row table made this page 2600 px tall with the gaps
+// list beside it staying short — the very complaint this item exists to
+// fix — so only the first few show, the rest behind "全部", same pattern
+// as the gaps list.
+function DishCostTable({ rows, comboIds }: { rows: DishCostRow[]; comboIds: Set<string> }) {
+  const { t, locale } = useLocale()
+  const { setParams, navigate } = useRouter()
+  const symbol = useCurrency()
+  const [showAll, setShowAll] = useState(false)
+  const sellable = rows.filter((row) => !comboIds.has(row.id))
+  if (sellable.length === 0) return null
+  // Incomplete first — what needs attention — then alphabetical.
+  const sorted = [...sellable].sort((a, b) => {
+    if (a.complete !== b.complete) return a.complete ? 1 : -1
+    return (a.nameZh ?? a.nameEn ?? '').localeCompare(b.nameZh ?? b.nameEn ?? '', locale)
+  })
+  const shown = showAll ? sorted : sorted.slice(0, DEFAULT_DISH_ROWS)
+  const goTo = (id: string) => {
+    setParams((p) => {
+      p.set('type', 'dish')
+      p.set('id', id)
+    })
+    navigate('data')
+  }
+
+  return (
+    <section className="ok-card ok-c7">
+      <h2>{t('overview.dishes.title')}</h2>
+      <table className="ok-prices">
+        <thead>
+          <tr>
+            <th>{t('overview.dishes.dish')}</th>
+            <th className="ok-n">{t('overview.dishes.price')}</th>
+            <th className="ok-n">{t('overview.dishes.cost')}</th>
+            <th>{t('overview.dishes.accuracy')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((row) => (
+            <tr key={row.id}>
+              <td>
+                <button type="button" className="ok-price" onClick={() => goTo(row.id)}>
+                  {row.nameZh || row.nameEn || row.id}
+                </button>
+              </td>
+              <td className="ok-n">{row.price ? money(row.price, symbol) : '—'}</td>
+              <td className="ok-n">{costCell(row, symbol, t)}</td>
+              <td>{accuracyTag(row, t)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {sorted.length > DEFAULT_DISH_ROWS && (
+        <button type="button" className="ok-link" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? t('overview.gaps.showFewer') : fill(t('overview.gaps.showAll'), { n: sorted.length })}
+        </button>
+      )}
+    </section>
+  )
+}
+
+function today(): string {
+  const now = new Date()
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
+}
+
+type QuoteGap = Extract<AttentionGap, { kind: 'quote' }>
+type AmountGap = Extract<AttentionGap, { kind: 'amount' }>
+
+// The owner's own question, in her words (rule 13) — the mock-up's own
+// phrasing ("牛油多少钱一磅？"), not the entity-key-shaped reasons
+// `cost.missing.*` gives the AI and the dish detail page. `quote` is the
+// one exception: its question also names a unit, which needs its own
+// ingredient lookup, so QuoteGapRow builds it separately instead of
+// calling this.
+function gapQuestion(gap: AttentionGap, name: string, t: (key: TranslationKey) => string): string {
+  switch (gap.kind) {
+    case 'amount':
+      return fill(t('overview.gaps.ask.amount'), { name })
+    case 'recipe':
+      return fill(t('overview.gaps.ask.recipe'), { name })
+    case 'choice':
+      return fill(t('overview.gaps.ask.choice'), { name })
+    case 'swap':
+      return fill(t('overview.gaps.ask.swap'), { name })
+    case 'option_amount':
+      return fill(t('overview.gaps.ask.option_amount'), { name })
+    case 'option_price':
+      return fill(t('overview.gaps.ask.option_price'), { name })
+    case 'dish_price':
+      return fill(t('overview.gaps.ask.dish_price'), { name })
+    case 'conversion':
+      return fill(t('overview.gaps.ask.conversion'), { name, fromUnit: gap.fromUnit, toUnit: gap.toUnit })
+    default:
+      return name
+  }
+}
+
+// Filling a quote is the one gap whose fix is a single, unambiguous
+// value shared by every dish that needs it (the ingredient's own
+// preferred quote) — so it fills in place, saves instantly (risk tier
+// `auto` for a brand-new quote, writer/service.ts's resolveRiskTier) and
+// can be undone.
+function FillQuote({ gap, known }: { gap: QuoteGap; known: ReturnType<typeof useQuery<{ baseUnit: string; supplierId: string | null }>> }) {
+  const { t, locale } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const symbol = useCurrency()
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [price, setPrice] = useState('')
+  const [supplier, setSupplier] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [savedChangeId, setSavedChangeId] = useState<string | null>(null)
+
+  const save = useMutation({
+    mutationFn: () =>
+      createEntityRow(tenantId, 'quote', {
+        ingredient_id: gap.id,
+        supplier_id: known.data?.supplierId || supplier.trim(),
+        price_per_unit: price.trim(),
+        unit: known.data?.baseUnit,
+        preferred: true,
+        quoted_at: today(),
+      }),
+    onSuccess: async (result) => {
+      setSavedChangeId(result.id)
+      setOpen(false)
+      await queryClient.invalidateQueries({ queryKey: ['overview', 'needed-attention'] })
+    },
+    onError: (e: Error) => setError(e.message),
+  })
+
+  const undo = useMutation({
+    mutationFn: (id: string) => putBackChanges(tenantId, [id]),
+    onSuccess: async () => {
+      setSavedChangeId(null)
+      await queryClient.invalidateQueries({ queryKey: ['overview', 'needed-attention'] })
+    },
+  })
+
+  if (savedChangeId) {
+    return (
+      <span className="ok-inline">
+        {t('overview.gaps.saved')}
+        <button type="button" className="ok-link" disabled={undo.isPending} onClick={() => undo.mutate(savedChangeId)}>
+          {t('ok.undo')}
+        </button>
+      </span>
+    )
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="ok-btn2" onClick={() => setOpen(true)}>
+        {t('overview.gaps.fillPrice')}
+      </button>
+    )
+  }
+
+  const needsSupplier = known.data !== undefined && !known.data.supplierId
+
+  return (
+    <form
+      className="ok-wide ok-inline"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const problem = numberProblem(price, 'price_per_unit', t)
+        if (problem) return setError(problem)
+        if (needsSupplier && !supplier.trim()) return setError(t('overview.gaps.supplierHint'))
+        setError(null)
+        save.mutate()
+      }}
+    >
+      <label>
+        {symbol} <input autoFocus inputMode="decimal" value={price} aria-label={shortName(gap.name, locale)} onChange={(event) => setPrice(event.target.value)} />
+        {known.data?.baseUnit ? `/${unitName(known.data.baseUnit, t)}` : ''}
+      </label>
+      {needsSupplier && (
+        <label>
+          {t('overview.gaps.supplier')}
+          <input value={supplier} onChange={(event) => setSupplier(event.target.value)} />
+        </label>
+      )}
+      <button type="submit" className="ok-btn" disabled={save.isPending || known.isPending}>
+        {t('ok.save')}
+      </button>
+      <button type="button" className="ok-btn2" onClick={() => setOpen(false)}>
+        {t('ok.cancel')}
+      </button>
+      {error && <span className="settings-error">{error}</span>}
+    </form>
+  )
+}
+
+// The label and the fill form share one lookup: the unit the question
+// asks a price "per" is the same unit the form needs (item 3.43's own
+// mock-up asks "牛油多少钱一磅？" rather than naming the ingredient
+// alone), and the supplier nobody need be asked for — whoever this
+// ingredient was last quoted by, if anyone ("ask for the supplier only
+// if it cannot be told").
+function QuoteGapRow({ gap }: { gap: QuoteGap }) {
+  const { t, locale } = useLocale()
+  const { tenantId } = useBusinessStore()
+  const known = useQuery({
+    queryKey: ['overview', 'last-quote', tenantId, gap.id],
+    queryFn: async () => {
+      const [ingredient, lastQuotes] = await Promise.all([
+        readEntityRow(tenantId, 'ingredient', gap.id),
+        listEntities(tenantId, 'quote', { filters: { ingredient_id: gap.id }, sort: 'quoted_at', order: 'desc', limit: 1 }),
+      ])
+      return {
+        baseUnit: (ingredient?.base_unit as string | undefined) ?? '',
+        // /entities/:type (listEntities) returns the raw Drizzle row —
+        // camelCase JS property names, unlike the snake_case catalog keys
+        // read_<entity> (readEntityRow) returns.
+        supplierId: (lastQuotes.rows[0]?.supplierId as string | undefined) ?? null,
+      }
+    },
+  })
+  const name = shortName(gap.name, locale)
+  const question = known.data?.baseUnit ? fill(t('overview.gaps.ask.quote'), { name, unit: unitName(known.data.baseUnit, t) }) : name
+
+  return (
+    <>
+      <div>
+        <strong>{question}</strong>
+        <small>{fill(t('overview.gaps.affects'), { n: gap.affectedDishIds.length })}</small>
+      </div>
+      <FillQuote gap={gap} known={known} />
+    </>
+  )
+}
+
+// Item 3.43 (checked 2026-12-28): a missing amount gets the same
+// fill-in-place treatment a missing price does. This is safe because the
+// gap is only raised for a `recipe_line` that still has no amount at all
+// ("适量"/to-taste) — filling one shared number writes it to every such
+// row for this ingredient, never overwriting a real amount someone
+// already entered (those rows never reported this gap in the first
+// place, so they are never touched).
+function FillAmount({ gap, name }: { gap: AmountGap; name: string }) {
   const { t } = useLocale()
   const { tenantId } = useBusinessStore()
-  const { navigate, setParams } = useRouter()
-  const query = useQuery({
-    queryKey: ['overview', 'needed-attention', tenantId, storeId ?? ALL_STORES],
-    queryFn: () => getNeededAttention(tenantId, storeId),
-  })
-  const data = query.data
-  const toDecide = useNeedsYourOk().data?.decisions.length ?? 0
-  if (!data) return null
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [quantity, setQuantity] = useState('')
+  const [unit, setUnit] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [savedChangeIds, setSavedChangeIds] = useState<string[] | null>(null)
 
-  const goToRecord = (entityTypeKey: string, id: string) => {
+  const known = useQuery({
+    queryKey: ['overview', 'missing-amount', tenantId, gap.id],
+    queryFn: async () => {
+      const [ingredient, lines] = await Promise.all([
+        readEntityRow(tenantId, 'ingredient', gap.id),
+        listEntities(tenantId, 'recipe_line', { filters: { ingredient_id: gap.id, quantity: null } }),
+      ])
+      return { baseUnit: (ingredient?.base_unit as string | undefined) ?? '', lineIds: lines.rows.map((row) => row.id as string) }
+    },
+    enabled: open,
+  })
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const ids = known.data?.lineIds ?? []
+      const results = await Promise.all(ids.map((id) => updateEntityRow(tenantId, 'recipe_line', id, { quantity: quantity.trim(), unit: unit.trim(), quantity_note: null })))
+      return results.map((result) => result.id)
+    },
+    onSuccess: async (ids) => {
+      setSavedChangeIds(ids)
+      setOpen(false)
+      await queryClient.invalidateQueries({ queryKey: ['overview', 'needed-attention'] })
+    },
+    onError: (e: Error) => setError(e.message),
+  })
+
+  const undo = useMutation({
+    mutationFn: (ids: string[]) => putBackChanges(tenantId, ids),
+    onSuccess: async () => {
+      setSavedChangeIds(null)
+      await queryClient.invalidateQueries({ queryKey: ['overview', 'needed-attention'] })
+    },
+  })
+
+  if (savedChangeIds) {
+    return (
+      <span className="ok-inline">
+        {t('overview.gaps.saved')}
+        <button type="button" className="ok-link" disabled={undo.isPending} onClick={() => undo.mutate(savedChangeIds)}>
+          {t('ok.undo')}
+        </button>
+      </span>
+    )
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="ok-btn2" onClick={() => setOpen(true)}>
+        {t('overview.gaps.fillAmount')}
+      </button>
+    )
+  }
+
+  return (
+    <form
+      className="ok-wide ok-inline"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const problem = numberProblem(quantity, 'quantity', t)
+        if (problem) return setError(problem)
+        if (!unit.trim()) return setError(t('overview.gaps.unitHint'))
+        setError(null)
+        save.mutate()
+      }}
+    >
+      <label>
+        {t('overview.gaps.quantity')} <input autoFocus inputMode="decimal" value={quantity} aria-label={name} onChange={(event) => setQuantity(event.target.value)} />
+      </label>
+      <label>
+        {t('overview.gaps.unit')} <input value={unit} placeholder={known.data?.baseUnit} onChange={(event) => setUnit(event.target.value)} />
+      </label>
+      <button type="submit" className="ok-btn" disabled={save.isPending || known.isPending}>
+        {t('ok.save')}
+      </button>
+      <button type="button" className="ok-btn2" onClick={() => setOpen(false)}>
+        {t('ok.cancel')}
+      </button>
+      {error && <span className="settings-error">{error}</span>}
+    </form>
+  )
+}
+
+function GapsList({ gaps }: { gaps: AttentionGap[] }) {
+  const { t, locale } = useLocale()
+  const { setParams, navigate } = useRouter()
+  const [showAll, setShowAll] = useState(false)
+  const shown = showAll ? gaps : gaps.slice(0, 5)
+  const goToEntity = (entityTypeKey: string, id: string) => {
     setParams((p) => {
       p.set('type', entityTypeKey)
       p.set('id', id)
     })
     navigate('data')
   }
-  const goToList = (entityTypeKey: string) => {
-    setParams((p) => p.set('type', entityTypeKey))
+  const goToDishes = () => {
+    setParams((p) => p.set('type', 'dish'))
     navigate('data')
   }
 
-  const nothing =
-    toDecide === 0 &&
-    data.dishesWithIncompleteCost.length === 0 &&
-    data.ingredientsWithoutPreferredQuote.length === 0 &&
-    data.unmatchedOrderLines === 0
-
   return (
-    <section className="overview-section">
-      <h2>{t('overview.needed.title')}</h2>
-      {nothing ? (
-        <p>{t('overview.needed.none')}</p>
+    <section className="ok-card ok-c5">
+      <h2>{t('overview.gaps.title')}</h2>
+      {gaps.length === 0 ? (
+        <p className="ok-sub">{t('overview.gaps.allGood')}</p>
       ) : (
-        <ul className="overview-needed-list">
-          {toDecide > 0 && (
-            <li>
-              <button type="button" onClick={() => navigate('pending')}>
-                {t('overview.needed.pendingChanges')}: {toDecide}
-              </button>
-            </li>
-          )}
-          {data.dishesWithIncompleteCost.length > 0 && (
-            <li>
-              {t('overview.needed.dishesIncomplete')}: {data.dishesWithIncompleteCost.length}
-              <ul>
-                {data.dishesWithIncompleteCost.map((dish) => (
-                  <li key={dish.id}>
-                    <button type="button" onClick={() => goToRecord('dish', dish.id)}>
-                      {dish.nameZh || dish.nameEn || dish.id}
-                    </button>
-                    {dish.missing.length > 0 ? <MissingCostList missing={dish.missing} /> : ` — ${dish.error}`}
+        <>
+          <ul className="ok-rows">
+            {shown.map((gap) => {
+              if (gap.kind === 'no_recipe') {
+                return (
+                  <li key="no_recipe">
+                    <div>
+                      <button type="button" className="ok-price" onClick={goToDishes}>
+                        {fill(t('overview.gaps.noRecipe'), { n: gap.affectedDishIds.length })}
+                      </button>
+                    </div>
                   </li>
-                ))}
-              </ul>
-            </li>
-          )}
-          {data.ingredientsWithoutPreferredQuote.length > 0 && (
-            <li>
-              {t('overview.needed.ingredientsNoQuote')}: {data.ingredientsWithoutPreferredQuote.length}
-              <ul>
-                {data.ingredientsWithoutPreferredQuote.map((ingredient) => (
-                  <li key={ingredient.id}>
-                    <button type="button" onClick={() => goToRecord('ingredient', ingredient.id)}>
-                      {ingredient.nameZh || ingredient.nameEn || ingredient.id}
-                    </button>
+                )
+              }
+              const key = `${gap.kind} ${gap.entityTypeKey} ${gap.id}`
+              const name = shortName(gap.name, locale)
+              if (gap.kind === 'quote') return (
+                <li key={key}>
+                  <QuoteGapRow gap={gap} />
+                </li>
+              )
+              if (gap.kind === 'amount') {
+                return (
+                  <li key={key}>
+                    <div>
+                      <strong>{gapQuestion(gap, name, t)}</strong>
+                      <small>{fill(t('overview.gaps.affects'), { n: gap.affectedDishIds.length })}</small>
+                    </div>
+                    <FillAmount gap={gap} name={name} />
                   </li>
-                ))}
-              </ul>
-            </li>
+                )
+              }
+              return (
+                <li key={key}>
+                  <div>
+                    <button type="button" className="ok-price" onClick={() => goToEntity(gap.entityTypeKey, gap.id)}>
+                      {gapQuestion(gap, name, t)}
+                    </button>
+                    <small>{fill(t('overview.gaps.affects'), { n: gap.affectedDishIds.length })}</small>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          {gaps.length > 5 && (
+            <button type="button" className="ok-link" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? t('overview.gaps.showFewer') : fill(t('overview.gaps.showAll'), { n: gaps.length })}
+            </button>
           )}
-          {data.unmatchedOrderLines > 0 && (
-            <li>
-              <button type="button" onClick={() => goToList('order_line')}>
-                {t('overview.needed.unmatchedOrderLines')}: {data.unmatchedOrderLines}
-              </button>
-            </li>
-          )}
-        </ul>
+        </>
       )}
     </section>
   )
 }
 
-function DataSummarySection() {
-  const { t, locale } = useLocale()
-  const { tenantId } = useBusinessStore()
-  const summaryQuery = useQuery({
-    queryKey: ['overview', 'data-summary', tenantId],
-    queryFn: () => getDataSummary(tenantId),
-  })
-  // Same query key DataPage.tsx uses for the same data — one shared
-  // cache entry, not a second fetch of the catalog's entity types.
-  const typesQuery = useQuery({
-    queryKey: ['catalog-entity-types', tenantId],
-    queryFn: () => listEntityTypeDefs(tenantId),
-  })
-
-  if (!summaryQuery.data) return null
-  const labelFor = (key: string) => {
-    const match = typesQuery.data?.find((entityType) => entityType.key === key)
-    return match ? localized(match.name, locale) : key
-  }
-
-  return (
-    <section className="overview-section">
-      <h2>{t('overview.summary.title')}</h2>
-      <table>
-        <thead>
-          <tr>
-            <th></th>
-            <th>{t('overview.summary.count')}</th>
-            <th>{t('overview.summary.lastUpdated')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {summaryQuery.data.map((row) => (
-            <tr key={row.entityTypeKey}>
-              <td>{labelFor(row.entityTypeKey)}</td>
-              <td>{row.count}</td>
-              <td>{row.lastUpdated ? formatTimestamp(row.lastUpdated) : t('overview.summary.never')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
-function SalesSection({ storeId }: { storeId: string | undefined }) {
+function SalesSection({ storeId, unmatchedOrderLines }: { storeId: string | undefined; unmatchedOrderLines: number }) {
   const { t } = useLocale()
   const { tenantId } = useBusinessStore()
   const [range, setRange] = useState<SalesRangeOption>('today')
   const [customStart, setCustomStart] = useState('')
   const [customEnd, setCustomEnd] = useState('')
   const [appliedCustom, setAppliedCustom] = useState<{ start: string; end: string } | null>(null)
+  const { navigate, setParams } = useRouter()
 
   const enabled = range !== 'custom' || appliedCustom !== null
   const salesQuery = useQuery({
@@ -191,16 +557,11 @@ function SalesSection({ storeId }: { storeId: string | undefined }) {
   })
 
   return (
-    <section className="overview-section">
+    <section className="ok-card ok-c12">
       <h2>{t('overview.sales.title')}</h2>
       <div className="overview-sales-range">
         {RANGE_OPTIONS.map((option) => (
-          <button
-            key={option}
-            type="button"
-            className={option === range ? 'overview-range-active' : ''}
-            onClick={() => setRange(option)}
-          >
+          <button key={option} type="button" className={option === range ? 'ok-btn' : 'ok-btn2'} onClick={() => setRange(option)}>
             {t(RANGE_LABEL_KEY[option])}
           </button>
         ))}
@@ -215,11 +576,7 @@ function SalesSection({ storeId }: { storeId: string | undefined }) {
             {t('overview.sales.end')}
             <input type="date" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} />
           </label>
-          <button
-            type="button"
-            disabled={!customStart || !customEnd}
-            onClick={() => setAppliedCustom({ start: customStart, end: customEnd })}
-          >
+          <button type="button" disabled={!customStart || !customEnd} onClick={() => setAppliedCustom({ start: customStart, end: customEnd })}>
             {t('overview.sales.apply')}
           </button>
         </div>
@@ -231,62 +588,62 @@ function SalesSection({ storeId }: { storeId: string | undefined }) {
             <p>{t('overview.sales.empty')}</p>
           ) : (
             <>
-              <table>
+              <table className="ok-prices">
                 <thead>
                   <tr>
                     <th>{t('overview.sales.total')}</th>
-                    <th>{t('overview.sales.orders')}</th>
-                    <th>{t('overview.sales.itemsSold')}</th>
-                    <th>{t('overview.sales.grossSales')}</th>
+                    <th className="ok-n">{t('overview.sales.orders')}</th>
+                    <th className="ok-n">{t('overview.sales.itemsSold')}</th>
+                    <th className="ok-n">{t('overview.sales.grossSales')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
                     <td></td>
-                    <td>{salesQuery.data.total.orders}</td>
-                    <td>{salesQuery.data.total.itemsSold}</td>
-                    <td>{salesQuery.data.total.grossSales}</td>
+                    <td className="ok-n">{salesQuery.data.total.orders}</td>
+                    <td className="ok-n">{salesQuery.data.total.itemsSold}</td>
+                    <td className="ok-n">{salesQuery.data.total.grossSales}</td>
                   </tr>
                 </tbody>
               </table>
               <h3>{t('overview.sales.byStore')}</h3>
-              <table>
+              <table className="ok-prices">
                 <thead>
                   <tr>
                     <th></th>
-                    <th>{t('overview.sales.orders')}</th>
-                    <th>{t('overview.sales.itemsSold')}</th>
-                    <th>{t('overview.sales.grossSales')}</th>
+                    <th className="ok-n">{t('overview.sales.orders')}</th>
+                    <th className="ok-n">{t('overview.sales.itemsSold')}</th>
+                    <th className="ok-n">{t('overview.sales.grossSales')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {salesQuery.data.byStore.map((row) => (
                     <tr key={row.storeId}>
                       <td>{row.storeName}</td>
-                      <td>{row.orders}</td>
-                      <td>{row.itemsSold}</td>
-                      <td>{row.grossSales}</td>
+                      <td className="ok-n">{row.orders}</td>
+                      <td className="ok-n">{row.itemsSold}</td>
+                      <td className="ok-n">{row.grossSales}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
               <h3>{t('overview.sales.byChannel')}</h3>
-              <table>
+              <table className="ok-prices">
                 <thead>
                   <tr>
                     <th></th>
-                    <th>{t('overview.sales.orders')}</th>
-                    <th>{t('overview.sales.itemsSold')}</th>
-                    <th>{t('overview.sales.grossSales')}</th>
+                    <th className="ok-n">{t('overview.sales.orders')}</th>
+                    <th className="ok-n">{t('overview.sales.itemsSold')}</th>
+                    <th className="ok-n">{t('overview.sales.grossSales')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {salesQuery.data.byChannel.map((row) => (
                     <tr key={row.channelId}>
                       <td>{row.channelKey}</td>
-                      <td>{row.orders}</td>
-                      <td>{row.itemsSold}</td>
-                      <td>{row.grossSales}</td>
+                      <td className="ok-n">{row.orders}</td>
+                      <td className="ok-n">{row.itemsSold}</td>
+                      <td className="ok-n">{row.grossSales}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -295,70 +652,21 @@ function SalesSection({ storeId }: { storeId: string | undefined }) {
           )}
         </>
       )}
-    </section>
-  )
-}
-
-function RecentActivitySection() {
-  const { t } = useLocale()
-  const { tenantId } = useBusinessStore()
-  const query = useQuery({
-    queryKey: ['overview', 'recent-activity', tenantId],
-    // Reuses the existing list_changes tool (item 3.17) rather than a
-    // second near-identical endpoint — see src/index.ts's comment above
-    // the /overview routes.
-    queryFn: () => listChanges(tenantId),
-  })
-  const rows = (query.data?.changes ?? []).slice(0, 20)
-
-  return (
-    <section className="overview-section">
-      <h2>{t('overview.activity.title')}</h2>
-      {rows.length === 0 ? (
-        <p>{t('overview.activity.empty')}</p>
-      ) : (
-        <ul className="overview-activity-list">
-          {rows.map((row) => (
-            <li key={row.id}>
-              {row.entityTypeKey} · {row.operation} · {t('overview.activity.by')} {row.proposedBy} ·{' '}
-              {formatTimestamp(row.proposedAt)}
-            </li>
-          ))}
-        </ul>
+      {unmatchedOrderLines > 0 && (
+        <p className="ok-sub">
+          {fill(t('overview.sales.unmatched'), { n: unmatchedOrderLines })}{' '}
+          <button
+            type="button"
+            className="ok-link"
+            onClick={() => {
+              setParams((p) => p.set('type', 'order_line'))
+              navigate('data')
+            }}
+          >
+            {t('ok.check')}
+          </button>
+        </p>
       )}
-    </section>
-  )
-}
-
-function SystemStatusSection() {
-  const { t } = useLocale()
-  const { tenantId } = useBusinessStore()
-  const query = useQuery({
-    queryKey: ['overview', 'system-status', tenantId],
-    queryFn: () => getSystemStatus(tenantId),
-    refetchInterval: 30_000,
-  })
-  const data = query.data
-  if (!data) return null
-  const label = (ok: boolean) => (ok ? t('overview.status.ok') : t('overview.status.down'))
-
-  return (
-    <section className="overview-section">
-      <h2>{t('overview.status.title')}</h2>
-      <ul className="overview-status-list">
-        <li>
-          {t('overview.status.database')}: {label(data.database)}
-        </li>
-        <li>
-          {t('overview.status.jobWorker')}: {label(data.jobWorker)}
-        </li>
-        <li>
-          {t('overview.status.liveConnection')}: {label(data.liveConnection)}
-        </li>
-        <li>
-          {t('overview.status.lastFileReceived')}: {data.lastFileReceivedAt ? formatTimestamp(data.lastFileReceivedAt) : t('overview.summary.never')}
-        </li>
-      </ul>
     </section>
   )
 }
@@ -390,6 +698,26 @@ export function OverviewPage() {
   }
 
   const effectiveStoreId = storeId === ALL_STORES ? undefined : storeId
+  const hasOrders = useQuery({ queryKey: ['overview', 'has-orders', tenantId], queryFn: () => hasAnyRows(tenantId, 'order') })
+  // Item 3.43 (checked 2026-12-28): "every write starts it again before
+  // the last one finished" — a burst of writes (e.g. the AI entering 200
+  // prices) used to leave the page blank between each refetch.
+  // `keepPreviousData` keeps showing the last real result while a new one
+  // is on its way (useLiveUpdates.ts debounces the refetches themselves).
+  const needed = useQuery({
+    queryKey: ['overview', 'needed-attention', tenantId, effectiveStoreId ?? ALL_STORES],
+    queryFn: () => getNeededAttention(tenantId, effectiveStoreId),
+    enabled: !stillOnboarding,
+    placeholderData: keepPreviousData,
+  })
+  // Combos (dish_components) are excluded from the dish-cost table —
+  // see DishCostTable's own comment.
+  const comboIds = useQuery({
+    queryKey: ['overview', 'combo-dishes', tenantId],
+    queryFn: async () => new Set((await listEntities(tenantId, 'dish_component', { limit: 200 })).rows.map((row) => row.dishId as string)),
+    enabled: !stillOnboarding,
+    placeholderData: keepPreviousData,
+  })
 
   return (
     <section className="overview-page">
@@ -419,12 +747,12 @@ export function OverviewPage() {
           </ul>
         </div>
       ) : (
-        <div className="overview-sections">
-          <NeededAttentionSection storeId={effectiveStoreId} />
-          <DataSummarySection />
-          <SalesSection storeId={effectiveStoreId} />
-          <RecentActivitySection />
-          <SystemStatusSection />
+        <div className="ok-page">
+          <SystemWarning />
+          <NeedsYourOkSection />
+          {needed.data && <DishCostTable rows={needed.data.dishCosts} comboIds={comboIds.data ?? new Set()} />}
+          {needed.data && <GapsList gaps={needed.data.gaps} />}
+          {hasOrders.data && <SalesSection storeId={effectiveStoreId} unmatchedOrderLines={needed.data?.unmatchedOrderLines ?? 0} />}
         </div>
       )}
     </section>
