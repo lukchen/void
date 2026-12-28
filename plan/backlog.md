@@ -1326,7 +1326,7 @@ of them without scrolling a list of single changes and without asking what a wor
 
 ---
 
-## 3.43 — Home shows what matters, once · `in review`
+## 3.43 — Home shows what matters, once · `done`
 
 Depends on 3.41. Home listed 32 dishes with incomplete cost, about 150 lines, nearly all of them
 the same dozen or so gaps repeated in every combo.
@@ -1402,7 +1402,7 @@ listed once with the number of dishes it affects.
 
 ---
 
-## 3.47 — The AI can take back what it proposed · `in review`
+## 3.47 — The AI can take back what it proposed · `done`
 
 **Do this right after 3.43; it blocks the owner.** Found 2026-12-28 while entering the current menus.
 158 prices from September were still waiting for her when the platforms' current prices arrived. Of
@@ -1412,14 +1412,41 @@ ones proposed twice start unticked and the stale ones stay ticked: one press con
 
 - A tool to withdraw pending changes the same AI proposed: by id, by source, or by type. Only
   while pending. Withdrawing is not a decision about data in force, so rule 8 is untouched;
-  history shows "AI 撤回了"
-- A new proposal by the same AI for the same value replaces its own pending one instead of
-  standing beside it
-- "Needs your OK" separates first prices by the document they came from, and each card can be
-  declined as a whole, with undo
+  history shows "AI 撤回了" · **done**
+- ~~A new proposal by the same AI for the same value replaces its own pending one instead of
+  standing beside it~~ moved to 3.51
+- ~~"Needs your OK" separates first prices by the document they came from, and each card can be
+  declined as a whole, with undo~~ moved to 3.51
 
 **Acceptance:** 158 pending prices are withdrawn in one call and 201 others proposed; the owner sees
-only the new ones. The AI cannot withdraw what the owner or another AI proposed.
+only the new ones. The AI cannot withdraw what the owner or another AI proposed. (The `withdraw_changes`
+tool ships here; running it against the real 158/201 is the owner's own AI's job, not Claude Code's —
+see "Stage 3 acceptance" below.)
+
+---
+
+## 3.50 — `needed-attention` and the first-prices table open in under 1 s, for real · `todo`
+
+**Do this now, right after 3.47, before 3.48.** Found 2026-12-28: on the 43-dish test fixture,
+`GET /overview/needed-attention` issues 2599 queries; de-duplicated, only 354 distinct queries are
+actually needed — the unit-conversion table alone is read 154 times. 3.43's fix (concurrent per-dish
+costing) made this *feel* faster by overlapping round trips, but the query count itself was never
+cut; that is why real data still sits at ~1.1 s instead of safely under 1 s.
+
+- Share data already read within the same request — or read each shared table once, up front —
+  across every dish's cost computation inside one `getNeededAttention` call. Scope the sharing to
+  that one request only; never cache across requests, so a write right after still sees the fresh
+  value (rule 6, rule 9)
+- `GET /change-records/first-prices` was not touched by 3.43 and has the same shape of problem.
+  Fix it the same way, not a second mechanism
+- Both pages open within 1 s on the real data. The PR states the before/after wall-clock time and
+  query count for each
+- Home's top dishes: order by takeout (自取) price, descending, and take the first 8 — mains sort
+  to the top on their own because they cost more, with no hardcoded category/course name (rule 11)
+
+**Acceptance:** on the real data, both pages open in under 1 s, and the PR's description states the
+before/after time and query count for each. Home's first 8 dishes are ordered by takeout price,
+highest first, with no hardcoded dish category anywhere in the code.
 
 ---
 
@@ -1462,6 +1489,25 @@ does not say what a sale brings in. Void has nowhere to record an offer.
 
 **Acceptance:** agreed in the proposal, using one whole-order offer, one dish offer and one the
 platform pays part of.
+
+---
+
+## 3.51 — 3.47's leftover two: replace a stale proposal, decline a whole card · `todo`
+
+Split out of 3.47 2026-12-28 so the urgent withdraw tool could ship on its own. Needs a natural key
+for "the same value" (same entity, same field(s), same intended new value) and a redesign of the
+existing `pendingFirstPrices` grouping logic before either can be built — do not guess at either
+design here; scope it concretely in this item's own PR.
+
+- A new proposal by the same AI for the same value replaces its own still-pending one instead of
+  standing beside it (uses 3.47's `withdraw_changes`/`Writer.withdraw` under the hood, not a second
+  mechanism)
+- "Needs your OK" separates first prices by the document they came from, and each card can be
+  declined as a whole, with undo
+
+**Acceptance:** re-proposing a value already pending from the same AI leaves exactly one pending
+record, not two. A first-prices card from one source document can be declined in one step and
+undone in one step, without touching another source's card.
 
 ---
 
