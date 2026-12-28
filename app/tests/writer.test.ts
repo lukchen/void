@@ -231,3 +231,46 @@ describe('pending queue, confirmation and undo', () => {
     expect(nameField?.riskTier).toBe('auto')
   })
 })
+
+// Item 3.47: the AI taking back its own pending proposal.
+describe('withdraw', () => {
+  test('withdraws a pending change proposed by the same caller, never applying it', async () => {
+    const { tenantId, writer } = await setUpTenant()
+    const [recipe] = await db.insert(recipes).values({ tenantId, nameZh: '测试菜', nameEn: 'test dish', yieldQty: '1', yieldUnit: 'serving' }).returning()
+    if (!recipe) throw new Error('insert failed')
+    const [dish] = await db.insert(dishes).values({ tenantId, nameZh: '测试菜', nameEn: 'test dish', recipeId: recipe.id, price: '10.00' }).returning()
+    if (!dish) throw new Error('insert failed')
+
+    const record = await writer.propose({ entityTypeKey: 'dish', operation: 'update', rowId: dish.id, patch: { price: '12.00' }, proposedBy: 'local-ai' })
+    expect(record.status).toBe('pending')
+
+    const withdrawn = await writer.withdraw(record.id, 'local-ai')
+    expect(withdrawn.status).toBe('withdrawn')
+    expect(withdrawn.decidedBy).toBe('local-ai')
+
+    const [stillOld] = await db.select().from(dishes).where(eq(dishes.id, dish.id))
+    expect(stillOld?.price).toBe('10.00')
+  })
+
+  test('refuses to withdraw a change proposed by someone else', async () => {
+    const { tenantId, writer } = await setUpTenant()
+    const [ingredient] = await db.insert(ingredients).values({ tenantId, nameEn: 'placeholder', baseUnit: 'g' }).returning()
+    if (!ingredient) throw new Error('insert failed')
+    const record = await writer.propose({ entityTypeKey: 'ingredient', operation: 'update', rowId: ingredient.id, patch: { allergens: ['nuts'] }, proposedBy: 'local-ai' })
+
+    await expect(writer.withdraw(record.id, 'other-ai')).rejects.toThrow(WriterError)
+
+    const stillPending = await writer.get(record.id)
+    expect(stillPending?.status).toBe('pending')
+  })
+
+  test('refuses to withdraw a change that already left pending', async () => {
+    const { tenantId, writer } = await setUpTenant()
+    const [ingredient] = await db.insert(ingredients).values({ tenantId, nameEn: 'placeholder', baseUnit: 'g' }).returning()
+    if (!ingredient) throw new Error('insert failed')
+    const record = await writer.propose({ entityTypeKey: 'ingredient', operation: 'update', rowId: ingredient.id, patch: { allergens: ['nuts'] }, proposedBy: 'local-ai' })
+    await writer.approve(record.id, 'owner:庄太太')
+
+    await expect(writer.withdraw(record.id, 'local-ai')).rejects.toThrow(WriterError)
+  })
+})

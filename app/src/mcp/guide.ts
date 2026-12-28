@@ -105,6 +105,15 @@ with \`status: "pending"\` and tell the user what's waiting on them.
 owner 能）——做完一批工作后，用 \`status: "pending"\` 调一下 \`list_changes\`，把等待
 处理的内容告诉用户。
 
+If you are about to re-propose values you already proposed (a fresh read of the same
+menu, say), call \`withdraw_changes\` first for the stale ones still \`pending\` — by
+\`id\`, \`entity_type_key\`, or \`raw_file_id\` — so the owner never sees both the old
+and the new waiting together. It only ever touches your own still-pending proposals.
+
+如果要重新提交你已经提过的内容（比如重新读了一遍同一份菜单），先用
+\`withdraw_changes\` 撤回还在 \`pending\` 的旧的——按 \`id\`、\`entity_type_key\` 或
+\`raw_file_id\`——这样用户不会同时看到新旧两份在等。它只会动你自己还没被决定的提议。
+
 ## What one sale uses / 每份用量
 
 A dish costs **one sale**, not the whole recipe: \`recipe_quantity\` (default 1, in the

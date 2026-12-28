@@ -18,6 +18,15 @@
 
 ---
 
+## 2026-12-28 — 3.47（第一条）：AI 能撤回自己还没被决定的提议
+
+**做了什么**：`change_records.status` 新增 `withdrawn`（迁移，只加不改，`0034_withdrawn_status.sql`）；`Writer.withdraw(id, by, now?)` 仿照 `reject()`，只在 `status='pending'` 且 `proposedBy === by` 时才把它改成 `withdrawn`——不是对数据的决定，规则 8 不涉及。新增 AI 工具 `withdraw_changes`（`src/tools/changes.ts`，和 `list_changes` 同一处），按 `id`、`entity_type_key`、`raw_file_id`（经 `patch->>'provenance_id'` 关联到 `provenance.raw_file_id`）筛选，始终只限定在调用者自己尚未被决定的提议上，拿不到的永远不报错，只是不在结果里。`list_changes` 的 `status` 枚举、Pending 页的状态翻译（`pending.status.withdrawn`）同步加上；Pending 页本来就按状态字符串通用渲染历史，不用改代码。
+**没做的**（本条验收文字之外，留给以后，已经在 3.47 条目里标注）：同一个 AI 对同一个值重新提议时自动顶替自己原来那条待确认的（而不是摆在一起）；「等你确认」按首次售价的来源文件分组、整份可以一起拒绝并撤销——这两条需要先定义"同一个值"的自然键、以及现有 `pendingFirstPrices` 分组逻辑的重新设计，留到 3.47 的后续或单独条目。
+**说明**：没有新依赖。迁移只加枚举值，向前兼容。
+**影响**：`plan/backlog.md` 3.47。
+
+---
+
 ## 2026-12-28 — 新增 3.49：平台优惠
 
 **起因**：用户说明三鲜泡粉在某平台标价更高是故意的，因为有平台优惠，之后会让 AI 把各平台的活动和优惠录进来。Void 现在没有地方记。
