@@ -1349,8 +1349,64 @@ the same dozen or so gaps repeated in every combo.
   said 164
 - `get_needed_attention` returns the same grouping, so the owner's AI and the page agree
 
+**Checked on the real data 2026-12-28 (branch at `91b8371`) — not ready to merge:**
+
+- The dish table lists every dish and combo (49 rows), so the page is 2600 px tall with the right
+  side empty: the exact complaint this item exists for. Show the main dishes sold singly, about
+  eight, the rest behind "全部"; sides, drinks and combos are not on Home
+- `GET /overview/needed-attention` took 3 s when idle and 13 s while data was being entered, and
+  the page is blank meanwhile. Every write starts it again before the last one finished. Cost many
+  dishes in one go, let a burst of writes cause one refresh, and keep showing the last result.
+  **Home and the price table open within 1 s on the real data**
+- The wording is not the mock-up's: "缺少首选报价", "配方没写数量 (适量（待定）)", Chinese and
+  English names together. Use its questions ("牛油多少钱一磅？") in the display language
+- A missing amount has no "填用量" button, only a missing price has one
+- An ingredient whose estimated price waits for confirmation is still listed as missing
+- "没有配方" should read as that, not as "还差 1 样"; 14 new dishes have none yet, so group them:
+  "14 道菜还没有配方"
+- Column headings do not line up with the numbers under them
+
 **Acceptance:** with the real data, everything that needs work fits on one screen, each cause
 listed once with the number of dishes it affects.
+
+---
+
+## 3.47 — The AI can take back what it proposed · `todo`
+
+**Do this right after 3.43; it blocks the owner.** Found 2026-12-28 while entering the current menus.
+158 prices from September were still waiting for her when the platforms' current prices arrived. Of
+the 134 channel prices, 15 are still right. The AI cannot withdraw its own proposals, and she can
+only refuse them one by one. Entering the new prices would put both in the same card, where the
+ones proposed twice start unticked and the stale ones stay ticked: one press confirms the wrong ones.
+
+- A tool to withdraw pending changes the same AI proposed: by id, by source, or by type. Only
+  while pending. Withdrawing is not a decision about data in force, so rule 8 is untouched;
+  history shows "AI 撤回了"
+- A new proposal by the same AI for the same value replaces its own pending one instead of
+  standing beside it
+- "Needs your OK" separates first prices by the document they came from, and each card can be
+  declined as a whole, with undo
+
+**Acceptance:** 158 pending prices are withdrawn in one call and 201 others proposed; the owner sees
+only the new ones. The AI cannot withdraw what the owner or another AI proposed.
+
+---
+
+## 3.48 — Stop using things that are out of date · `todo`
+
+Found 2026-12-28. The owner asked to remove dishes and ingredients that are gone. A dish can be
+paused; nothing else can be retired, by her or by her AI.
+
+- Ingredients, suppliers, recipes, option groups and channels can be marked "不再使用". They leave
+  lists, search, pickers and "missing" counts; past orders and history keep them; it can be undone
+- Refuse with the list of dishes when something in use would be retired
+- An option group can be taken off a dish. Today the link can only be pointed at another group
+- Offer it: "这 4 种原料已经没有菜在用". `get_needed_attention` returns them too, so the owner's AI
+  can propose it. An ingredient of paused dishes only counts as unused
+- The dish list shows what is on sale by default; paused dishes sit behind "已停售"
+
+**Acceptance:** with 台北夜市卤肉饭 paused, the ingredients only it uses are offered as unused, retired in
+one step, gone from every list, and back after one undo.
 
 ---
 
@@ -1571,3 +1627,15 @@ Work that should exist but isn't scheduled. Append here rather than implementing
 - `GET /change-records/first-prices` takes about 2 s on the real data (58 rows): it costs every dish
   one by one. Fine while the page reads it ahead of time; Home and Menu (3.43, 3.44) need every
   dish's cost as well, so a way to cost many dishes in one go is worth having then.
+- **An option nothing is recorded for looks free.** "加辣", "手工拉面" or "加牛杂" without an
+  option_change return `extraCost: "0"` and nothing in `missing`, although the tool says unknown is
+  null, never 0. It needs a way to say "changes nothing" (不辣) apart from "not recorded yet".
+  Found 2026-12-28.
+- An option can be chosen up to N times on some platforms (Otter: "up to 3 per item").
+  `allow_repeat` is only yes or no. Found 2026-12-28.
+- A dish without a price on a channel falls back to its own price, so "not sold there" cannot be
+  recorded: combos are only on Fantuan and HungryPanda, and a dish may be paused on one platform and
+  on sale on another. Found 2026-12-28.
+- Menus are read from the platforms' own pages by the owner's AI, about 200 prices at a time.
+  Comparing a fresh menu with what Void has and proposing only the differences (new, gone, changed)
+  would make this a weekly habit rather than a project. Found 2026-12-28.
