@@ -33,9 +33,9 @@ describe('item 3.36 — dishes without a recipe', () => {
     expect((await call('get_dish_allergens', { dish: '兰州牛肉拉面' })).known).toBe(false)
 
     // Paused: nobody needs to act on it.
-    expect((await getNeededAttention(db, tenantId)).dishesWithIncompleteCost).toHaveLength(1)
+    expect((await getNeededAttention(db, tenantId)).dishCosts.filter((d) => !d.complete)).toHaveLength(1)
     await call('update_dish', { id: rowId, paused: true })
-    expect((await getNeededAttention(db, tenantId)).dishesWithIncompleteCost).toEqual([])
+    expect((await getNeededAttention(db, tenantId)).dishCosts.filter((d) => !d.complete)).toEqual([])
   })
 
   test('可乐 is sold directly from the ingredient, at its quote', async () => {

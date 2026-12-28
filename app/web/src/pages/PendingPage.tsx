@@ -3,14 +3,14 @@ import { useEffect, useState } from 'react'
 import { approveChange, getChangeHistory, putBackChanges, rejectChange, type Decision, type NeedsYourOk, type RecentDecision } from '../api/client.js'
 import { useBusinessStore } from '../business/BusinessStoreContext.js'
 import { changeActor, changeValue } from '../changes.js'
-import { decisionTitle, exactMoney, fill, list, recentTitle, shortName, unitName } from '../decisions.js'
+import { exactMoney, fill, recentTitle, shortName, unitName } from '../decisions.js'
 import { useLocale } from '../i18n/LocaleContext.js'
 import type { TranslationKey } from '../i18n/translations.js'
 import { useRouter } from '../router/Router.js'
 import { localized, namesFirst } from './data/shared.js'
 import { FirstPricesPage, priceReviewQuery } from './ok/FirstPricesPage.js'
 import { GroupPage } from './ok/GroupPage.js'
-import { ChangeAbout, useCurrency, useNeedsYourOk, useTypes, type Decide } from './ok/shared.js'
+import { ChangeAbout, DecisionCards, useCurrency, useNeedsYourOk, useTypes, type Decide } from './ok/shared.js'
 
 function formatDate(value: string): string {
   return new Date(value).toLocaleString()
@@ -94,10 +94,9 @@ export function PendingPage() {
 }
 
 function Overview({ data, canDecide, done }: { data: NeedsYourOk; canDecide: boolean } & Decide) {
-  const { t, locale } = useLocale()
+  const { t } = useLocale()
   const { tenantId } = useBusinessStore()
   const { navigate } = useRouter()
-  const { typeName } = useTypes()
   const queryClient = useQueryClient()
   const cards = data.decisions.filter((decision) => decision.kind !== 'single')
   const singles = data.decisions.filter((decision) => decision.kind === 'single')
@@ -109,36 +108,12 @@ function Overview({ data, canDecide, done }: { data: NeedsYourOk; canDecide: boo
     if (hasPrices) void queryClient.prefetchQuery({ ...priceReviewQuery(tenantId), staleTime: 60_000 })
   }, [hasPrices, queryClient, tenantId])
 
-  const about = (decision: Decision): string => {
-    if (decision.kind === 'first_prices') {
-      const n = decision.channelIds.length
-      return [n > 0 && fill(t('ok.sub.channels'), { n }), decision.optionPrices > 0 && decision.optionPrices < decision.count && t('ok.sub.options')].filter(Boolean).join(locale === 'zh' ? '，' : ', ')
-    }
-    const names = decision.items.map((item) => (decision.entityTypeKey === 'quote' ? data.labels[String(item.change.patch.ingredient_id)] : data.labels[item.change.rowId])).filter((name) => name !== undefined)
-    const shown = list(names.slice(0, 3).map((name) => shortName(name, locale)), locale)
-    return names.length > 3 ? fill(t('ok.sub.andMore'), { names: shown }) : shown
-  }
-
   return (
     <>
       <header className="ok-c12">
         <h1>{t('nav.pending')}</h1>
         <p className="ok-sub">{t(data.decisions.length > 0 ? 'ok.intro' : 'ok.empty')}</p>
-        {cards.length > 0 && (
-          <div className="ok-cards">
-            {cards.map((decision) => (
-              <div key={decision.key} className="ok-card ok-decision">
-                <div>
-                  <strong>{decisionTitle(decision, { t, typeName })}</strong>
-                  <span>{about(decision)}</span>
-                </div>
-                <button type="button" className="ok-btn" onClick={() => navigate('pending', decision.key)}>
-                  {t('ok.check')}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        <DecisionCards data={data} onOpen={(key) => navigate('pending', key)} />
         {data.waiting > 0 && <p className="ok-sub ok-waiting">{fill(t('ok.waiting'), { n: data.waiting })}</p>}
       </header>
       {singles.length > 0 && (

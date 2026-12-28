@@ -70,7 +70,11 @@ describe('item 3.34 — unknown amounts are visible', () => {
     expect(water).toMatchObject({ quoteId: null, pricePerUnit: '0', lineCost: '0' })
     await call('create_recipe_line', { recipe_id: '泡粉', ingredient_id: '水', quantity_note: '适量' })
     expect(await cost()).toMatchObject({ complete: true, totalCost: '3' })
-    expect((await call('get_needed_attention', {})).ingredientsWithoutPreferredQuote.map((i: any) => i.name)).toEqual(['猪油'])
+    // Item 3.43: an ingredient with no quote is a gap only once some
+    // dish's cost actually depends on it — 猪油 is not in any recipe in
+    // this test, so it is not a cause anything here needs the owner's
+    // attention for.
+    expect((await call('get_needed_attention', {})).gaps).toEqual([])
     expect(await runCalculationField(db, tenantId, 'preferred_quote_price', { ingredientId: water!.ingredientId }, 'pricePerUnit')).toEqual({ value: '0', incomplete: null })
   })
 

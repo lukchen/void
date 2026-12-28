@@ -4,7 +4,7 @@ import { calculateDishAllergens } from '../blocks/allergens.js'
 import { calculateDishCost } from '../blocks/dish-cost.js'
 import type { DishChoice } from '../blocks/dish-choices.js'
 import { listDishOptions } from '../blocks/dish-options.js'
-import { describeMissing } from '../blocks/missing.js'
+import { describeAllMissing, describeMissing } from '../blocks/missing.js'
 import { calculateDishPrice } from '../blocks/pricing.js'
 import { businesses } from '../db/business-schema.js'
 import { quotes, suppliers } from '../db/schema.js'
@@ -77,7 +77,7 @@ export const GET_NEEDED_ATTENTION_TOOL_DEFINITION: ToolDefinition = {
   entityTypeKey: '*',
   operation: 'read',
   description:
-    'The overview\'s list of what still needs work: changes waiting for the owner, dishes whose cost is incomplete and why, ingredients without a preferred quote, order lines matched to no dish. Call it after entering data to check your own work. 总览页的「需要处理」清单。',
+    'The Home page\'s list of what still needs work: changes waiting for the owner, dishes whose cost is incomplete and why, gaps grouped by cause (one entry per missing quote, amount or recipe, with how many dishes it affects — same grouping the page shows), order lines matched to no dish. Call it after entering data to check your own work. 首页「需要处理」的清单，缺口按原因分组，同一页面一致。',
   inputSchema: { type: 'object', properties: {}, required: [] },
 }
 
@@ -156,13 +156,21 @@ export async function executeGetDishAllergens(ctx: ToolContext, input: Record<st
   return { dish: dish.label, ...(await calculateDishAllergens(ctx.db, ctx.tenantId, dish.id, await resolveChoices(ctx, dish.id, choices))) }
 }
 
+// Item 3.43: the same grouping the Home page shows (rule 5) — one cause
+// per gap, with how many dishes it affects, rather than one entry per
+// dish repeating the same dozen causes.
 export async function executeGetNeededAttention(ctx: ToolContext) {
   const needed = await getNeededAttention(ctx.db, ctx.tenantId)
   const named = (row: { nameZh: string | null; nameEn: string | null }) => labelOf({ name_zh: row.nameZh ?? '', name_en: row.nameEn ?? '' })
+  const incomplete = needed.dishCosts.filter((dish) => !dish.complete)
   return {
     pendingChanges: needed.pendingChanges,
-    dishesWithIncompleteCost: needed.dishesWithIncompleteCost.map((dish) => ({ id: dish.id, name: named(dish), reason: dish.error })),
-    ingredientsWithoutPreferredQuote: needed.ingredientsWithoutPreferredQuote.map((row) => ({ id: row.id, name: named(row) })),
+    dishesWithIncompleteCost: incomplete.map((dish) => ({
+      id: dish.id,
+      name: named(dish),
+      reason: dish.missing.length > 0 ? describeAllMissing(dish.missing) : dish.error,
+    })),
+    gaps: needed.gaps.map((gap) => ({ kind: gap.kind, id: gap.id, name: gap.name, reason: describeMissing(gap), affectedDishes: gap.affectedDishIds.length })),
     unmatchedOrderLines: needed.unmatchedOrderLines,
   }
 }

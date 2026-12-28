@@ -67,12 +67,14 @@ describe('overview/service — getNeededAttention', () => {
 
     const result = await getNeededAttention(db, tenantId)
 
-    expect(result.dishesWithIncompleteCost).toHaveLength(1)
-    expect(result.dishesWithIncompleteCost[0]?.id).toBe(brokenDish.id)
-    expect(result.dishesWithIncompleteCost[0]?.error).toBe('no preferred quote for unquoted')
+    const incomplete = result.dishCosts.filter((dish) => !dish.complete)
+    expect(incomplete).toHaveLength(1)
+    expect(incomplete[0]?.id).toBe(brokenDish.id)
+    expect(incomplete[0]?.missing).toEqual([{ kind: 'quote', entityTypeKey: 'ingredient', id: ingredientB.id, name: 'unquoted' }])
+    expect(result.dishCosts.find((dish) => dish.id === healthyDish.id)).toMatchObject({ complete: true })
   })
 
-  test('finds ingredients with no preferred quote, counts pending changes and unmatched order lines', async () => {
+  test('groups a missing quote as one gap shared by every dish that needs it, counts pending changes and unmatched order lines', async () => {
     const tenantId = await setUpTenant()
     const [withQuote] = await db.insert(ingredients).values({ tenantId, nameEn: 'has quote', baseUnit: 'g' }).returning()
     const [withoutQuote] = await db.insert(ingredients).values({ tenantId, nameEn: 'no quote', baseUnit: 'g' }).returning()
@@ -86,6 +88,17 @@ describe('overview/service — getNeededAttention', () => {
     await db
       .insert(quotes)
       .values({ tenantId, ingredientId: withoutQuote.id, supplierId: supplier.id, pricePerUnit: '2.00', unit: 'g', preferred: false, quotedAt: new Date() })
+
+    // Two dishes, both needing the unquoted ingredient: one gap, affecting
+    // both — not a repeat of the same cause for each dish (item 3.43).
+    const [recipeA] = await db.insert(recipes).values({ tenantId, nameEn: 'recipe A', yieldQty: '1', yieldUnit: 'serving' }).returning()
+    const [recipeB] = await db.insert(recipes).values({ tenantId, nameEn: 'recipe B', yieldQty: '1', yieldUnit: 'serving' }).returning()
+    if (!recipeA || !recipeB) throw new Error('insert failed')
+    await db.insert(recipeLines).values({ tenantId, recipeId: recipeA.id, ingredientId: withoutQuote.id, quantity: '10', unit: 'g' })
+    await db.insert(recipeLines).values({ tenantId, recipeId: recipeB.id, ingredientId: withoutQuote.id, quantity: '5', unit: 'g' })
+    const [dishA] = await db.insert(dishes).values({ tenantId, nameEn: 'dish A', recipeId: recipeA.id }).returning()
+    const [dishB] = await db.insert(dishes).values({ tenantId, nameEn: 'dish B', recipeId: recipeB.id }).returning()
+    if (!dishA || !dishB) throw new Error('insert failed')
 
     await db.insert(changeRecords).values({
       tenantId,
@@ -107,9 +120,9 @@ describe('overview/service — getNeededAttention', () => {
 
     const result = await getNeededAttention(db, tenantId)
 
-    const unquotedIds = result.ingredientsWithoutPreferredQuote.map((row) => row.id)
-    expect(unquotedIds).toContain(withoutQuote.id)
-    expect(unquotedIds).not.toContain(withQuote.id)
+    expect(result.gaps).toHaveLength(1)
+    expect(result.gaps[0]).toMatchObject({ kind: 'quote', id: withoutQuote.id, name: 'no quote' })
+    expect(result.gaps[0]?.affectedDishIds.sort()).toEqual([dishA.id, dishB.id].sort())
     expect(result.pendingChanges).toBe(1)
     expect(result.unmatchedOrderLines).toBe(1)
   })

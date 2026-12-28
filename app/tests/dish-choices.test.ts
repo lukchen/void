@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from 'vitest'
 import { calculateDishAllergens } from '../src/blocks/allergens.js'
 import { composeDish, type DishChoice } from '../src/blocks/dish-choices.js'
 import { calculateDishCost } from '../src/blocks/dish-cost.js'
+import { describeAllMissing } from '../src/blocks/missing.js'
 import { listDishOptions } from '../src/blocks/dish-options.js'
 import { isFirstPrice, reviewFirstPrices } from '../src/blocks/price-review.js'
 import { calculateDishPrice } from '../src/blocks/pricing.js'
@@ -192,7 +193,8 @@ describe('item 3.37 — 天津黄汤牛肉拉面: choices', () => {
     await db.update(options).set({ isDefault: false }).where(eq(options.id, thin!.optionId))
     const cost = await calculateDishCost(db, env.tenantId, env.noodles)
     expect(cost).toMatchObject({ complete: false, totalCost: null, missing: [{ kind: 'choice', name: '面型' }] })
-    expect((await getNeededAttention(db, env.tenantId)).dishesWithIncompleteCost.map((d) => d.error)).toEqual(['nothing chosen for 面型, and it has no default'])
+    const needed = await getNeededAttention(db, env.tenantId)
+    expect(needed.dishCosts.filter((d) => !d.complete).map((d) => describeAllMissing(d.missing))).toEqual(['nothing chosen for 面型, and it has no default'])
   })
 
   test('an amount nobody stated, and a swap for something not in the recipe, make the cost incomplete', async () => {
