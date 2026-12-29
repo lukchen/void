@@ -1450,7 +1450,7 @@ highest first, with no hardcoded dish category anywhere in the code.
 
 ---
 
-## 3.52 — Performance tests, so it stays fast · `todo`
+## 3.52 — Performance tests, so it stays fast · `in review`
 
 **Do this next, before 3.48.** Asked for by the owner 2026-12-28. Home took 3–13 s and the price table
 7 s on the real data while every test was green: nothing looked at speed. 3.50 fixed it by going
