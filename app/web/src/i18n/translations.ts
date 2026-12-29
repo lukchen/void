@@ -450,6 +450,12 @@ const dictionary = {
     'overview.status.down': '异常',
     'overview.status.warn': '{names}出问题了，打开「设置」看看该怎么办',
     'settings.details.title': '很少用到的',
+    'settings.details.slowRequests.title': '最近较慢的请求',
+    'settings.details.slowRequests.empty': '最近没有较慢的请求',
+    'settings.details.slowRequests.path': '路径',
+    'settings.details.slowRequests.time': '耗时',
+    'settings.details.slowRequests.queries': '查询次数',
+    'settings.details.slowRequests.at': '时间',
 
     // Item 3.16
     'import.title': '导入',
@@ -935,6 +941,12 @@ const dictionary = {
     'overview.status.down': 'Down',
     'overview.status.warn': "{names} having trouble — open Settings to see what to do",
     'settings.details.title': 'Rarely needed',
+    'settings.details.slowRequests.title': 'Recent slow requests',
+    'settings.details.slowRequests.empty': 'No slow requests recently',
+    'settings.details.slowRequests.path': 'Path',
+    'settings.details.slowRequests.time': 'Time',
+    'settings.details.slowRequests.queries': 'Queries',
+    'settings.details.slowRequests.at': 'When',
 
     // Item 3.16
     'import.title': 'Import',
