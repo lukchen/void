@@ -36,7 +36,7 @@ const dishChoice = z.object({
 export const dishChoicesInput = z.array(dishChoice).max(100)
 export type DishChoice = z.infer<typeof dishChoice>
 
-type OptionChange = typeof optionChanges.$inferSelect
+export type OptionChange = typeof optionChanges.$inferSelect
 
 export interface DishOption {
   id: string
@@ -99,7 +99,7 @@ export async function loadOptionChanges(db: Database, tenantId: string, optionId
   return groupBy(rows, (row) => row.optionId)
 }
 
-export async function loadOptionGroups(db: Database, tenantId: string, dishId: string): Promise<DishOptionGroup[]> {
+export async function loadOptionGroups(db: Database, tenantId: string, dishId: string, cache?: CostCache): Promise<DishOptionGroup[]> {
   const rows = await db
     .select({ group: optionGroups, option: options })
     .from(dishOptionGroups)
@@ -120,7 +120,12 @@ export async function loadOptionGroups(db: Database, tenantId: string, dishId: s
       asc(options.nameEn),
       asc(options.id),
     )
-  const changes = await loadOptionChanges(db, tenantId, rows.flatMap((row) => (row.option ? [row.option.id] : [])))
+  const optionIds = rows.flatMap((row) => (row.option ? [row.option.id] : []))
+  // Item 3.52: several dishes often share one option group (e.g. "no
+  // onion" on every noodle dish) — caching by dishId alone still re-reads
+  // this group's own option_changes once per dish that shares it, so it's
+  // cached by option id here instead, shared across every dish's call.
+  const changes = cache ? await cache.optionChanges(optionIds) : await loadOptionChanges(db, tenantId, optionIds)
   return [...groupBy(rows, (row) => row.group.id).values()].map((groupRows) => {
     const { group } = groupRows[0]!
     return {

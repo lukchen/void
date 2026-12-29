@@ -746,6 +746,23 @@ export async function getSystemStatus(tenantId: string): Promise<SystemStatus> {
   return result
 }
 
+// Item 3.52: the slowest recent requests, process-wide — see
+// src/lib/request-perf.ts for why this carries no per-tenant data.
+export interface SlowRequest {
+  method: string
+  path: string
+  ms: number
+  queryCount: number
+  at: string
+}
+
+export async function getSlowRequests(tenantId: string): Promise<SlowRequest[]> {
+  const { result } = await request<{ result: SlowRequest[] }>('/overview/slow-requests', {
+    headers: { 'x-tenant-id': tenantId },
+  })
+  return result
+}
+
 export interface SalesTotals {
   orders: number
   itemsSold: string

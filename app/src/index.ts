@@ -66,6 +66,7 @@ import {
   validateUpload,
 } from './import/service.js'
 import { getDataSummary, getNeededAttention, getSystemStatus } from './overview/service.js'
+import { getSlowRequests, recordSlowRequest, SLOW_REQUEST_THRESHOLD_MS, trackPoolQueriesForRequests, withQueryCounting } from './lib/request-perf.js'
 import { Provenance } from './provenance/service.js'
 import { listChangeRecords } from './tools/changes.js'
 import { describeChanges } from './entities/describe.js'
@@ -107,6 +108,20 @@ if (isLocalMode) {
     await next()
   })
 }
+
+// Item 3.52: times every request and counts the queries it made, so a
+// slow one can be found later under Settings' developer details — never
+// its path's query string, body, or which tenant, only the route and the
+// numbers (src/lib/request-perf.ts has the full reasoning).
+trackPoolQueriesForRequests(pool)
+app.use('*', async (c, next) => {
+  const start = performance.now()
+  const { queryCount } = await withQueryCounting(() => next())
+  const ms = performance.now() - start
+  if (ms > SLOW_REQUEST_THRESHOLD_MS) {
+    recordSlowRequest({ method: c.req.method, path: c.req.path, ms: Math.round(ms), queryCount, at: new Date().toISOString() })
+  }
+})
 
 app.get('/health', (c) => c.json({ ok: true }))
 
@@ -1099,6 +1114,19 @@ app.get('/overview/system-status', async (c) => {
   }
   const result = await getSystemStatus(db, actor.tenantId)
   return c.json({ result })
+})
+
+// Item 3.52: process-wide, like the status booleans above it — the same
+// server serves every tenant a hosted instance has, so this is not
+// scoped to one, only gated behind the same login as the rest of this
+// page.
+app.get('/overview/slow-requests', async (c) => {
+  try {
+    await requireActor(c)
+  } catch (error) {
+    return handleAuthError(c, error)
+  }
+  return c.json({ result: getSlowRequests() })
 })
 
 const overviewSalesQuery = z.object({

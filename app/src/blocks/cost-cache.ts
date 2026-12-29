@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { dishes, ingredients, recipes } from '../db/schema.js'
 import { type CurrentPrice, findPreferredQuote, loadFreeIngredients } from './cost.js'
-import { loadComponents as loadComponentsDirect, loadOptionGroups as loadOptionGroupsDirect } from './dish-choices.js'
+import { loadComponents as loadComponentsDirect, loadOptionChanges, loadOptionGroups as loadOptionGroupsDirect, type OptionChange } from './dish-choices.js'
 import { type RecipeLine, loadRecipeLines as loadRecipeLinesDirect } from './recipe-expansion.js'
 import { type ConversionEdge, loadConversionEdges } from './unit-conversion.js'
 import { loadYieldRatios } from './yield-loss.js'
@@ -49,6 +49,7 @@ export class CostCache {
   private readonly dishBaseRows = new Map<string, ReturnType<CostCache['loadDishBaseRow']>>()
   private readonly optionGroupRows = new Map<string, ReturnType<typeof loadOptionGroupsDirect>>()
   private readonly componentRows = new Map<string, ReturnType<typeof loadComponentsDirect>>()
+  private readonly optionChangeRows = new Map<string, Promise<OptionChange[]>>()
 
   constructor(
     private readonly db: Database,
@@ -155,10 +156,23 @@ export class CostCache {
   optionGroups(dishId: string): ReturnType<typeof loadOptionGroupsDirect> {
     let cached = this.optionGroupRows.get(dishId)
     if (!cached) {
-      cached = loadOptionGroupsDirect(this.db, this.tenantId, dishId)
+      cached = loadOptionGroupsDirect(this.db, this.tenantId, dishId, this)
       this.optionGroupRows.set(dishId, cached)
     }
     return cached
+  }
+
+  // One option's changes, shared by every dish whose option group includes
+  // it — several dishes commonly point at the same group (item 3.52).
+  async optionChanges(optionIds: string[]): Promise<Map<string, OptionChange[]>> {
+    const missing = optionIds.filter((id) => !this.optionChangeRows.has(id))
+    if (missing.length > 0) {
+      const loaded = loadOptionChanges(this.db, this.tenantId, missing)
+      for (const id of missing) this.optionChangeRows.set(id, loaded.then((rows) => rows.get(id) ?? []))
+    }
+    const result = new Map<string, OptionChange[]>()
+    for (const id of optionIds) result.set(id, await this.optionChangeRows.get(id)!)
+    return result
   }
 
   components(dishId: string): ReturnType<typeof loadComponentsDirect> {

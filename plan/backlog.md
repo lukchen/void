@@ -1450,7 +1450,7 @@ highest first, with no hardcoded dish category anywhere in the code.
 
 ---
 
-## 3.52 — Performance tests, so it stays fast · `todo`
+## 3.52 — Performance tests, so it stays fast · `in review`
 
 **Do this next, before 3.48.** Asked for by the owner 2026-12-28. Home took 3–13 s and the price table
 7 s on the real data while every test was green: nothing looked at speed. 3.50 fixed it by going
@@ -1476,6 +1476,30 @@ from 1839 to 335 and from 4270 to 474 queries. Nothing stops it from creeping ba
 
 **Acceptance:** undoing 3.50 makes CI fail and name the endpoint and the repeated query. A test that
 costs dishes one by one with a query each fails too. The suite adds less than 60 s to CI.
+
+---
+
+## 3.53 — Say when the AI's connection is running old code · `todo`
+
+**Do this right after 3.52.** Found 2026-12-28: the owner updated Void, Claude kept the old MCP
+process running (she hadn't fully quit it), and neither she nor her AI could tell — `get_connection`
+worked fine, but the new `withdraw_changes` tool was simply missing, with nothing saying why. Item
+3.46 already gives the HTTP server a `VOID_CODE_VERSION`/`instanceInfo()` so `scripts/launch.mjs` and
+`stop.mjs` can tell an old instance from a current one; the MCP stdio process (`src/mcp/stdio.ts`) has
+no equivalent today.
+
+- The MCP process reads its own code version at startup (the same `VOID_CODE_VERSION` item 3.46
+  already sets) and compares it against the version the current code on disk would report
+- When they differ, say so in `get_connection`'s result and in the result of every write, in words
+  the AI will pass on: "Void has been updated — please fully quit and reopen Claude", not a code or
+  version number
+- The Settings page's AI-connection section shows the same notice when it applies, with the exact
+  steps to fully quit (not just close the window) for the platforms Void supports
+- Better still, if the stdio process can pick up the new tool list and code without the user quitting
+  anything — look into it, but don't block the notice on it being possible
+
+**Acceptance:** update Void without restarting Claude — both the AI and the owner see the notice.
+Restart Claude — the notice is gone.
 
 ---
 
