@@ -23,9 +23,15 @@ import { trackQueries } from '../src/lib/query-tracking.js'
 import { getNeededAttention } from '../src/overview/service.js'
 import { executeTool, type ToolContext } from '../src/tools/execute.js'
 
-// Target on a normal PC: a page's data within 1s, a write within 2s.
+// Target on a normal PC: a page's data within 1s, a write within 2s. CI
+// runs this same script (see .github/workflows/ci.yml) on a shared,
+// often-slower runner, so it only fails at 5x the target — enough to
+// catch a real collapse, not noise from the runner having a slow minute.
 const READ_TARGET_MS = 1000
 const WRITE_TARGET_MS = 2000
+const CI_MULTIPLIER = 5
+
+let sawCollapse = false
 
 async function timed<T>(label: string, targetMs: number, run: () => Promise<T>): Promise<void> {
   const start = performance.now()
@@ -33,6 +39,10 @@ async function timed<T>(label: string, targetMs: number, run: () => Promise<T>):
   const ms = performance.now() - start
   const flag = ms > targetMs ? ' SLOW' : ''
   console.log(`${label.padEnd(40)} ${ms.toFixed(0).padStart(6)} ms  ${String(total).padStart(5)} queries  ${repeats.length} repeated${flag}`)
+  if (ms > targetMs * CI_MULTIPLIER) {
+    console.error(`${label}: ${ms.toFixed(0)}ms is over ${CI_MULTIPLIER}x its ${targetMs}ms target`)
+    sawCollapse = true
+  }
 }
 
 async function main() {
@@ -78,6 +88,7 @@ async function main() {
   )
 
   await pool.end()
+  if (sawCollapse) process.exit(1)
 }
 
 main().catch((error) => {

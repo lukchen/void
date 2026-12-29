@@ -28,6 +28,9 @@ jobs:
       - name: unit tests
         working-directory: app
         run: npm test # brings up Postgres (pgvector) and migrates via the pretest hook
+      - name: performance check
+        working-directory: app
+        run: npm run perf # item 3.52: times the same endpoints the query-count tests cover; a shared runner only fails on a real collapse (5x target), not a slow minute
 
   # On failure, post the failing steps as a PR comment so the error is readable
   # without downloading logs (which needs auth).
