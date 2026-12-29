@@ -18,6 +18,15 @@
 
 ---
 
+## 2026-12-28 — 新增 3.52：性能测试；测试规则加一条
+
+**起因**：用户要求「the app also needs performance tests to avoid performance regression」。首页曾要 3–13 秒，但所有测试都是绿的，因为没有任何测试看速度。
+**改了什么**：`plan/backlog.md` 加入 3.52，排在 3.48 前面；`CLAUDE.md`「Testing」加一条。CI 里数查询次数，不卡毫秒，因为次数在哪台机器上都一样；时间另外量。
+**验收记录**：3.50 由用户的 AI 在独立环境用另一份数据复核：2599 条查询降到 338 条，652 ms 降到 196 ms，43 道菜的成本和缺口与改前逐字相同。
+**顺序**：3.52 → 3.48 → 3.49 → 3.51 → 3.44 → 3.45。
+
+---
+
 ## 2026-12-28 — 3.50：真实数据上两页查询去重，首页按自取价排前 8
 
 **做了什么**：新增 `CostCache`（`app/src/blocks/cost-cache.ts`）——一次请求范围内的缓存层，记住租户级的单位换算表、出成率、免费原料清单，以及按 id 查的配方、配方行、原料、首选报价、菜品底层行、选项组、套餐组成。作为可选的最后一个参数串进整条算价链路（`cost.ts`、`yield-loss.ts`、`recipe-expansion.ts`、`dish-choices.ts`、`dish-options.ts`）；不传时每个函数退回原来各自直接查询的写法，所有原有单菜调用方（菜品详情页、`get_dish_cost` 工具等）不用改代码就能受益，因为 `calculateDishCost` 在没收到缓存时会自己建一个。`getNeededAttention`、`reviewFirstPrices` 各建一个 `CostCache`，在各自的菜/选项循环里全程共用同一个。`reviewFirstPrices` 自己的"这条提议是否顶替了在用的价格"判断，原来每条待确认都单独查一次库，现在改成用函数开头已经批量读出的价格行在内存里判断——会按锁判断真实在用价格的 `Writer.approve` 路径（`replacesPrice`）本身没有动，仍然是实时查询。真实数据（Noodlefan，48 道可定价菜品，58 条待确认价格）上用临时脚本（只读，改完即删，不进提交）量出：`getNeededAttention` 从 988 ms/1839 次查询降到 442 ms/335 次；`reviewFirstPrices` 从 4209 ms/4270 次查询降到 633 ms/474 次，两页都稳定在 1 秒以内。首页菜品表改成按自取（`dishes.price`）价格从高到低取前 8 道，没有任何地方写死分类或品类名（规则 11）——主菜自然因为更贵排到前面。新增 `tests/cost-cache.test.ts`：验证共用同一个 `CostCache` 比各自独立的两次调用查询更少，且共享缓存不改变算出来的价格。

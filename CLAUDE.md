@@ -266,6 +266,9 @@ the bottom of `plan/backlog.md`. Do not silently implement it.
 - Test against real data. The canonical fixtures are NoodleFan's: Jiangxi pickled radish
   (sub-recipe + yield loss + scale to an arbitrary weight), Taipei braised pork rice (one
   pot yields 20 servings), and the supplier quote sheet (one ingredient, five suppliers).
+- **Speed is part of correct.** Anything that reads or writes many rows has a query-count test
+  on a large generated business (item 3.52). The count must not grow with every dish, and the
+  same row is never read twice in one request.
 - Write tests so breakage is caught immediately — not to hit a coverage number.
 
 ### Migrations

@@ -1450,6 +1450,35 @@ highest first, with no hardcoded dish category anywhere in the code.
 
 ---
 
+## 3.52 — Performance tests, so it stays fast · `todo`
+
+**Do this next, before 3.48.** Asked for by the owner 2026-12-28. Home took 3–13 s and the price table
+7 s on the real data while every test was green: nothing looked at speed. 3.50 fixed it by going
+from 1839 to 335 and from 4270 to 474 queries. Nothing stops it from creeping back.
+
+- **Count queries, not milliseconds, in CI.** A count is the same on every machine; a time limit on
+  a shared runner fails at random and gets ignored. A helper runs a function or a request and
+  returns the number of queries and how many were repeats
+- **It must not grow with the data.** Run each covered endpoint on a small business and on one ten
+  times as large, and check growth against what the page has to load. Reading the same row again
+  within one request fails the test and names the query
+- A generated business for this, nothing real in it: 200 dishes, 30 combos, 300 ingredients, 600
+  quotes, 1500 pending changes, 5000 orders with lines. Built once per run, reproducible
+- Covered from the start: Home, needs-your-OK and its price table, dish cost and options, search and
+  the entity lists, Import, sales summary, `create_records` and `batch_update` with 300 rows, and
+  approving 200 changes. A new page or AI tool that reads or writes data adds itself here
+- A budget per endpoint in one file. Raising one is allowed, in the same PR, with the reason
+- **Time is checked too, separately:** `npm run perf` prints time and queries per endpoint before and
+  after a change. Target on a normal PC: a page's data within 1 s, a write within 2 s. CI runs it
+  with a wide limit (5 times the target) that only catches a collapse
+- In use: a request over 1 s is written to the local log with its path, time and query count, and
+  Settings shows the slowest ones under developer details. No data values in the log
+
+**Acceptance:** undoing 3.50 makes CI fail and name the endpoint and the repeated query. A test that
+costs dishes one by one with a query each fails too. The suite adds less than 60 s to CI.
+
+---
+
 ## 3.48 — Stop using things that are out of date · `todo`
 
 Found 2026-12-28. The owner asked to remove dishes and ingredients that are gone. A dish can be
